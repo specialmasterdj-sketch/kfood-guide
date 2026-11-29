@@ -117,7 +117,7 @@
     { sec: { ko:'기타', en:'Other', es:'Otros' } },
     { ic: '🚚', lbl: { ko:'물류 (채팅으로 이전)', en:'Logistics → Chat', es:'Logística → Chat' }, href: './chat.html#need_overstock' },
     { ic: '🛒', lbl: { ko:'쇼핑',          en:'Shopping',  es:'Compras' },   href: 'https://specialmasterdj-sketch.github.io/kimchi-shop/', target: '_blank' },
-    { ic: '📋', lbl: { ko:'플래노그램',    en:'Planogram', es:'Planograma' }, href: './planogram.html' },
+    { ic: '📋', lbl: { ko:'플래노그램',    en:'Planogram', es:'Planograma' }, href: './planogram-std.html' },
     { ic: '🏪', lbl: { ko:'Floor Plan',    en:'Floor Plan', es:'Plano de Tienda' }, href: './floorplan/' },
 
     // 🚪 2026-08-09 사장님 지시: 로그아웃은 언제든 가능해야 함 — 전 페이지 사이드바 고정.
