@@ -836,11 +836,18 @@ window.onEntryPhotoSelected = async function(ev){
   document.getElementById('entryPhotoPreview').innerHTML = `<img src="${compressed.dataUrl}" style="max-width:160px;max-height:120px;border-radius:8px;border:1px solid #e5e7eb">`;
 };
 window.checkDupliacteCheckNum = checkDuplicateCheckNum;  // legacy alias
+// 🔴 2026-11-29 — 체크 용지(상호)가 지점마다 달라 다른 지점과 체크 번호가 겹칠 수 있다.
+// 그래서 중복은 "지점 + 체크 번호"로 본다: 같은 지점에서 같은 번호일 때만 중복.
+function findDupCheck(expenses, branch, num){
+  const n = String(num || '').trim();
+  if (!n) return null;
+  return (expenses || []).find(e => e.type === 'check' && e.branch === branch && String(e.checkNumber||'').trim() === n) || null;
+}
 function checkDuplicateCheckNum(){
   const n = (document.getElementById('entryCheckNumber').value || '').trim();
   const errEl = document.getElementById('checkDupErr');
   if (!n) { errEl.classList.remove('show'); return; }
-  const dup = EXPENSES.find(e => e.type === 'check' && String(e.checkNumber||'').trim() === n);
+  const dup = findDupCheck(EXPENSES, BRANCH, n);
   if (dup) {
     const branchName = (BRANCH_BY_ID[dup.branch]?.[LANG]) || dup.branch;
     errEl.innerHTML = '⚠️ ' + ({ko:'이미 사용된 체크 번호',en:'Already used check #',es:'Cheque ya usado'}[LANG]) + ': ' + escHtml(branchName) + ' · ' + escHtml(dup.date) + ' · ' + escHtml(dup.vendor || '');
@@ -863,8 +870,8 @@ window.saveEntry = async function(){
   if (!amount || amount <= 0) { toast(({ko:'금액 입력',en:'Enter amount',es:'Ingrese monto'}[LANG]), 'err'); return; }
   if (type === 'check' && !checkNumber) { toast(({ko:'체크 번호 필수',en:'Check # required',es:'Número requerido'}[LANG]), 'err'); return; }
   if (type === 'check') {
-    const dup = EXPENSES.find(e => e.type === 'check' && String(e.checkNumber||'').trim() === checkNumber);
-    if (dup && !confirm('⚠️ ' + ({ko:'중복된 체크 번호입니다. 그래도 저장할까요?',en:'Duplicate check #. Save anyway?',es:'Cheque duplicado. ¿Guardar?'}[LANG]))) return;
+    const dup = findDupCheck(EXPENSES, BRANCH, checkNumber);
+    if (dup && !confirm('⚠️ ' + ({ko:'이 지점에서 이미 사용된 체크 번호입니다. 그래도 저장할까요?',en:'This check # is already used at this branch. Save anyway?',es:'Este cheque ya se usó en esta sucursal. ¿Guardar?'}[LANG]))) return;
   }
   // 영수증 사진은 모든 종류에서 선택 — 매니저가 사후에 첨부 가능 (기존 검증 제거)
   if (!vendor) { toast(({ko:'회사·메모 필수',en:'Vendor/memo required',es:'Proveedor requerido'}[LANG]), 'err'); return; }
