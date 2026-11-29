@@ -421,7 +421,51 @@ const MGR_TOKENS = ['MANAGER','SUPERVISOR','OFFICE','OWNER','BOSS','매니저','
 let LANG = (function(){ try { return localStorage.getItem('kimchi_lang') || 'ko'; } catch(e){ return 'ko'; }})();
 const VALID = { ko:1, en:1, es:1 };
 if (!VALID[LANG]) LANG = 'ko';
-let BRANCH = (function(){ try { return localStorage.getItem('expense.branch') || 'MIAMI'; } catch(e){ return 'MIAMI'; }})();
+// 🔴 2026-11-29 — 마이애미 지출에 코랄 매니저 입력이 섞여 있었다.
+// 원인: 지점을 고른 적 없는 기기는 무조건 마이애미가 선택돼 있어, 버튼을 안 누르고 입력하면 마이애미로 저장됐다.
+// 대책 ① 처음 열 때는 로그인한 사람의 소속 지점으로 시작 (직접 고른 지점이 있으면 그것이 우선)
+//      ② 목록·상세에 입력자와 소속 지점을 보여주고, 소속과 다른 지점에 입력된 건은 표시
+function normBranchId(v){
+  const raw = String(v || '').trim();
+  if (!raw) return '';
+  if (BRANCH_BY_ID[raw]) return raw;
+  const u = raw.toUpperCase().replace(/[\s\-.]+/g, '_');
+  if (BRANCH_BY_ID[u]) return u;
+  const flat = u.replace(/_/g, '');
+  const rules = [
+    ['MIAMI', ['MIAMI', '마이애미']],
+    ['PEMBROKE_PINES', ['PEMBROKE', '펨브로크', '팸브로크']],
+    ['HOLLYWOOD', ['HOLLYWOOD', '할리우드', '헐리우드']],
+    ['CORAL_SPRINGS', ['CORAL', '코랄', '코럴']],
+    ['LASOLAS', ['LASOLAS', 'LAUDERDALE', '라스올라스', '로더데일']],
+    ['WEST_PALM', ['WESTPALM', 'PALMBEACH', '웨스트팜', '팜비치']],
+  ];
+  for (const [id, keys] of rules) if (keys.some(k => flat.includes(k))) return id;
+  return '';
+}
+// 시작 지점: 이 기기에서 직접 고른 지점 → 로그인한 사람의 소속 지점 → 마이애미
+function pickStartBranch(stored, me){
+  return (BRANCH_BY_ID[stored] ? stored : '') || normBranchId(me && me.branch) || 'MIAMI';
+}
+// 입력자의 소속 지점이 저장된 지점과 다르면 그 소속 지점 id, 아니면 ''.
+// 본사(오너·임원)는 여러 지점 것을 입력하므로 표시하지 않는다 (입력자 직책이 저장된 건부터).
+function creatorOtherBranch(e){
+  if (!e) return '';
+  if (/OWNER|EXECUTIVE|BOSS|오너|사장|대표|전무|VICE PRESIDENT/i.test(String(e.createdByRole || ''))) return '';
+  const cb = normBranchId(e.createdByBranch);
+  return (cb && cb !== e.branch) ? cb : '';
+}
+function creatorBadge(e){
+  const ob = creatorOtherBranch(e);
+  if (!ob) return '';
+  const nm = (BRANCH_BY_ID[ob] && (BRANCH_BY_ID[ob][LANG] || BRANCH_BY_ID[ob].ko)) || ob;
+  return `<span style="display:inline-block;background:#ffedd5;color:#9a3412;border-radius:8px;padding:1px 7px;font-size:.74em;font-weight:800;margin-left:5px;vertical-align:middle">⚠️ ${({ko:'입력자 소속',en:'Entered by staff of',es:'Ingresado por personal de'}[LANG])}: ${escHtml(nm)}</span>`;
+}
+function creatorMeta(e){
+  if (!e || !e.createdBy) return '';
+  return ' · ✍️ ' + escHtml(e.createdBy);
+}
+let BRANCH = pickStartBranch((function(){ try { return localStorage.getItem('expense.branch'); } catch(e){ return null; }})(), loadMe());
 let ME = null;
 
 let EXPENSES = [];        // 모든 지점 모든 expense
@@ -747,7 +791,7 @@ function renderHome(){
           <div class="ic">${typeIcon(e.type)}</div>
           <div class="body">
             <div class="head">
-              <div style="font-weight:700;font-size:.92em">${escHtml(displayVendor(e))}${purposeBadge(e.purpose)}</div>
+              <div style="font-weight:700;font-size:.92em">${escHtml(displayVendor(e))}${purposeBadge(e.purpose)}${creatorBadge(e)}</div>
               <b style="color:#1a5c3a">${fmt$(e.amount)}</b>
             </div>
             <div style="font-size:.76em;color:#6b7280">
@@ -755,6 +799,7 @@ function renderHome(){
               ${tStr ? ' · ' + tStr : ''}
               ${e.checkNumber ? ' · ' + ({ko:'체크',en:'Check',es:'Cheque'}[LANG]) + ' ' + escHtml(e.checkNumber) : ''}
               ${e.issuer ? ' · ' + escHtml(e.issuer) : ''}
+              ${creatorMeta(e)}
               ${e.status && e.status !== 'pending' ? ' · ' + statusLabel(e.status) : ''}
             </div>
           </div>
@@ -892,7 +937,8 @@ window.saveEntry = async function(){
       branch: BRANCH,
       createdAt: Date.now(),
       createdBy: ME?.name || '',
-      createdByBranch: ME?.branch || ''
+      createdByBranch: ME?.branch || '',
+      createdByRole: ME?.role || ''
     };
     const expenseId = await saveExpense(BRANCH, expense);
     // 사진 업로드 (있으면)
@@ -1097,8 +1143,8 @@ function renderList(){
       return `<div class="exp-item t-${e.type}" onclick="openDetail('${e.id}','${e.branch}')">`
         + `<div class="ic">${typeIcon(e.type)}</div>`
         + `<div class="body">`
-          + `<div class="head"><div class="vendor">${escHtml(displayVendor(e))}${purposeBadge(e.purpose)}<span class="badge s-${status}">${statusLabel(status)}</span></div><div class="amt">${fmt$(e.amount)}</div></div>`
-          + `<div class="meta">${escHtml(e.date)} · ${escHtml(branch)} · ${escHtml(e.issuer||'—')}${ck}${e.photo?' · 📷':''}</div>`
+          + `<div class="head"><div class="vendor">${escHtml(displayVendor(e))}${purposeBadge(e.purpose)}${creatorBadge(e)}<span class="badge s-${status}">${statusLabel(status)}</span></div><div class="amt">${fmt$(e.amount)}</div></div>`
+          + `<div class="meta">${escHtml(e.date)} · ${escHtml(branch)} · ${escHtml(e.issuer||'—')}${ck}${creatorMeta(e)}${e.photo?' · 📷':''}</div>`
           + (e.memo ? `<div class="meta" style="color:#374151;margin-top:2px">${escHtml(e.memo).slice(0,80)}</div>` : '')
         + `</div></div>`;
     }).join('');
@@ -1122,7 +1168,7 @@ window.openDetail = function(eid, branchId){
       ${e.purpose ? `<div><b>${({ko:'용도',en:'Purpose',es:'Propósito'}[LANG])}:</b> ${purposeBadge(e.purpose)}</div>` : ''}
       ${ck}
       <div><b>${({ko:'발행자',en:'Issuer',es:'Emisor'}[LANG])}:</b> ${escHtml(e.issuer||'—')}</div>
-      <div><b>${({ko:'입력자',en:'Entered by',es:'Ingresado por'}[LANG])}:</b> ${escHtml(e.createdBy||'—')}</div>
+      <div><b>${({ko:'입력자',en:'Entered by',es:'Ingresado por'}[LANG])}:</b> ${escHtml(e.createdBy||'—')}${normBranchId(e.createdByBranch) ? ' (' + escHtml((BRANCH_BY_ID[normBranchId(e.createdByBranch)][LANG]) || BRANCH_BY_ID[normBranchId(e.createdByBranch)].ko) + ')' : ''}${creatorBadge(e)}</div>
       ${memo}
       ${photo}
     </div>`;
