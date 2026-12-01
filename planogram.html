@@ -103,6 +103,23 @@ body.admin .batch-bar.show{display:flex !important}
 .lb-nav button{background:rgba(255,255,255,.15);border:0;color:#fff;width:44px;height:44px;border-radius:50%;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .lb-nav button:hover{background:rgba(255,255,255,.3)}
 .lb-counter{color:#fff;font-size:.8rem;font-weight:600;min-width:60px;text-align:center}
+/* 차례(목차) — 김치마트 스탠다드와 같은 모양 */
+.toc{display:none;padding:12px}
+body.toc-mode .toc{display:block}
+body.toc-mode #tabs,body.toc-mode #content{display:none}
+.toc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:6px}
+.toc-kpi{background:#fff;border-radius:12px;padding:10px 12px;border-top:4px solid #1E3A2F}
+.toc-kpi b{display:block;font-size:1.35rem;color:#1E3A2F}.toc-kpi span{font-size:.72rem;color:#666}
+.toc-grp{margin:14px 0 6px;font-size:.95rem;font-weight:800;color:#1E3A2F;border-bottom:2px solid #C6A756;padding-bottom:3px}
+.toc-cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.toc-cat{background:#fff;border-radius:12px;overflow:hidden;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.08);border-left:6px solid #1E3A2F;transition:transform .08s,box-shadow .15s}
+.toc-cat:hover{box-shadow:0 3px 12px rgba(0,0,0,.16)}.toc-cat:active{transform:scale(.98)}
+.toc-cat.empty{border-left-color:#d1d5db;opacity:.6}
+.toc-th{aspect-ratio:4/3;background:#eee;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:2rem}
+.toc-th img{width:100%;height:100%;object-fit:cover;display:block}
+.toc-cat .nm{padding:7px 9px;font-size:.85rem;font-weight:700;display:flex;justify-content:space-between;gap:4px}
+.toc-cat .nm i{font-style:normal;font-weight:600;color:#888;font-size:.72rem;white-space:nowrap}
+.tab.toc-tab{background:#1E3A2F;color:#fff;border-color:#1E3A2F}
 .lb-caption{color:#fff;font-size:.72rem;text-align:center;margin-top:4px;opacity:.8}
 </style>
 </head>
@@ -126,6 +143,7 @@ body.admin .batch-bar.show{display:flex !important}
   <span style="padding:7px 14px;border-radius:18px;font-size:.8rem;font-weight:700;border:1.5px solid #C6A756;background:#fff;color:#1E3A2F">경쟁 마트 쉘브 참조</span>
 </div>
 
+<div class="toc" id="toc"></div>
 <div class="tabs" id="tabs"></div>
 <div id="content"></div>
 
@@ -187,9 +205,30 @@ var DEPTS=[
   {id:'usa_items',icon:'🇺🇸',ko:'미국 상품',en:'USA Items',es:'Productos EE.UU.'},
   {id:'india',icon:'🇮🇳',ko:'인도',en:'India',es:'India'}
 ];
+// 차례 순서 — 라면·면 먼저, 그다음 김치마트 스탠다드 순서 (건식품→냉동→냉장→청과→정육→수산→델리→생활용품)
+var TOC_GROUPS=[
+  {ko:'건식품',en:'Dry Grocery',es:'Abarrotes',ids:['ramen_noodles','dry_noodles','instant_dry','snack','sauce','seasoning','sugar_salt','flour_powder','grain','can','seaweed','dried_food','tea','drinks','beer_sake_soju']},
+  {ko:'냉동',en:'Frozen',es:'Congelados',ids:['frozen','mealkit']},
+  {ko:'냉장',en:'Refrigerated',es:'Refrigerados',ids:['refrigerated']},
+  {ko:'청과',en:'Produce',es:'Verduras',ids:['produce']},
+  {ko:'정육',en:'Meat',es:'Carne',ids:['meat','poultry']},
+  {ko:'수산',en:'Seafood',es:'Mariscos',ids:['seafood','sushi']},
+  {ko:'델리',en:'Deli',es:'Deli',ids:['sidedish','hotfood']},
+  {ko:'생활용품',en:'Houseware',es:'Hogar',ids:['houseware','supply']},
+  {ko:'특별 매대',en:'Special Displays',es:'Exhibiciones Especiales',ids:['sale_zone','wholesale_bulk','usa_items','india']},
+  {ko:'매장 운영',en:'Store Operations',es:'Operación',ids:['facility','signage','manual']}
+];
+(function(){ // 빠진 카테고리는 '기타' 로 — 새 카테고리가 생겨도 차례에서 사라지지 않게
+  var seen={};TOC_GROUPS.forEach(function(g){g.ids.forEach(function(i){seen[i]=1})});
+  var rest=DEPTS.filter(function(d){return !seen[d.id]}).map(function(d){return d.id});
+  if(rest.length)TOC_GROUPS.push({ko:'기타',en:'Other',es:'Otros',ids:rest});
+  var byId={};DEPTS.forEach(function(d){byId[d.id]=d});
+  var ord=[];TOC_GROUPS.forEach(function(g){g.ids=g.ids.filter(function(i){return byId[i]});g.ids.forEach(function(i){ord.push(byId[i])})});
+  DEPTS=ord;   // 탭도 같은 순서
+})();
 var PHOTO_BASE='hmart-photos/';
 var lang=localStorage.getItem('km-lang')||'ko';
-var activeDept=location.hash.slice(1)||'hotfood';
+var activeDept=location.hash.slice(1)||'';   // 비어 있으면 차례 화면
 var CHG_KEY='planogram-changes-v1';
 var ROT_KEY='planogram-rotations-v1';
 var ADMIN_KEY='planogram-admin-v1';
@@ -636,7 +675,7 @@ function setLang(l){
 }
 
 function setDept(id){
-  activeDept=id;
+  activeDept=id;document.body.classList.remove('toc-mode');
   // 2026-11-03 사장님 "뒤로가기 끊김": 탭마다 hash 로 뒤로가기 칸이 쌓여 ← 가 탭만 되돌리고 화면은 그대로였다 → 칸을 쌓지 않고 바꿔치기
   try{history.replaceState(history.state,'',location.pathname+location.search+'#'+id)}catch(e){location.hash=id}
   document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.id===id)});
@@ -644,6 +683,38 @@ function setDept(id){
   refreshBatchSel();
 }
 
+var TOC_TXT={
+  ko:{toc:'차례',photos:'사진',cats:'카테고리',hint:'카테고리를 누르면 사진이 열립니다.'},
+  en:{toc:'Contents',photos:'photos',cats:'categories',hint:'Tap a category to see its photos.'},
+  es:{toc:'Índice',photos:'fotos',cats:'categorías',hint:'Toque una categoría para ver las fotos.'}
+};
+function renderToc(){
+  var T=TOC_TXT[lang],tot=0,withP=0;
+  DEPTS.forEach(function(d){var n=getPhotos(d.id).length;tot+=n;if(n)withP++});
+  var h='<div class="toc-kpis"><div class="toc-kpi"><b>'+tot.toLocaleString()+'</b><span>'+T.photos+'</span></div><div class="toc-kpi"><b>'+withP+' / '+DEPTS.length+'</b><span>'+T.cats+'</span></div></div>'+
+        '<div style="font-size:.75rem;color:#777">'+T.hint+'</div>';
+  TOC_GROUPS.forEach(function(g){
+    h+='<div class="toc-grp">'+escHtml(g[lang]||g.en)+'</div><div class="toc-cats">';
+    g.ids.forEach(function(id){
+      var d=DEPTS.filter(function(x){return x.id===id})[0],ph=getPhotos(id),f=ph[0],rot=f?getRotation(f):0;
+      h+='<div class="toc-cat'+(ph.length?'':' empty')+'" onclick="openFromToc(\''+id+'\')"><div class="toc-th">'+
+         (f?'<img src="'+photoSrc(f)+'" alt="" loading="lazy"'+(rot?' style="transform:rotate('+rot+'deg)'+(rot%180?' scale(.75)':'')+'"':'')+'>':d.icon)+
+         '</div><div class="nm"><span>'+d.icon+' '+escHtml(d[lang]||d.en)+'</span><i>'+ph.length+'</i></div></div>';
+    });
+    h+='</div>';
+  });
+  document.getElementById('toc').innerHTML=h;
+}
+// 차례 → 카테고리: 뒤로가기 한 칸 쌓기 (← 누르면 차례로 돌아옴)
+function openFromToc(id){
+  try{history.pushState({plToc:1},'',location.pathname+location.search+'#'+id)}catch(e){}
+  setDept(id);window.scrollTo(0,0);
+}
+function showToc(){
+  activeDept='';
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  document.body.classList.add('toc-mode');window.scrollTo(0,0);
+}
 function render(){
   document.getElementById('hdTitle').textContent=TXT[lang].title;
   var tb=document.getElementById('tabs');
@@ -651,6 +722,9 @@ function render(){
     var n=getPhotos(d.id).length;
     return '<div class="tab'+(d.id===activeDept?' on':'')+'" data-id="'+d.id+'" onclick="setDept(\''+d.id+'\')">'+d.icon+' '+(d[lang]||d.en)+(n?'<span class="cnt">('+n+')</span>':'')+'</div>';
   }).join('');
+  tb.innerHTML='<div class="tab toc-tab" onclick="showToc()">&#9776; '+TOC_TXT[lang].toc+'</div>'+tb.innerHTML;
+  renderToc();
+  document.body.classList.toggle('toc-mode',!activeDept);
 
   var c=document.getElementById('content');
   c.innerHTML=DEPTS.map(function(d){
@@ -717,10 +791,12 @@ function closeLB(){
 // ← 버튼: 사진 열려 있으면 닫기 → 앱 안에서 왔으면 이전 화면 → 아니면(링크로 바로 열림) 앱 홈
 function plBack(){
   if(document.getElementById('lightbox').classList.contains('show')){closeLB();return}
+  if(activeDept){if(history.state&&history.state.plToc)history.back();else showToc();return}   // 카테고리 화면 → 차례
   var fromApp=false;try{fromApp=!!document.referrer&&new URL(document.referrer).origin===location.origin}catch(e){}
   if(fromApp&&history.length>1)history.back();else location.href='apps.html';
 }
 // 폰/브라우저 뒤로가기로 사진이 닫혀도 화면 스크롤이 잠긴 채 남지 않게
+window.addEventListener('popstate',function(){setTimeout(function(){if(document.getElementById('lightbox').classList.contains('show'))return;var h=location.hash.slice(1);if(!h&&activeDept)showToc();else if(h&&h!==activeDept&&DEPTS.some(function(d){return d.id===h}))setDept(h)},0)});   // 폰 뒤로가기: 카테고리 → 차례
 window.addEventListener('popstate',function(){setTimeout(function(){if(!document.getElementById('lightbox').classList.contains('show'))document.body.style.overflow=''},0)});   // back-nav.js 가 사진을 닫은 뒤에 확인
 function navLB(dir){
   lbIdx=(lbIdx+dir+lbPhotos.length)%lbPhotos.length;
