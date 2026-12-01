@@ -268,6 +268,12 @@ const I18N = {
  dChart:{ko:'② 이 달 일별 추이',en:'② This month, day by day',es:'② Este mes, día a día'},
  dBulkH:{ko:'③ 일괄 붙여넣기',en:'③ Bulk paste',es:'③ Pegar en lote'},
  dBulkHint:{ko:'POS 요약 보고서(SUMMARY-SALE REPORT)를 통째로 붙여넣어도 됩니다 · 또는 한 줄에: [지점,][부서,]YYYY-MM-DD,금액',en:'Per line: [branch,][dept,]YYYY-MM-DD,amount — no dept = total · Excel paste OK',es:'Por línea: [sucursal,][depto,]YYYY-MM-DD,monto — sin depto = total · pegar de Excel OK'},
+ ddGrocNote:{ko:'GROCERY = 그날 총매출 − 다른 부서 합계 (그로서리·냉동·음료·주류·생활용품 등)',en:'GROCERY = daily total − other departments (grocery, frozen, drinks, liquor, household…)',es:'GROCERY = total del día − otros departamentos (abarrotes, congelados, bebidas, licor, hogar…)'},
+ ddGrocTitle:{ko:'그로서리 분석 — 날짜별·지점별',en:'Grocery analysis — by day & store',es:'Análisis de abarrotes — por día y tienda'},
+ ddGrocJump:{ko:'↓ 그로서리 분석 보기',en:'↓ View grocery analysis',es:'↓ Ver análisis de abarrotes'},
+ ddGrocBr:{ko:'지점',en:'Store',es:'Tienda'}, ddGrocSum:{ko:'그로서리 합계',en:'Grocery total',es:'Total abarrotes'},
+ ddGrocDays:{ko:'일수',en:'Days',es:'Días'}, ddGrocAvg:{ko:'하루 평균',en:'Daily avg',es:'Prom. diario'},
+ ddGrocPct:{ko:'총매출 대비',en:'% of total',es:'% del total'},
  ddTitle:{ko:'부서별 일일 매출',en:'Daily sales by department',es:'Ventas diarias por departamento'},
  ddEmpty:{ko:'이 달 부서별 기록이 없어요 — 아래 일괄 붙여넣기에 "부서,날짜,금액" 으로 넣으세요 (예: PRODUCE,2026-09-16,1250)',en:'No department records this month — paste "dept,date,amount" below (e.g. PRODUCE,2026-09-16,1250)',es:'Sin registros por departamento — pegue "depto,fecha,monto" abajo (ej. PRODUCE,2026-09-16,1250)'},
  ddDept:{ko:'부서',en:'Dept',es:'Depto'},
@@ -1910,12 +1916,25 @@ function _dailyDeptData(mo){
     _dailyDates(all).forEach(d=>{
       if(d.slice(0,7)!==mo) return;
       const dp=_dDepts(all[d]); if(!dp) return;
+      let dsum=0, dn=0;
       Object.keys(dp).forEach(dk=>{
         const v=parseFloat(dp[dk]); if(isNaN(v)) return;
         if(!out[dk]) out[dk]={};
         if(!out[dk][x.id]) out[dk][x.id]={};
         out[dk][x.id][d]=v;
+        if(dk!==GROC_KEY && !_isTotalDept(dk,null)){ dsum+=v; dn++; }
       });
+      // 🛒 그로서리 (2026-12-01 사장님): 붙여넣은 GROCERY 가 없으면 '그날 총매출 − 부서 합' 으로 계산.
+      //   월 그로서리(_grocCalc)와 같은 기준 — 부서 3개 이상 들어온 날만, 0 이하면 넣지 않음.
+      if(dp[GROC_KEY]==null && dn>=3){
+        const tot=_cAmt(all[d]);
+        const g=(tot!=null) ? Math.round((tot-dsum)*100)/100 : null;
+        if(g!=null && g>0){
+          if(!out[GROC_KEY]) out[GROC_KEY]={};
+          if(!out[GROC_KEY][x.id]) out[GROC_KEY][x.id]={};
+          out[GROC_KEY][x.id][d]=g;
+        }
+      }
     });
   });
   return out;
@@ -1980,12 +1999,28 @@ function _renderDailyDepts(mo){
   const detail=depts.map(dk=>{
     // 부서마다 지점별 꺾은선 — 꼭지점은 그 부서에서 그 매장이 제일 잘 판 날
     const ch=_cmpChartSeries(BRANCHES.map(x=>({ name:_ddBLbl(x), color:CMP_COLORS[x.id]||'#64748b', data:(data[dk]||{})[x.id]||{} })), { xLab:d=>d.slice(8) });
-    return `<div style="font-weight:900;color:#1a5c3a;margin:14px 0 6px">📦 ${esc(dk.replace(/_/g,'-'))} <span style="font-weight:600;color:#94a3b8;font-size:.8em">${t('ddDaily')}</span></div>
-    ${ch}
+    // 🛒 그로서리만 따로 분석 (2026-12-01 사장님) — 지점별 월 합계·일수·하루 평균·총매출 대비 %
+    let grocBox='';
+    if(dk===GROC_KEY){
+      let gT=0, tT=0;
+      const rows=BRANCHES.map(x=>{
+        const m=(data[dk]||{})[x.id]||{}; const ds=Object.keys(m);
+        if(!ds.length) return `<tr><td class="mo">${esc(_ddBLbl(x))}</td><td class="na">–</td><td class="na">–</td><td class="na">–</td><td class="na">–</td></tr>`;
+        const g=ds.reduce((a,d)=>a+m[d],0);
+        const tt=ds.reduce((a,d)=>a+(_cAmt(((DAILY_ALL&&DAILY_ALL[x.id])||{})[d])||0),0);
+        gT+=g; tT+=tt;
+        return `<tr><td class="mo">${esc(_ddBLbl(x))}</td><td>$${_cFmt(g)}</td><td>${ds.length}${t('ddDaysUnit')}</td><td>$${_cFmt(g/ds.length)}</td><td><b>${tt>0?(g/tt*100).toFixed(1)+'%':'–'}</b></td></tr>`;
+      }).join('');
+      grocBox=`<div style="background:#fff;border:1.5px solid #99f6e4;border-radius:12px;padding:8px 10px;overflow-x:auto;margin-bottom:6px"><table class="cmp">
+        <tr><th>${t('ddGrocBr')}</th><th>${t('ddGrocSum')}</th><th>${t('ddGrocDays')}</th><th>${t('ddGrocAvg')}</th><th>${t('ddGrocPct')}</th></tr>${rows}
+        <tr><td class="mo">${t('dColTotal')}</td><td style="background:#e8f5ee;color:#1a5c3a"><b>$${_cFmt(gT)}</b></td><td></td><td></td><td style="background:#1a5c3a;color:#fff"><b>${tT>0?(gT/tT*100).toFixed(1)+'%':'–'}</b></td></tr></table></div>`;
+    }
+    return `<div ${dk===GROC_KEY?'id="ddGrocery" ':''}style="font-weight:900;color:#1a5c3a;margin:14px 0 6px">${dk===GROC_KEY?'🛒':'📦'} ${esc(dk.replace(/_/g,'-'))} <span style="font-weight:600;color:#94a3b8;font-size:.8em">${t('ddDaily')}</span></div>
+    ${grocBox}${ch}
     <div style="background:#fff;border:1.5px solid var(--bd);border-radius:12px;padding:8px 10px;overflow-x:auto;margin-top:${ch?'6px':'0'}">${_ddMatrix(data[dk], mo, false)}</div>`;
   }).join('');
   return head+
-    `<div style="background:#fff;border:1.5px solid var(--bd);border-radius:12px;padding:8px 10px;overflow-x:auto">${sum}</div>${ddAllBox}${detail}
+    `<div style="background:#fff;border:1.5px solid var(--bd);border-radius:12px;padding:8px 10px;overflow-x:auto">${sum}</div>${data[GROC_KEY]?`<div style="font-size:.72em;color:#64748b;margin-top:4px">🛒 ${t('ddGrocNote')} · <a href="#ddGrocery" onclick="event.preventDefault();document.getElementById('ddGrocery').scrollIntoView({behavior:'smooth'})" style="color:#0f766e;font-weight:800;text-decoration:underline">${t('ddGrocJump')}</a></div>`:''}${ddAllBox}${detail}
     <div class="rohide" style="margin-top:10px"><button class="btn" style="width:100%" onclick="dlyRollupDepts()">💾 ${t('ddRollup')}</button>
     <div style="font-size:.72em;color:#94a3b8;text-align:center;margin-top:3px">${t('dRollupHint')}</div></div>`;
 }
