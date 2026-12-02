@@ -36,14 +36,15 @@ function findTop(src){
 }
 
 // 플래노그램 데이터 — code → POS 벤더·품번 (② 용)
-const pos = new Map(), img = new Map();
+const pos = new Map(), img = new Map(), catOf = new Map();
 for (const f of fs.readdirSync(path.join(KG, 'planogram-std/data'))) {
   if (!/^[A-Z]+\.json$/.test(f)) continue;
-  const j = JSON.parse(fs.readFileSync(path.join(KG, 'planogram-std/data', f), 'utf8'));
+  const j = JSON.parse(fs.readFileSync(path.join(KG, 'planogram-std/data', f), 'utf8')); const key = f.replace('.json', '');
   for (const s of j.sections || []) for (const sh of s.shelves || []) for (const x of sh)
     if (x && x.c && codes.has(String(x.c))) {
       if (x.v && x.vc && !pos.has(String(x.c))) pos.set(String(x.c), [x.v, x.vc]);
       if (x.i && !img.has(String(x.c))) img.set(String(x.c), x.i);
+      if (!catOf.has(String(x.c))) catOf.set(String(x.c), key);
     }
 }
 
@@ -110,7 +111,21 @@ for (const [v, m] of Object.entries(link)) {
 // 사진 — 플래노그램(제품만 오린 흰 배경 사진, planogram-std/img/<i>.jpg)
 const linkedCodes = new Set(Object.values(vendors).flatMap(l => l.map(r => r[1])));
 const photos = {}; for (const c of codes) if (img.has(c)) photos[c] = img.get(c);   // 오더센터에 없는 코어 품목도 사진은 보여 준다
-const out = { generated: new Date().toISOString().slice(0, 10), vendors, photos };
+// 오더센터에 없는 코어 품목 분류 — 2026-12-01 사장님: "야채 과일은 같이 그리고 음식 제조 류는 맨 끝으로"
+//   produce 야채·과일 · meat 정육 · seafood 수산 · drinks 음료·주류 · grocery 그 밖 · made 매장 제조(김밥·스시·반찬·김치·델리) 맨 끝
+const SEC = { PRODUCE:'produce', MEAT:'meat', SEAFOOD:'seafood', FZSEAFOOD:'seafood', DRINKS:'drinks', ALCOHOL:'drinks', DELI:'made' };
+const coreName = {}; for (const l of Object.values(core.branches)) for (const r of l) coreName[String(r[0])] = r[2];
+function section(c){
+  const n = String(coreName[c] || '').toUpperCase();
+  if (/HOME ?MADE/.test(n)) return 'made';                              // 매장에서 만든 어묵 등 (냉동 칸에 있어도)
+  if (catOf.has(c)) return SEC[catOf.get(c)] || 'grocery';             // 플래노그램 칸 기준 (DELI = 김밥·스시·반찬·김치·도시락)
+  if (/KIMBAP|^SEASONED |FISHCAKE \(|BENTO|BANCHAN/.test(n)) return 'made';
+  if (/MUSHROOM|SPROUT|CABBAGE|ONION|PEPPER \/|\/ ?LB$|\/ ?EA$/.test(n)) return 'produce';
+  if (/BEEF|PORK|CHICKEN|GALBI|BRISKET/.test(n)) return 'meat';
+  return 'grocery';
+}
+const sec = {}; for (const c of codes) if (!linkedCodes.has(c)) sec[c] = section(c);
+const out = { generated: new Date().toISOString().slice(0, 10), vendors, photos, sec };
 fs.writeFileSync(path.join(KG, 'planogram-std/data/core-order.json'), JSON.stringify(out));
 const linked = new Set(Object.values(vendors).flatMap(l => l.map(r => r[1])));
 const nv = {}; for (const l of Object.values(vendors)) for (const c of new Set(l.map(r => r[1]))) nv[c] = (nv[c] || 0) + 1;
