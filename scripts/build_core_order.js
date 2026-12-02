@@ -111,6 +111,11 @@ for (const [v, m] of Object.entries(link)) {
 // 사진 — 플래노그램(제품만 오린 흰 배경 사진, planogram-std/img/<i>.jpg)
 const linkedCodes = new Set(Object.values(vendors).flatMap(l => l.map(r => r[1])));
 const photos = {}; for (const c of codes) if (img.has(c)) photos[c] = img.get(c);   // 오더센터에 없는 코어 품목도 사진은 보여 준다
+// 플래노그램에 없는 Top 1000 품목 사진 — Planogram_KimchiStandard_2026-11/_fill_1000.py 가 찾아 오려 넣은 것 (2026-12-02 "무조건 사진")
+{ const pe = path.join(KG, 'planogram-std/data/photos-extra.json');
+  if (fs.existsSync(pe)) { const extra = JSON.parse(fs.readFileSync(pe, 'utf8')), byNorm = {};
+    for (const [k, id] of Object.entries(extra)) byNorm[digits(k)] = id;
+    for (const c of codes) if (!photos[c] && byNorm[digits(c)]) photos[c] = byNorm[digits(c)]; } }
 // 오더센터에 없는 코어 품목 분류 — 2026-12-01 사장님: "야채 과일은 같이 그리고 음식 제조 류는 맨 끝으로"
 //   produce 야채·과일 · meat 정육 · seafood 수산 · drinks 음료·주류 · grocery 그 밖 · made 매장 제조(김밥·스시·반찬·김치·델리) 맨 끝
 const SEC = { PRODUCE:'produce', MEAT:'meat', SEAFOOD:'seafood', FZSEAFOOD:'seafood', DRINKS:'drinks', ALCOHOL:'drinks', DELI:'made' };
@@ -126,6 +131,9 @@ function section(c){
 }
 const sec = {}; for (const c of codes) if (!linkedCodes.has(c)) sec[c] = section(c);
 const out = { generated: new Date().toISOString().slice(0, 10), vendors, photos, sec };
+// 벤더 카탈로그 사진 (오더센터 상품 사진 — 바코드·품번으로 연결된 그 상품) → 사진 채우기 후보용 파일 (앱은 안 읽음)
+{ const vimg = {}; for (const [v, m] of Object.entries(link)) for (const [pid, c] of m) { const p = byId[v].get(pid) || {}; const u = p.image || p.img || p.photo; if (u) (vimg[c] = vimg[c] || []).push([v, String(u)]); }
+  fs.writeFileSync(path.join(KG, "..", "Planogram_KimchiStandard_2026-11", "data", "fill1000", "vendor_images.json"), JSON.stringify(vimg)); console.log("vendor images", Object.keys(vimg).length); }
 fs.writeFileSync(path.join(KG, 'planogram-std/data/core-order.json'), JSON.stringify(out));
 const linked = new Set(Object.values(vendors).flatMap(l => l.map(r => r[1])));
 const nv = {}; for (const l of Object.values(vendors)) for (const c of new Set(l.map(r => r[1]))) nv[c] = (nv[c] || 0) + 1;
