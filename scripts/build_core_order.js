@@ -21,7 +21,7 @@ const digits = s => String(s || '').replace(/\D/g, '').replace(/^0+/, '');
 const checkDigit = body => { let s = 0; for (let i = 0; i < body.length; i++) s += (+body[body.length - 1 - i]) * (i % 2 ? 1 : 3); return (10 - s % 10) % 10; };
 
 // Top 500 코어 — 다섯 지점 합집합
-const core = JSON.parse(fs.readFileSync(path.join(KG, 'planogram-std/data/core.json'), 'utf8'));
+const core = JSON.parse(fs.readFileSync(path.join(KG, 'planogram-std/data/core1000.json'), 'utf8'));   // 2026-12-02 사장님: Top 1000 으로 늘림 (core.json 500 은 플래노그램용 그대로)
 const codes = new Set(); for (const l of Object.values(core.branches)) for (const r of l) codes.add(String(r[0]));
 const top = new Map();                 // 정규화 바코드 → code
 for (const c of codes) { const d = digits(c); if (d.length >= 8 && !top.has(d)) top.set(d, c); }
