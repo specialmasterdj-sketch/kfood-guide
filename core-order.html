@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Items Order Center</title>
+<!-- fb-auth-fetch 먼저 — fetch 에 로그인 토큰 자동 부착. auth-gate 가 로그인/승인 확인. -->
+<script type="module" src="./fb-auth-fetch.js?v=7"></script>
+<script src="./auth-gate.js?v=10"></script>
+<script src="./nav-sidebar.js?v=29-ann7d" defer></script>
+<!--
+  ⭐ CORE ITEMS ORDER CENTER — 2026-12-01 사장님
+  "우리 매장에 제일 중요한 것은 top 500 아이템 … 각 지점 별로 이 아이템만을 오더하도록 하는 top 500 오더센터"
+  "각 밴더별 TOP 500 오더센터 … 밴더들이 공통적으로 가지고 있는 아이템을 한 곳으로 모으지 않고 그대로 보존
+   → 어떤 제품이 안 왔을 경우 같은 제품을 다른 밴더에 요청해 볼 수 있게"
+  "더욱 쉽게 코어아이템을 놓치지 않고 오더 … 외국인 매니저들이 오더를 하는 까닭에 핵심 아이템의 집중이 필요"
+  (품절·입고 대기·지연 표시는 넣지 않는다 — 사장님 "이건 빼")
+
+  데이터
+    planogram-std/data/core.json        지점별 Top 500 (POS 판매수량 Jan–Nov) — 순위·이름
+    planogram-std/data/core-order.json  벤더별 연결 (scripts/build_core_order.js — 바코드·POS 품번으로만, 이름 추측 없음)
+                                        같은 제품이 여러 벤더에 있으면 벤더마다 따로 남아 있다
+    planogram-std/img/<id>.jpg          제품만 오린 흰 배경 사진
+  화면: 지점 → 벤더 탭 → 그 벤더의 우리 지점 Top 500 (순위순) → [Order] 는 오더센터 그 벤더 화면에서 그 상품을 바로 연다.
+        ✓ 체크는 이 기기에만 저장 (오늘 날짜 기준) — 벤더 하나씩 끝까지 확인하도록 진행 막대.
+-->
+<style>
+:root{--g:#1a5c3a;--g2:#16a34a;--gold:#C6A756;--bg:#f4f6f5;--card:#fff;--ink:#1f2937;--sub:#6b7280;--line:#e5e7eb}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif}
+header{background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;padding:14px 16px 16px}
+header .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header h1{font-size:1.2em;margin:0;flex:1;letter-spacing:.2px}
+header .sub{font-size:.82em;opacity:.93;margin-top:6px;line-height:1.5}
+.hbtn{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:18px;padding:6px 11px;font-weight:700;cursor:pointer;font-family:inherit;font-size:13px}
+.hbtn.on{background:#fff;color:var(--g)}
+.hsel{background:rgba(255,255,255,.96);border:0;border-radius:10px;padding:8px 10px;font-weight:800;color:var(--g);font-family:inherit;font-size:15px}
+main{max-width:980px;margin:0 auto;padding:12px}
+.vtabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:thin}
+.vt{flex:0 0 auto;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:8px 12px;cursor:pointer;font-family:inherit;text-align:left;min-width:112px}
+.vt b{display:block;font-size:14px;color:var(--ink)}
+.vt span{font-size:12px;color:var(--sub)}
+.vt .bar{height:4px;background:#eef2ef;border-radius:3px;margin-top:6px;overflow:hidden}
+.vt .bar i{display:block;height:100%;background:var(--g2)}
+.vt.on{border-color:var(--g);background:#ecfdf3;box-shadow:0 0 0 1px var(--g) inset}
+.vt.done b::after{content:' ✓';color:var(--g2)}
+.vt.off{border-style:dashed}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.tools input{flex:1;min-width:180px;border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;font-size:15px;font-family:inherit}
+.prog{font-size:13px;color:var(--sub);font-weight:700}
+.btn2{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:8px 11px;font-weight:700;cursor:pointer;font-family:inherit;font-size:13px;color:var(--sub)}
+.note{background:#fffbea;border:1px solid #f3e2a7;border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.5;margin-bottom:10px;color:#6b5512}
+.list{display:flex;flex-direction:column;gap:8px}
+.it{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 10px}
+.it.ck{background:#f3faf5;border-color:#cde9d6}
+.it.ck .nm{color:#6b7f72}
+.cb{flex:0 0 auto;width:30px;height:30px;border-radius:8px;border:2px solid #b8c4bd;background:#fff;cursor:pointer;font-size:18px;line-height:24px;color:#fff;padding:0}
+.it.ck .cb{background:var(--g2);border-color:var(--g2)}
+.rk{flex:0 0 auto;width:44px;text-align:center;font-weight:900;color:var(--g);font-size:14px}
+.rk small{display:block;font-size:10px;color:var(--sub);font-weight:600}
+.ph{flex:0 0 auto;width:62px;height:62px;border-radius:8px;background:#fff;border:1px solid #eef0ee;object-fit:contain}
+.ph.no{display:flex;align-items:center;justify-content:center;color:#c3c9c5;font-size:22px}
+.tx{flex:1;min-width:0}
+.nm{font-weight:800;font-size:14.5px;line-height:1.3}
+.vn{font-size:12.5px;color:var(--sub);margin-top:2px;line-height:1.35}
+.alt{margin-top:5px;font-size:12px;color:var(--sub);display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.alt a{background:#eef6ff;color:#1d4ed8;border-radius:10px;padding:2px 8px;text-decoration:none;font-weight:700}
+.ord{flex:0 0 auto;background:var(--g);color:#fff;border-radius:10px;padding:10px 14px;font-weight:800;text-decoration:none;font-size:14px}
+.empty{text-align:center;color:var(--sub);padding:30px 10px;background:#fff;border-radius:12px;border:1px dashed var(--line)}
+@media (max-width:560px){ .ph{width:50px;height:50px} .rk{width:36px} .ord{padding:9px 10px;font-size:13px} .nm{font-size:14px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1 id="tTitle">⭐ Core Items Order Center</h1>
+    <button class="hbtn" data-l="en">EN</button><button class="hbtn" data-l="es">ES</button><button class="hbtn" data-l="ko">한국어</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <select id="br" class="hsel"></select>
+  </div>
+  <div class="sub" id="tSub"></div>
+</header>
+<main>
+  <div class="vtabs" id="vtabs"></div>
+  <div class="note" id="note"></div>
+  <div class="tools">
+    <input id="q" type="search" autocomplete="off">
+    <span class="prog" id="prog"></span>
+    <button class="btn2" id="reset"></button>
+  </div>
+  <div class="list" id="list"><div class="empty">Loading…</div></div>
+</main>
+<script>
+(function(){
+var BASE = './planogram-std/';
+var DV = '?v=20261201d';
+var ORD = 'https://specialmasterdj-sketch.github.io/kimchi-mart-order/';
+var PAGE = { rhee_full:'rheebros.html', wismettac:'wismettac.html', wang:'hanmi.html', namdaemun:'namdaemun.html' };
+var VNAME = { rhee_full:'Rhee Bros', wismettac:'Wismettac', wang:'Wang Global', jfc:'JFC', eastland:'Eastland', seoul_trading:'Seoul Trading',
+  well_luck:'Well Luck', walong:'Walong', ocm:'OCM', eastern_wine:'Eastern Wine', faf:'FAF', aaf:'AAF', pocas:'Pocas', two_bros_food:'Two Bros', haitai:'Haitai', pulmuone:'Pulmuone', link:'Link' };
+var BRANCHES = [
+  { id:'MIAMI', ko:'마이애미', en:'Miami' }, { id:'PEMBROKE_PINES', ko:'펨브로크 파인즈', en:'Pembroke Pines' },
+  { id:'HOLLYWOOD', ko:'헐리우드', en:'Hollywood' }, { id:'CORAL_SPRINGS', ko:'코럴 스프링스', en:'Coral Springs' }, { id:'LASOLAS', ko:'라스올라스', en:'Las Olas' }
+];
+var L = {
+  sub:{en:'Your store\'s Top 500 best sellers, vendor by vendor. Order these first — they must never run out. Go through each vendor and tick every item you checked.',
+       es:'Los 500 productos más vendidos de su tienda, por proveedor. Pídalos primero — nunca deben faltar. Revise cada proveedor y marque cada producto revisado.',
+       ko:'우리 지점 판매 Top 500을 벤더별로 모았습니다. 이 품목이 먼저입니다 — 절대 떨어지면 안 됩니다. 벤더 하나씩 끝까지 확인하고 확인한 품목은 체크하세요.'},
+  items:{en:'{n} items',es:'{n} productos',ko:'{n}개'},
+  note:{en:'<b>{v}</b> — {n} core items, best sellers first. Tap <b>Order</b> to open this item in the {v} order page. <b>Also at</b> = the same item from another vendor — use it if {v} is out or late.',
+        es:'<b>{v}</b> — {n} productos clave, los más vendidos primero. Toque <b>Pedir</b> para abrirlo en la página de {v}. <b>También en</b> = el mismo producto con otro proveedor — úselo si {v} no lo tiene o llega tarde.',
+        ko:'<b>{v}</b> — 코어 {n}개, 많이 팔리는 순서. <b>Order</b>를 누르면 오더센터 {v} 화면에서 그 상품이 바로 열립니다. <b>Also at</b> = 같은 제품을 파는 다른 벤더 — {v}에서 안 오거나 늦으면 그쪽에 요청하세요.'},
+  noteOff:{en:'These core items are <b>not in the Order Center</b> (fresh, store-made, direct-delivery drinks, etc.). Order them the usual way — but do not let them run out.',
+           es:'Estos productos clave <b>no están en el Centro de Pedidos</b> (frescos, hechos en tienda, bebidas de entrega directa, etc.). Pídalos como siempre — pero que nunca falten.',
+           ko:'오더센터에 <b>없는</b> 코어 품목입니다 (신선·매장 제조·음료 직배송 등). 평소 방식으로 주문하되, 떨어지지 않게 하세요.'},
+  off:{en:'Not in Order Center',es:'Fuera del Centro',ko:'오더센터에 없음'},
+  search:{en:'Search this vendor (name, barcode)…',es:'Buscar (nombre, código)…',ko:'이 벤더에서 찾기 (이름·바코드)…'},
+  prog:{en:'✓ {c} / {n} checked today',es:'✓ {c} / {n} revisados hoy',ko:'✓ 오늘 {c} / {n} 확인'},
+  reset:{en:'Clear ticks',es:'Borrar marcas',ko:'체크 지우기'},
+  resetQ:{en:'Clear today\'s ticks for {v}?',es:'¿Borrar las marcas de hoy de {v}?',ko:'{v} 오늘 체크를 지울까요?'},
+  order:{en:'Order',es:'Pedir',ko:'Order'},
+  also:{en:'Also at:',es:'También en:',ko:'Also at:'},
+  rank:{en:'rank',es:'puesto',ko:'순위'},
+  none:{en:'No match.',es:'Sin resultados.',ko:'찾는 품목이 없습니다.'},
+  allDone:{en:'🎉 All {n} {v} core items checked today.',es:'🎉 Los {n} productos de {v} revisados hoy.',ko:'🎉 오늘 {v} 코어 {n}개 모두 확인했습니다.'}
+};
+var lang = (function(){ try { var l = localStorage.getItem('kimchi_lang') || 'en'; return L.sub[l] ? l : 'en'; } catch(e){ return 'en'; } })();
+function t(k, vars){ var s = (L[k] && (L[k][lang] || L[k].en)) || k; for (var a in (vars || {})) s = s.split('{' + a + '}').join(vars[a]); return s; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+function me(){ try { return window.__currentUser || JSON.parse(localStorage.getItem('chat.me') || '{}') || {}; } catch(e){ return {}; } }
+var today = new Date().toLocaleDateString('en-CA', { timeZone:'America/New_York' });
+
+var CORE = null, DATA = null, BR = '', VEN = '', BYCODE = {};
+var $ = function(id){ return document.getElementById(id); };
+
+function pickBranch(){
+  var ids = BRANCHES.map(function(b){ return b.id; }), u = String(me().branch || '').toUpperCase().replace(/\s+/g, '_');
+  if (u === 'LAS_OLAS') u = 'LASOLAS';
+  var saved = ''; try { saved = localStorage.getItem('core_order_branch') || localStorage.getItem('km_branch') || ''; } catch(e){}
+  if (saved === 'LAS_OLAS') saved = 'LASOLAS';
+  return ids.indexOf(saved) >= 0 ? saved : ids.indexOf(u) >= 0 ? u : 'MIAMI';
+}
+function link(v, pid){
+  var page = PAGE[v] || '';
+  return ORD + page + (page ? '?' : '?vendor=' + encodeURIComponent(v) + '&') + 'branch=' + encodeURIComponent(BR) + '&t5q=' + encodeURIComponent(pid);
+}
+function ckKey(){ return 'core_ck:' + today + ':' + BR; }
+function ckGet(){ try { return JSON.parse(localStorage.getItem(ckKey()) || '{}'); } catch(e){ return {}; } }
+function ckSet(o){ try { localStorage.setItem(ckKey(), JSON.stringify(o)); } catch(e){} }
+// 지난 날짜 체크는 지운다
+function ckPrune(){ try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && k.indexOf('core_ck:') === 0 && k.indexOf('core_ck:' + today + ':') !== 0) localStorage.removeItem(k); } } catch(e){} }
+
+// 이 지점의 벤더별 목록: [{v, rows:[{rank, qty, code, name, pid, vname, size}]}] + 오더센터에 없는 것
+function build(){
+  var rankOf = {}, list = CORE.branches[BR] || [];
+  list.forEach(function(r, i){ rankOf[String(r[0])] = { rank: i + 1, qty: r[1], name: r[2] }; });
+  var per = {}, linked = {};
+  Object.keys(DATA.vendors).forEach(function(v){
+    DATA.vendors[v].forEach(function(p){
+      var code = p[1], r = rankOf[code]; if (!r) return;
+      (per[v] = per[v] || []).push({ v: v, pid: p[0], code: code, rank: r.rank, qty: r.qty, name: r.name, vname: p[2] || p[3], ko: p[3], size: p[4] });
+      linked[code] = 1;
+    });
+  });
+  var groups = Object.keys(per).map(function(v){
+    var rows = per[v].sort(function(a, b){ return a.rank - b.rank; });
+    var seen = {}; rows = rows.filter(function(x){ var k = x.code; if (seen[k]) return false; seen[k] = 1; return true; });   // 한 벤더 안 같은 바코드 중복 상품은 하나만
+    return { v: v, rows: rows };
+  }).sort(function(a, b){ return b.rows.length - a.rows.length; });
+  var offRows = list.map(function(r, i){ return { v: '_off', pid: '', code: String(r[0]), rank: i + 1, qty: r[1], name: r[2] }; })
+    .filter(function(x){ return !linked[x.code]; });
+  groups.push({ v: '_off', rows: offRows });
+  BYCODE = {};
+  groups.forEach(function(g){ if (g.v !== '_off') g.rows.forEach(function(x){ (BYCODE[x.code] = BYCODE[x.code] || []).push(x); }); });
+  return groups;
+}
+var GROUPS = [];
+
+function vLabel(v){ return v === '_off' ? t('off') : (VNAME[v] || v); }
+function renderTabs(){
+  var ck = ckGet();
+  $('vtabs').innerHTML = GROUPS.map(function(g){
+    var n = g.rows.length, c = g.rows.filter(function(x){ return ck[g.v + '|' + x.code]; }).length;
+    return '<button class="vt' + (g.v === VEN ? ' on' : '') + (g.v === '_off' ? ' off' : '') + (n && c === n ? ' done' : '') + '" data-v="' + esc(g.v) + '">' +
+      '<b>' + esc(vLabel(g.v)) + '</b><span>' + t('items', { n: n }) + (c ? ' · ✓' + c : '') + '</span>' +
+      '<div class="bar"><i style="width:' + (n ? Math.round(c / n * 100) : 0) + '%"></i></div></button>';
+  }).join('');
+}
+function photo(code){
+  var i = DATA.photos[code];
+  return i ? '<img class="ph" loading="lazy" src="' + BASE + 'img/' + esc(i) + '.jpg" alt="">' : '<div class="ph no">📦</div>';
+}
+function renderList(){
+  var g = GROUPS.filter(function(x){ return x.v === VEN; })[0] || GROUPS[0]; if (!g) return;
+  VEN = g.v;
+  var ck = ckGet(), q = $('q').value.trim().toLowerCase();
+  $('note').innerHTML = g.v === '_off' ? t('noteOff') : t('note', { v: esc(vLabel(g.v)), n: g.rows.length });
+  var rows = g.rows.filter(function(x){ return !q || (x.name + ' ' + (x.vname || '') + ' ' + (x.ko || '') + ' ' + x.code).toLowerCase().indexOf(q) >= 0; });
+  var c = g.rows.filter(function(x){ return ck[g.v + '|' + x.code]; }).length;
+  $('prog').textContent = t('prog', { c: c, n: g.rows.length });
+  if (!rows.length) { $('list').innerHTML = '<div class="empty">' + t('none') + '</div>'; return; }
+  var html = '';
+  if (!q && c === g.rows.length && c) html += '<div class="empty" style="border-style:solid;color:var(--g);font-weight:800">' + t('allDone', { n: c, v: esc(vLabel(g.v)) }) + '</div>';
+  html += rows.map(function(x){
+    var on = ck[g.v + '|' + x.code];
+    var alts = g.v === '_off' ? [] : (BYCODE[x.code] || []).filter(function(y){ return y.v !== g.v; });
+    return '<div class="it' + (on ? ' ck' : '') + '">' +
+      '<button class="cb" data-c="' + esc(x.code) + '" aria-label="checked">' + (on ? '✓' : '') + '</button>' +
+      '<div class="rk">#' + x.rank + '<small>' + t('rank') + '</small></div>' + photo(x.code) +
+      '<div class="tx"><div class="nm">' + esc(x.name) + '</div>' +
+        (x.vname ? '<div class="vn">' + esc(x.vname) + (x.size ? ' · ' + esc(x.size) : '') + ' · #' + esc(x.pid) + '</div>' : '<div class="vn">' + esc(x.code) + '</div>') +
+        (alts.length ? '<div class="alt">' + t('also') + alts.map(function(y){ return '<a href="' + esc(link(y.v, y.pid)) + '" target="_blank" rel="noopener">' + esc(VNAME[y.v] || y.v) + '</a>'; }).join('') + '</div>' : '') +
+      '</div>' +
+      (g.v === '_off' ? '' : '<a class="ord" href="' + esc(link(g.v, x.pid)) + '" target="_blank" rel="noopener">' + t('order') + ' ›</a>') +
+    '</div>';
+  }).join('');
+  $('list').innerHTML = html;
+}
+function render(){ renderTabs(); renderList(); }
+function applyLang(){
+  document.documentElement.lang = lang;
+  $('tSub').textContent = t('sub'); $('q').placeholder = t('search'); $('reset').textContent = t('reset');
+  [].forEach.call(document.querySelectorAll('.hbtn[data-l]'), function(b){ b.classList.toggle('on', b.getAttribute('data-l') === lang); });
+  $('br').innerHTML = BRANCHES.map(function(b){ return '<option value="' + b.id + '"' + (b.id === BR ? ' selected' : '') + '>🏬 ' + esc(lang === 'ko' ? b.ko : b.en) + '</option>'; }).join('');
+  if (CORE) render();
+}
+
+document.addEventListener('click', function(e){
+  var tab = e.target.closest('.vt'); if (tab) { VEN = tab.getAttribute('data-v'); $('q').value = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  var cb = e.target.closest('.cb'); if (cb) { var ck = ckGet(), k = VEN + '|' + cb.getAttribute('data-c'); if (ck[k]) delete ck[k]; else ck[k] = 1; ckSet(ck); render(); return; }
+  var lb = e.target.closest('.hbtn[data-l]'); if (lb) { lang = lb.getAttribute('data-l'); try { localStorage.setItem('kimchi_lang', lang); } catch(err){} applyLang(); }
+});
+$('reset').addEventListener('click', function(){
+  if (!confirm(t('resetQ', { v: vLabel(VEN) }))) return;
+  var ck = ckGet(); Object.keys(ck).forEach(function(k){ if (k.indexOf(VEN + '|') === 0) delete ck[k]; }); ckSet(ck); render();
+});
+$('q').addEventListener('input', renderList);
+$('br').addEventListener('change', function(){ BR = this.value; try { localStorage.setItem('core_order_branch', BR); } catch(e){} GROUPS = build(); if (!GROUPS.some(function(g){ return g.v === VEN; })) VEN = GROUPS[0].v; render(); });
+
+BR = pickBranch(); ckPrune(); applyLang();
+Promise.all([fetch(BASE + 'data/core.json' + DV).then(function(r){ return r.json(); }), fetch(BASE + 'data/core-order.json' + DV).then(function(r){ return r.json(); })])
+  .then(function(r){ CORE = r[0]; DATA = r[1]; GROUPS = build(); VEN = GROUPS[0].v; render(); })
+  .catch(function(e){ $('list').innerHTML = '<div class="empty">Could not load (' + esc(e.message) + '). Refresh.</div>'; });
+})();
+</script>
+</body>
+</html>
