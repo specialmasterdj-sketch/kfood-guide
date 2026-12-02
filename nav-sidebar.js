@@ -85,7 +85,7 @@
     { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
-    { ic: '🏆', lbl: { ko:'Top 500 재고',  en:'Top 500 Stock', es:'Top 500 Inventario' }, href: './top500.html', highlight: true },
+    { ic: '🏆', lbl: { ko:'Top 1000 재고',  en:'Top 1000 Stock', es:'Top 1000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
     // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Hollywood" — 지점별 경유 요청 모음·진행 추적·✅ Received
     { ic: '🏬', lbl: { ko:'Route to Hollywood', en:'Route to Hollywood', es:'Route to Hollywood' }, href: './hollywood-route.html', highlight: true },
