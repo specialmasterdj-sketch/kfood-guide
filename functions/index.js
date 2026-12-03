@@ -531,7 +531,7 @@ async function countsInfo(db, branch, terms){
 // 매니저 판정은 채팅 매니저 룸과 같은 기준(슈퍼바이저·직원 제외, 임원 이름 인정).
 //   근거 ① products/{지점} — pos-cost-filter 가 올린 벨라포스 스냅샷(VENDOR·COST·PRICE)
 //        ② costHistory/{바코드}/{벤더} — 가격 비교 앱이 인보이스에서 쌓은 벤더별 낱개 원가
-//        ③ shareOrders/_items — 🏬 헐리우드 경유 품목이면 알려 준다(벤더 직접 주문 금지)
+//        ③ shareOrders/_items — 🏬 라스올라스 경유 품목이면 알려 준다(벤더 직접 주문 금지)
 const MGR_ROLE_TOKENS = ['OWNER','BOSS','오너','사장','대표','DUEÑO','DUENO','PROPIETARIO',
   'EXECUTIVE','전무','상무','이사','DIRECTOR','VICE PRESIDENT',
   'MANAGER','GERENTE','매니저','점장','부매니저'];
@@ -617,7 +617,7 @@ async function costInfo(db, branch, terms, mgr){
         } catch (e) {}
       }
       const h = hubBc[bc] || hubBc[bc.slice(0, -1)];
-      if (h) line += '\n    HUB ITEM: stores other than Hollywood must NOT order this from the vendor — request it from Hollywood in the shared-order app (case of ' + (h.caseSize || '?') + ').';
+      if (h) line += '\n    HUB ITEM: stores other than Las Olas must NOT order this from the vendor — request it from Las Olas in the shared-order app (case of ' + (h.caseSize || '?') + ').';
       return line;
     }));
     res.hits = lines;

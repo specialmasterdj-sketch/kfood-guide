@@ -87,8 +87,8 @@
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
     { ic: '🏆', lbl: { ko:'Top 1000 재고',  en:'Top 1000 Stock', es:'Top 1000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
-    // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Hollywood" — 지점별 경유 요청 모음·진행 추적·✅ Received
-    { ic: '🏬', lbl: { ko:'Route to Hollywood', en:'Route to Hollywood', es:'Route to Hollywood' }, href: './hollywood-route.html', highlight: true },
+    // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Las Olas" — 지점별 경유 요청 모음·진행 추적·✅ Received
+    { ic: '🏬', lbl: { ko:'Route to Las Olas', en:'Route to Las Olas', es:'Route to Las Olas' }, href: './hollywood-route.html', highlight: true },
     // ⭐ 2026-12-01 사장님: "라우트 허리우드 밑에 CORE ITEMS ORDER CENTER" — 지점 Top 500 만 벤더별로 (같은 제품 여러 벤더 그대로)
     { ic: '⭐', lbl: { ko:'CORE ITEMS ORDER CENTER', en:'CORE ITEMS ORDER CENTER', es:'CORE ITEMS ORDER CENTER' }, href: './core-order.html', highlight: true },
     { ic: '🔎', lbl: { ko:'상품 조회',     en:'Product Lookup', es:'Buscar Producto' }, href: './lookup.html' },
