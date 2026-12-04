@@ -15,7 +15,7 @@
   // (1) 페이지 첫 진입 시 BUST 값 비교 → 다르면 캐시 비우고 1회 reload.
   // (2) 이미 열린 페이지는 5분/visible 시 서버 BUST 폴링 → 다르면 자동 reload.
   (function(){
-    var BUST = 'tasks_2026_10_28_speed2';   // 🌅 업무 0건인 날에도 첫 화면
+    var BUST = 'tasks_2026_12_04_roster_name';   // 🌅 업무 0건인 날에도 첫 화면
     var KEY = 'kmtools_bust_tasks';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -5165,6 +5165,15 @@ async function _recoverMyRoleFromSchedules(){
     const data = await fetch(`${FB}/schedules/${me.branch}/employees.json`, { cache:'no-store' }).then(r => r.json());
     const _emps = Array.isArray(data) ? data : (data && typeof data === 'object' ? Object.values(data) : null);
     if (!_emps || !_emps.length) return;
+    // 🪪 명단 이름과 가입 이름 철자가 한 글자 다른 직원 — 명단 이름으로 온 업무도 내 것으로 본다
+    try {
+      const _rn = kmRosterNameFor(me.name, _emps.map(e => e && e.name));
+      if (_rn && _rn !== MY_ROSTER_NAME) {
+        MY_ROSTER_NAME = _rn;
+        console.log('[roster-name] 명단 이름으로도 인정 →', _rn);
+        try { if (typeof renderAll === 'function') renderAll(); } catch(_){}
+      }
+    } catch(_){}
     const norm = s => String(s||'').toLowerCase().trim().replace(/\s+/g,' ');
     let found = _emps.find(e => norm(e && e.name) === norm(me.name));
     // 🔧 2026-07-11 헐리우드 H.KIM 매니저 권한 미인식 — 'H.KIM' vs 'H. KIM'/'H KIM' 같은
@@ -9534,6 +9543,43 @@ function _nameTokens(s){
     .map(t => t.replace(/[^a-z0-9가-힣]+/g, ''))
     .filter(t => t.length >= 2);
 }
+// 🪪 2026-12-04 라스올라스(다니엘 매니저) 신고: "직원들이 업무를 못 받는다".
+//   원인: 스케줄 명단은 'Marlene Medina'·'Yeysalin Nieves'·'Litsy …' 인데 앱 가입 이름은
+//   'MARLEN MEDINA'·'YEYZALIN NIEVES'·'LITZY' — 철자 한 글자 차이로 이름 대조가 실패해
+//   본인 폰에 업무가 안 떴다 ('본 지점 전체'로 보낸 것만 보임).
+//   대책: 직원 폰이 자기 지점 명단을 읽어, 내 이름과 한 글자 차이로 맞는 사람이
+//   명단에 "딱 한 명"일 때만 그 명단 이름을 내 이름으로도 인정한다.
+//   (두 명 이상 걸리면 아무도 고르지 않는다 — 남의 업무가 잘못 뜨는 것보다 안전하게.)
+function _lev1(a, b){            // 편집 거리가 1 이하인가 (한 글자 추가·삭제·교체)
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < la && j < lb){
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+  }
+  return diff + (la - i) + (lb - j) <= 1;
+}
+function _tokNear(x, y){ return x === y || (Math.min(x.length, y.length) >= 4 && _lev1(x, y)); }
+// 내 가입 이름(myName)에 해당하는 명단 이름을 돌려준다. 없거나 애매하면 ''.
+function kmRosterNameFor(myName, rosterNames){
+  const names = (rosterNames || []).filter(Boolean);
+  const mine = _nameTokens(myName);
+  if (!mine.length) return '';
+  if (names.some(n => _namesMatch(n, myName))) return '';      // 이미 정확히 맞는 사람이 있으면 손대지 않는다
+  if (mine.length === 1 && mine[0].length < 5) return '';      // 짧은 외자 이름(ALMA 등)은 추측하지 않는다
+  const hits = names.filter(n => {
+    const theirs = _nameTokens(n);
+    if (!theirs.length) return false;
+    const [shortArr, longArr] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
+    if (shortArr.length === 1 && shortArr[0].length < 5) return false;
+    return shortArr.every(tk => longArr.some(o => _tokNear(tk, o)));
+  });
+  return hits.length === 1 ? hits[0] : '';
+}
+let MY_ROSTER_NAME = '';         // 명단에 적힌 내 이름 (가입 이름과 철자가 다를 때만 채워진다)
 function _namesMatch(a, b){
   if (!a || !b) return false;
   const na = _canonName(a);
@@ -9558,6 +9604,9 @@ function isAssignedToMe(t){
   if (_namesMatch(t.assignedToId, me.name)) return true;
   // 2) assignedTo 매칭 (정규화 + 토큰 부분집합)
   if (t.assignedTo && t.assignedTo !== '*' && _namesMatch(t.assignedTo, me.name)) return true;
+  // 2-1) 명단 이름과 가입 이름의 철자가 한 글자 다른 경우 (kmRosterNameFor 설명 참고)
+  if (MY_ROSTER_NAME && t.assignedTo !== '*' &&
+      (_normAssignName(t.assignedToId) === _normAssignName(MY_ROSTER_NAME) || _normAssignName(t.assignedTo) === _normAssignName(MY_ROSTER_NAME))) return true;
   // 3) '*' (전체) — 본인 매장 task 만
   if (t.assignedTo === '*') {
     return !t.branchId || !me.branch || t.branchId === me.branch;
