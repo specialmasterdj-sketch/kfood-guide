@@ -2,7 +2,7 @@
 // Strategy: network-first for HTML/JS/CSS so the user always gets the latest
 // deploy when online; cache-fallback lets the app open when offline. Static
 // assets (icons, manifest) are cache-first since they never change in-place.
-const CACHE = 'kmtools-v1266';   // 🏬 Route to Las Olas 경유 품목 전체·⛔ 오더 금지 + 오더센터 Top 1000 (2026-12-06)
+const CACHE = 'kmtools-v1267';   // 📅 사이드바: 유통기한 관리 → Route to Las Olas 밑으로 (2026-12-06)
 // 버전 고정(불변) 크로스오리진 의존성 전용 — 앱 버전 바뀌어도 지우지 않음.
 // firebasejs 10.14.1 / pretendard@v1.3.9 처럼 URL 에 버전이 박힌 파일만 담는다.
 const CDN_CACHE = 'kmtools-cdn-v1';
