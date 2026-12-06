@@ -500,7 +500,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
   const T5T = {
     act:   { ko:'🔴 Top 1000 매장에 없음 · {n}개 품목 — 오더하세요', en:'🔴 Top 1000 out on shelf · {n} items — please order', es:'🔴 Top 1000 sin producto en tienda · {n} artículos — hagan el pedido' },
     calm:  { ko:'🟡 Top 1000 — 오더한 품목 입고 대기 중', en:'🟡 Top 1000 — ordered items waiting for delivery', es:'🟡 Top 1000 — pedidos en espera de entrega' },
-    sub:   { ko:'({b} · Top 1000 재고 점검 🔴 긴급 · 오더하면 🟡 입고 대기(1주일)로 바뀝니다)', en:'({b} · 🔴 critical in the Top 1000 stock count · once ordered it moves to 🟡 waiting for delivery (1 week))', es:'({b} · 🔴 crítico en el conteo Top 1000 · al pedir pasa a 🟡 en espera de entrega (1 semana))' },
+    sub:   { ko:'({b} · 매일 점검 ✗ + Top 1000 재고 🔴 긴급 · 오더하면 🟡 입고 대기(1주일)로 바뀝니다)', en:'({b} · daily check ✗ + Top 1000 count 🔴 critical · once ordered it moves to 🟡 waiting for delivery (1 week))', es:'({b} · revisión diaria ✗ + conteo Top 1000 🔴 crítico · al pedir pasa a 🟡 en espera de entrega (1 semana))' },
     all:   { ko:'전 지점', en:'All stores', es:'Todas las tiendas' },
     out:   { ko:'🔴 없음 · 오더하세요', en:'🔴 Out · please order', es:'🔴 Sin producto · hagan el pedido' },
     late:  { ko:'🟠 입고 지연 — 1주일이 지나도 없음 · 다시 시키기 전에 벤더 확인', en:'🟠 Late delivery — still out after a week · call the vendor before reordering', es:'🟠 Entrega atrasada — sigue sin llegar tras una semana · llamen al proveedor antes de volver a pedir' },
@@ -527,20 +527,25 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     const store = STORE[branch]; if (!store) return [];
     // 2026-12-06 사장님: "탑 500이 아니라 탑 1000으로" — Top 1000 재고 점검(top500.html) 기준.
     //   개수 < 안전재고/2 (🔴 긴급, Top 1000 화면과 같은 규칙) = 없음. 14일 넘게 다시 안 센 기록은 안 쓴다.
-    if (!MAP) MAP = await fetch(ORD + 'top1000-map.json?v=20261206a').then(r => r.json()).catch(() => null);
+    if (!MAP) MAP = await fetch(ORD + 'top1000-map.json?v=20261206b').then(r => r.json()).catch(() => null);
     if (!MAP) return [];
     const a = await q(); if (!a) return [];
     const [cnt, sj] = await Promise.all([
       fetch(FB + 'inventory/top500/' + branch + '.json' + a).then(r => r.ok ? r.json() : {}).catch(() => ({})),
       fetch('./top1000/' + branch + '.json?d=' + day(0)).then(r => r.ok ? r.json() : null).catch(() => null) ]);
-    const marks = new Map();
+    const marks = new Map(), al = id => (MAP.alias || {})[id] || id;
+    // 매일 하는 그로서리 점검 ✗ (지점들이 실제로 매일 하는 점검) — 오늘, 오늘 안 본 품목은 어제 ✗
+    { const T = day(0), Y = day(1), seen = new Set();
+      const docs = await Promise.all([T, Y].flatMap(d => ZONES.map(z => fetch(FB + 'inventory/keyItems/grocery/checks/' + d + '/' + d + '_' + store + '_' + z + '.json' + a).then(r => r.ok ? r.json() : null).catch(() => null).then(v => [d, v]))));
+      for (const [d, v] of docs) if (d === T && v) for (const [id, st] of Object.entries(v.s || {})) { seen.add(id); if (st === 'x') marks.set(al(id), +((v.t || {})[id]) || 0); }
+      for (const [d, v] of docs) if (d === Y && v) for (const [id, st] of Object.entries(v.s || {})) if (st === 'x' && !seen.has(id) && !marks.has(al(id))) marks.set(al(id), +((v.t || {})[id]) || 0); }
     if (sj && sj.items) {
       const days = +sj.days || 90, sq = {}; sj.items.forEach(it => { sq[it.code] = +it.qty || 0; });
       const now0 = Date.now();
       for (const [iid, byBr] of Object.entries(MAP.codes || {})) {
         const code = byBr[branch]; if (!code) continue;
         const c = (cnt || {})[code]; if (!c || typeof c.qty !== 'number' || now0 - (+c.ts || 0) > 14 * 86400000) continue;
-        if (c.qty < Math.max(Math.round((sq[code] || 0) / days * 3), 2) / 2) marks.set(iid, +c.ts || now0);
+        if (c.qty < Math.max(Math.round((sq[code] || 0) / days * 3), 2) / 2 && !marks.has(iid)) marks.set(iid, +c.ts || now0);
       }
     }
     if (!marks.size) return [];
@@ -600,7 +605,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
      박스 전체 깜빡임 대신 머리의 빨간 점만 깜빡. 고른 지점·벤더는 다시 계산해도 유지. */
   const UI = {
     title: { ko:'Top 1000 매장 품절', en:'Top 1000 · Out of stock', es:'Top 1000 · Agotados' },
-    note:  { ko:'Top 1000 재고 점검 🔴 긴급 기준 · 오더하면 1주일 입고 대기로 이동', en:'From the Top 1000 stock count (🔴 critical) · ordered items move to 1-week waiting', es:'Según el conteo Top 1000 (🔴 crítico) · lo pedido pasa a 1 semana de espera' },
+    note:  { ko:'매일 점검 ✗ + Top 1000 재고 🔴 긴급 · 오더하면 1주일 입고 대기로 이동', en:'Daily check ✗ + Top 1000 count 🔴 critical · ordered items move to 1-week waiting', es:'Revisión diaria ✗ + conteo Top 1000 🔴 crítico · lo pedido pasa a 1 semana de espera' },
     allV:  { ko:'전체', en:'All', es:'Todos' },
     waitC: { ko:'입고 대기', en:'Waiting', es:'En espera' },
     lateT: { ko:'지연', en:'Late', es:'Atrasado' },
