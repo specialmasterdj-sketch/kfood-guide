@@ -108,6 +108,7 @@ main{max-width:820px;margin:0 auto;padding:12px}
 .hubbtn{border:0;background:#1a5c3a;color:#fff;border-radius:9px;padding:8px 6px;font-weight:800;font-size:.8em;cursor:pointer;font-family:inherit}
 .hubon{display:block;text-align:center;background:#dcfce7;color:#166534;border-radius:9px;padding:6px;font-weight:800;font-size:.78em}
 @media (max-width:600px){.ngrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+.zone{margin:18px 0 4px;padding:8px 12px;border-radius:10px;background:#1a5c3a;color:#fff;font-weight:900;font-size:1.02em}
 .hcard{border-color:#bbf7d0}.hcard.req{border-color:#fbbf24;background:#fffbeb}.hcard.ord{border-color:#93c5fd;background:#eff6ff}
 .hcard .vd{font-size:.74em;font-weight:800;color:#1a5c3a}.hcard .tot{font-size:1.25em;font-weight:900;color:#b45309}.hcard .tot small{font-size:.6em;margin-left:2px}
 .hcard .acts{margin-top:4px}.hcard .acts .btn{flex:1;padding:8px 6px;font-size:.8em}
@@ -461,11 +462,29 @@ function csTxt(tot, pk){
   return r ? t('boxes', { b: b, n: b * pk, r: r }) : t('boxesExact', { b: b });
 }
 function hubVen(k, o){ var it = HUB[k] || {}; return it.vendorName || it.vendor || (o && o.vendor) || '—'; }
+// 2026-12-07 사장님: "드라이와 냉장이 섞였잖아 — 정확해야 해" → 오더센터(벤더 카탈로그)의 카테고리를 그대로, 카탈로그 쪽 순서로.
+//   it.category / categoryKr / catPage = 경유 지정할 때 hub.js 가 저장 (한미: 1~38쪽 상온, 39~59쪽 냉장·냉동, 60쪽~ 아이스크림·냉동)
 function hubSub(k, o){
-  var it = HUB[k] || {}, pid = String(it.pid || (o && o.vendorCode) || ''), m = pid.match(/^([A-Za-z_]+):/);
+  var it = HUB[k] || {};
+  if (it.category) return 'c:' + String(catFirst(it.vendorName || it.vendor, it.category) || 999).padStart(3, '0') + '|' + it.category + '|' + (it.categoryKr || '');
+  var pid = String(it.pid || (o && o.vendorCode) || ''), m = pid.match(/^([A-Za-z_]+):/);
   return m ? 'b:' + m[1].toLowerCase() : 'g:' + hubGrp(k, o);
 }
+// 같은 카테고리가 카탈로그 여러 쪽에 걸쳐도 한 묶음 — 그 카테고리의 첫 쪽(경유 품목 중 가장 앞)으로 순서를 정한다
+function catFirst(v, cat){
+  var m = 0;
+  Object.keys(HUB).forEach(function(k){ var it = HUB[k]; if (!it || it.category !== cat || (it.vendorName || it.vendor) !== v) return;
+    var p = +it.catPage || 0; if (p && (!m || p < m)) m = p; });
+  return m;
+}
+function subZone(x){
+  if (x.slice(0, 2) !== 'c:') return '';
+  var pg = +x.slice(2, 5);
+  if (!pg || pg === 999 || HUB_VEN !== 'Hanmi') return '';
+  return pg <= 38 ? ({ko:'📦 상온 (드라이)',en:'📦 Dry (room temp)',es:'📦 Seco'})[lang] : pg <= 59 ? ({ko:'🧊 냉장 · 냉동',en:'🧊 Refrigerated · frozen',es:'🧊 Refrigerado · congelado'})[lang] : ({ko:'❄️ 냉동 (아이스크림 등)',en:'❄️ Frozen (ice cream etc.)',es:'❄️ Congelado'})[lang];
+}
 function subLabel(x){
+  if (x.slice(0, 2) === 'c:'){ var p = x.slice(2).split('|'); return '🗂 ' + (lang === 'ko' && p[2] ? p[2] + ' · ' + p[1] : p[1]); }
   if (x.slice(0, 2) === 'b:'){ var b = x.slice(2); return '🏷 ' + (BRAND[b] || (b.charAt(0).toUpperCase() + b.slice(1))); }
   return window.KMGroups ? KMGroups.label(x.slice(2), lang) : x.slice(2);
 }
@@ -477,8 +496,11 @@ function hubVenHtml(list, keyOf, roundOf, sortF, cardFn){
   var h = '<div class="egrp vbar">' + vk.map(function(v){ return '<button data-hv="' + esc(v) + '" class="' + (v === HUB_VEN ? 'on' : '') + '">🏬 ' + esc(v) + ' <b>' + byV[v].length + '</b></button>'; }).join('') + '</div>';
   var bySub = {};
   byV[HUB_VEN].forEach(function(x){ var sb = hubSub(keyOf(x), roundOf ? roundOf(x) : null); (bySub[sb] = bySub[sb] || []).push(x); });
-  Object.keys(bySub).sort(function(a, b){ return (a.charAt(0) === b.charAt(0) ? 0 : (a.charAt(0) === 'b' ? -1 : 1)) || bySub[b].length - bySub[a].length; }).forEach(function(sb){
-    var xs = bySub[sb].slice().sort(sortF);
+  var RANK = { c:0, b:1, g:2 }, lastZone = '';
+  Object.keys(bySub).sort(function(a, b){ var ra = RANK[a.charAt(0)], rb = RANK[b.charAt(0)];
+    return ra - rb || (a.charAt(0) === 'c' ? a.localeCompare(b) : bySub[b].length - bySub[a].length); }).forEach(function(sb){
+    var xs = bySub[sb].slice().sort(sortF), z = subZone(sb);
+    if (z && z !== lastZone){ h += '<div class="zone">' + esc(z) + '</div>'; lastZone = z; }
     h += '<div class="vh">' + esc(subLabel(sb)) + ' · ' + xs.length + '</div><div class="ngrid">' + xs.map(cardFn).join('') + '</div>';
   });
   return h;
