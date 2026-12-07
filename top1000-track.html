@@ -77,6 +77,20 @@ td.l,th.l{text-align:left}
 .sbtn{border:0;background:var(--g);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer;width:100%}
 .sbtn:disabled{opacity:.45}
 .signed{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+/* 🖼 2026-12-06 사장님: "사진이 반드시 나와야해" → 부족 목록을 오더센터처럼 사진 카드로 */
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px;margin:6px 0 4px}
+.gh2{display:flex;align-items:center;gap:6px;background:#ecfdf5;color:#065f46;font-weight:800;border-radius:8px;margin-top:10px;padding:6px 10px;font-size:13px}
+.gh2 span{margin-left:auto;background:#fff;border-radius:999px;padding:1px 8px;font-size:12px}
+.icard{border:1px solid var(--line);border-radius:12px;background:#fff;padding:7px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.icard.out{border-color:#fca5a5}.icard.late{border-color:#fcd34d}
+.icard .ph{width:100%;aspect-ratio:1/1;border-radius:9px;background:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:34px;overflow:hidden}
+.icard .ph img{width:100%;height:100%;object-fit:contain;background:#fff}
+.icard .nm{font-weight:800;font-size:12.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.5em}
+.icard small{color:var(--sub);font-size:11px;line-height:1.3}
+.icard .go{text-align:center;margin-top:auto}
+.icard .rn{background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:4px 6px;font-size:11px;color:#1e3a8a;margin-top:auto}
+.icard .rn.no{background:#f8fafc;border-color:var(--line);color:#94a3b8}
+@media (max-width:600px){.cgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}}
 .more{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:12.5px;cursor:pointer;margin-top:6px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111;color:#fff;border-radius:10px;padding:10px 14px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:50}
 #toast.show{opacity:1}
@@ -202,6 +216,8 @@ var L = {
   rpT:{ko:'📝 오늘 보고 — 서로 공유',en:'📝 Today\'s report — shared with all stores',es:'📝 Reporte de hoy — compartido'},
   rpPh:{ko:'오늘 Top 1000 진행 상황 (예: 라면·소스 확인 끝, 없음 12개 중 9개 오더, 나머지 내일 입고)',en:'Today\'s Top 1000 progress (e.g. ramen & sauces done, 9 of 12 out items ordered, rest arrive tomorrow)',es:'Avance de hoy del Top 1000 (ej.: ramen y salsas listos, 9 de 12 faltantes pedidos)'},
   rpBtn:{ko:'보고 올리기',en:'Post report',es:'Publicar'},
+  rnWhere:{ko:'📍 오더처',en:'📍 Order from',es:'📍 Pedir a'},
+  rnNone:{ko:'오더센터에 없음 — 오더처는 Top 1000 Stock 에서 사장님·김병호 전무가 적습니다',en:'Not in the order center — DJ / B.H.K set where to order in Top 1000 Stock',es:'No está en el Order Center — DJ / B.H.K indican dónde pedir'},
   rpNone:{ko:'아직 오늘 보고가 없습니다.',en:'No report yet today.',es:'Aún no hay reporte hoy.'},
   rpAll:{ko:'📣 오늘 지점 보고',en:'📣 Today\'s store reports',es:'📣 Reportes de hoy'},
   rpSaved:{ko:'보고가 올라갔습니다',en:'Report posted',es:'Reporte publicado'},
@@ -244,6 +260,32 @@ async function resolveUid(){
   } catch(e){}
 }
 
+// 🖼 사진 — Top 1000 Stock 과 같은 곳 (정적 매칭 → 표준 플래노그램 → 직원이 올린 사진)
+var PH = {}, RNOTE = {}, KG = {};   // KG = 매일 그로서리 점검 품목 (key-grocery-cat/index.json: id → {en, t=썸네일})
+function nb(c){ var x = String(c || '').replace(/^=+/, '').replace(/\D/g, ''); while (x.length > 6 && x.charAt(0) === '0') x = x.slice(1); return x; }
+function phPut(code, url){ var n = nb(code); if (String(code) && !PH[code]) PH[code] = url; if (n && !PH[n]) PH[n] = url; }
+function phGet(code){ if (!code) return null; var k = [String(code), nb(code)], n = nb(code); if (n.length >= 11) k.push(n.slice(0, 11)); if (n.length >= 12) k.push(n.slice(0, 12));
+  for (var i = 0; i < k.length; i++) if (k[i] && PH[k[i]]) return PH[k[i]]; return null; }
+function photoOf(r){
+  var p = phGet(r.code); if (p) return p;
+  var by = (MAP && MAP.codes && MAP.codes[r.id]) || {};
+  for (var b in by) { p = phGet(by[b]); if (p) return p; }
+  if (/^c\d+$/.test(r.id)) { p = phGet(r.id.slice(1)); if (p) return p; }
+  var kg = KG[r.id]; if (kg && kg.t) return './key-grocery-cat/thumb/' + kg.t + '.webp';
+  if (/^u\d+$/.test(r.id)) { p = phGet(r.id.slice(1)); if (p) return p; }
+  return null;
+}
+async function loadPhotos(){
+  try { var m = await fetch('./top500/photos-map.json?t=' + Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : {}; });
+    for (var c in m) phPut(c, './top500/photos/' + m[c] + '.jpg'); } catch(e){}
+  try { var j = await fetch('./planogram-std/data/core-order.json?v=20261202e').then(function(r){ return r.ok ? r.json() : {}; });
+    var ph = (j && j.photos) || {}; for (var c2 in ph) phPut(c2, './planogram-std/img/' + ph[c2] + '.jpg'); } catch(e){}
+  try { KG = await fetch('./key-grocery-cat/index.json?v=20261206').then(function(r){ return r.ok ? r.json() : {}; }) || {}; } catch(e){}
+  if (DATA) render();
+  try { var u = await get('catalog/photos'); for (var c3 in (u || {})) if (typeof u[c3] === 'string') { PH[c3] = u[c3]; var n3 = nb(c3); if (n3) PH[n3] = u[c3]; } } catch(e){}
+  try { RNOTE = (await get('inventory/top1000Route')) || {}; } catch(e){}
+  if (DATA) render();
+}
 async function loadMap(){
   if (MAP) return MAP;
   var j = await fetch(ORDER_APP + 'top1000-map.json?v=20261206b').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
@@ -353,7 +395,7 @@ function compute(br, checks, counts, ordered, sales, signs){
     var nm = MAP.names[mid] || [];
     var st2 = stock[mid];
     var mcode = st2 ? st2.code : ((MAP.codes[mid] || {})[br]);
-    var row = { g: grpOf(sales.cat[mcode]), id:mid, en: nm[0] || (st2 && sales.nm[st2.code]) || mid, ko: nm[1] || '', why: marks[mid].why, st: st2, ref: last ? last.r : refs[0], o: last ? last.o : null };
+    var row = { g: grpOf(sales.cat[mcode]), code:mcode, id:mid, en: nm[0] || (st2 && sales.nm[st2.code]) || mid, ko: nm[1] || '', why: marks[mid].why, st: st2, ref: last ? last.r : refs[0], o: last ? last.o : null };
     if (!refs.length) { nomap++; row.ref = null; }
     var age = last ? now - (+last.o.ts) : Infinity;
     if (st2 && st2.mk === 'ord' && (!last || st2.mkts > +last.o.ts)) { age = now - st2.mkts; row.o = { ts: st2.mkts, q: '🛒 ' + (st2.mkby || '') }; }
@@ -364,7 +406,7 @@ function compute(br, checks, counts, ordered, sales, signs){
   for (var sid in shelf) {
     var s2 = stock[sid]; if (!s2 || now - s2.ts > 3 * 86400000) continue;
     var nm2 = MAP.names[sid] || [];
-    var r2 = { g: grpOf(sales.cat[s2.code]), id:sid, en: nm2[0] || sales.nm[s2.code] || sid, ko: nm2[1] || '', st:s2, ref:(MAP.rev[sid] || [])[0] };
+    var r2 = { g: grpOf(sales.cat[s2.code]), code:s2.code, id:sid, en: nm2[0] || sales.nm[s2.code] || sid, ko: nm2[1] || '', st:s2, ref:(MAP.rev[sid] || [])[0] };
     if (shelf[sid].v === 'o' && s2.crit) cross1.push(r2);
     if (shelf[sid].v === 'x' && s2.qty >= s2.min) cross2.push(r2);
   }
@@ -428,20 +470,26 @@ function itemRow(r, kind, br){
     var url = ORDER_APP + page + '?' + (page === 'index.html' ? 'vendor=' + encodeURIComponent(r.ref.v) + '&' : '') + 't5q=' + encodeURIComponent(r.ref.pid) + '&branch=' + encodeURIComponent(br);
     btn = '<a class="go ' + (kind === 'late' ? 'y' : kind === 'cross' ? 'g' : '') + '" href="' + url + '" target="_blank" rel="noopener">' + esc(t('order')) + ' →</a>';
   }
-  return '<li><span class="nm"><b>' + esc(r.en) + '</b><small>' + sub.join(' · ') + '</small></span>' + btn + '</li>';
+  if ((!r.en || r.en === r.id) && KG[r.id] && KG[r.id].en) r.en = KG[r.id].en;
+  var ph = photoOf(r), rn = RNOTE[String(r.id).replace(/[.#$\[\]\/]/g, '_')];
+  var ic = (GRP[r.g] || GRP.etc || { ic:'📦' }).ic;
+  if (!btn) btn = rn && rn.w ? '<div class="rn">' + esc(t('rnWhere')) + ': <b>' + esc(rn.w) + '</b></div>' : '<div class="rn no">' + esc(t('rnNone')) + '</div>';
+  return '<div class="icard ' + (kind === 'out' ? 'out' : kind === 'late' ? 'late' : '') + '"><div class="ph">' +
+    (ph ? '<img loading="lazy" src="' + esc(ph) + '" alt="' + ic + '" onerror="this.outerHTML=this.alt">' : ic) + '</div>' +
+    '<div class="nm" title="' + esc(r.en) + '">' + esc(r.en) + '</div><small>' + sub.join(' · ') + '</small>' + btn + '</div>';
 }
 function listBlock(key, rows, kind, br){
-  var id = br + ':' + key, n = SHOW[id] || 15;
+  var id = br + ':' + key, n = SHOW[id] || 48;
   var h = '<div class="sec">' + esc(t(key)) + ' <span class="pill ' + (rows.length ? (kind === 'out' ? 'bad' : 'mid') : 'ok') + '">' + rows.length + '</span></div>';
   if (!rows.length) return h + '<div class="note">' + esc(t('none')) + '</div>';
   // 부문별로 묶어서 (오더센터처럼) — 부문 순서는 GRP_ORDER
   var shown = rows.slice().sort(function(a, z){ return GRP_ORDER.indexOf(a.g) - GRP_ORDER.indexOf(z.g); }).slice(0, n), lastG = null;
-  h += '<ul class="list">' + shown.map(function(r){
+  h += shown.map(function(r){
     var hd = '';
-    if (r.g !== lastG) { lastG = r.g; var gc = rows.filter(function(x){ return x.g === r.g; }).length;
-      hd = '<li class="gh">' + GRP[r.g].ic + ' ' + esc(GRP[r.g][lang] || GRP[r.g].ko) + ' <span>' + gc + '</span></li>'; }
+    if (r.g !== lastG) { var gc = rows.filter(function(x){ return x.g === r.g; }).length;
+      hd = (lastG !== null ? '</div>' : '') + '<div class="gh2">' + GRP[r.g].ic + ' ' + esc(GRP[r.g][lang] || GRP[r.g].ko) + ' <span>' + gc + '</span></div><div class="cgrid">'; lastG = r.g; }
     return hd + itemRow(r, kind, br);
-  }).join('') + '</ul>';
+  }).join('') + (shown.length ? '</div>' : '');
   if (rows.length > n) h += '<button class="more" data-more="' + esc(id) + '">' + esc(t('more', { n: rows.length - n })) + '</button>';
   return h;
 }
@@ -532,7 +580,7 @@ document.addEventListener('click', function(e){
   var a = e.target.closest('[data-br]');
   if (a) { e.preventDefault(); var el = document.getElementById('st-' + a.getAttribute('data-br')); if (el) el.scrollIntoView({ behavior:'smooth' }); return; }
   var m = e.target.closest('[data-more]');
-  if (m) { var id = m.getAttribute('data-more'); SHOW[id] = (SHOW[id] || 15) + 50; render(); return; }
+  if (m) { var id = m.getAttribute('data-more'); SHOW[id] = (SHOW[id] || 48) + 50; render(); return; }
   var rpb = e.target.closest('[data-rp]');
   if (rpb) { postReport(rpb.getAttribute('data-rp')); return; }
   var s = e.target.closest('[data-sign]');
@@ -574,7 +622,7 @@ document.getElementById('brSel').addEventListener('change', function(){
 });
 document.getElementById('reload').addEventListener('click', load);
 var started = false;
-function start(){ setupView(); applyLang(); load(); started = true; }
+function start(){ setupView(); applyLang(); load(); if (!started) loadPhotos(); started = true; }
 start();
 window.addEventListener('fb-auth-ready', function(){ load(); });
 window.addEventListener('km-auth-ready', function(){ var v = VIEW; setupView(); applyLang(); if (VIEW !== v || !DATA) load(); });

@@ -109,6 +109,12 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .vlinks a{font-size:.76em;font-weight:800;text-decoration:none;border-radius:999px;padding:3px 9px;background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7;white-space:nowrap}
 .vlinks a.st{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
 .vlinks .nov{font-size:.74em;color:#94a3b8}
+/* 📍 오더처 — 오더센터에 없는 품목은 사장님·김병호 전무가 어디서 오더할지 적어 둔다 (2026-12-06) */
+.rnote{margin-top:5px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:4px 7px;font-size:.76em;color:#1e3a8a;line-height:1.35}
+.rnote b{font-weight:900}.rnote small{display:block;color:#64748b;font-size:.9em}
+.rnote a{color:#1d4ed8;font-weight:900}
+.rnedit{margin-top:5px;border:1.5px dashed #60a5fa;background:#fff;color:#1d4ed8;border-radius:8px;padding:4px 8px;font-size:.76em;font-weight:800;cursor:pointer;font-family:inherit;width:100%}
+.rnote .rnedit{margin-top:4px;width:auto;padding:2px 8px}
 .item-row{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:9px 10px;margin-bottom:8px;display:flex;gap:10px;align-items:center;transition:.12s;cursor:pointer}
 .item-row:hover{box-shadow:0 2px 8px rgba(15,23,42,.08)}
 .item-row.crit{border-left:4px solid #dc2626;background:linear-gradient(90deg,#fef2f2,#fff 30%)}
@@ -1440,11 +1446,69 @@ function vendorsFor(code){
   const iid = m[code] || ('c' + String(code).replace(/\D/g, ''));
   return OMAP.vend[iid] || [];
 }
+// 📍 오더처 메모 — inventory/top1000Route/<품목키> = { w, by, ts, name }. 전 지점 공통 (같은 제품은 같은 곳에서 오더).
+//   쓰기 = DJ · 김병호 전무 (2026-12-06 사장님: "나하고 김병호 전무가 어디다 오더하면 된다는 것을 기입할 수 있도록")
+let RNOTE = {};
+fetch(`${FB_DB}/inventory/top1000Route.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { RNOTE = j || {}; try { render(); } catch(e){} }).catch(() => {});
+const RN_EDITORS = ['DJ', 'B.H.K', 'BHK', '김병호', 'BYUNGHOKIM', '비에이치케이'];
+function canRouteNote(){
+  if (!ME) return false;
+  const role = String(ME.role || '').trim().toUpperCase();
+  return /^(OWNER|EXECUTIVE)$/.test(role) && RN_EDITORS.indexOf(String(ME.name || '').replace(/\s+/g, '').toUpperCase()) >= 0;
+}
+function rnKey(code){
+  if (OMAP && BRANCH) { vendorsFor(code); const iid = (OMAP.byBr[BRANCH] || {})[code]; if (iid) return String(iid).replace(/[.#$\[\]\/]/g, '_'); }
+  return 'c' + String(code).replace(/\D/g, '');
+}
+const RNL = {
+  ko:{ where:'📍 오더처', none:'오더센터에 없음 — 오더처 미정 (사장님·김병호 전무가 적어 줍니다)', add:'✏️ 오더처 적기', edit:'✏️ 고치기',
+       ask:'이 품목은 어디서 오더하나요?\n(예: Rhee Bros · 남대문 · Costco · H마트 직접 · 한국 컨테이너)\n비우면 지웁니다.', saved:'📍 오더처 저장 — 전 지점에 보입니다', fail:'저장 실패 — 다시 눌러 주세요' },
+  en:{ where:'📍 Order from', none:'Not in the order center — DJ / B.H.K will write where to order', add:'✏️ Set where to order', edit:'✏️ Edit',
+       ask:'Where do we order this item?\n(e.g. Rhee Bros, Namdaemun, Costco, Korea container)\nLeave empty to remove.', saved:'📍 Saved — all stores see it', fail:'Save failed — try again' },
+  es:{ where:'📍 Pedir a', none:'No está en el Order Center — DJ / B.H.K indicarán dónde pedir', add:'✏️ Indicar dónde pedir', edit:'✏️ Editar',
+       ask:'¿Dónde se pide este producto?\n(ej. Rhee Bros, Namdaemun, Costco)\nVacío = borrar.', saved:'📍 Guardado — todas las tiendas lo ven', fail:'Error — intente de nuevo' }
+};
+function rnVendorLink(w){
+  const lw = String(w || '').toLowerCase();
+  for (const [v, nm] of Object.entries(OVN)) {
+    if (lw.includes(nm.toLowerCase()) || lw.includes(v.replace(/_/g, ' '))) {
+      const page = OPAGE[v] || 'index.html';
+      return ORDER_APP + page + '?' + (page === 'index.html' ? 'vendor=' + encodeURIComponent(v) + '&' : '') + 'branch=' + encodeURIComponent(BRANCH);
+    }
+  }
+  return '';
+}
+function routeNoteHtml(p, noVendor){
+  const L = RNL[LANG] || RNL.ko, n = RNOTE[rnKey(p.code)], ed = canRouteNote();
+  const codeEsc = escHtml(p.code);
+  if (n && n.w) {
+    const url = rnVendorLink(n.w);
+    const d = n.ts ? new Date(n.ts).toLocaleDateString(LANG==='ko'?'ko-KR':'en-US',{month:'numeric',day:'numeric'}) : '';
+    return `<div class="rnote" onclick="event.stopPropagation()">${L.where}: <b>${url ? `<a href="${url}" target="_blank" rel="noopener">${escHtml(n.w)} ↗</a>` : escHtml(n.w)}</b><small>${escHtml(n.by || '')}${d ? ' · ' + d : ''}</small>${ed ? `<button class="rnedit" onclick="editRouteNote('${codeEsc}')">${L.edit}</button>` : ''}</div>`;
+  }
+  if (ed && noVendor) return `<button class="rnedit" onclick="event.stopPropagation();editRouteNote('${codeEsc}')">${L.add}</button>`;
+  return noVendor ? `<div class="vlinks"><span class="nov">${escHtml(L.none)}</span></div>` : '';
+}
+async function editRouteNote(code){
+  if (!canRouteNote()) return;
+  const L = RNL[LANG] || RNL.ko, k = rnKey(code), cur = (RNOTE[k] && RNOTE[k].w) || '';
+  const p = TOP500.find(x => x.code === code) || {};
+  const w = prompt((p.name ? p.name + '\n\n' : '') + L.ask, cur);
+  if (w === null) return;
+  const val = w.trim() ? { w: w.trim().slice(0, 120), by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code), br: BRANCH } : null;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top1000Route/${encodeURIComponent(k)}.json`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) });
+    if (!r.ok) throw new Error(r.status);
+    if (val) RNOTE[k] = val; else delete RNOTE[k];
+    showToast(L.saved); render();
+  } catch(e){ showToast(L.fail); }
+}
+window.editRouteNote = editRouteNote;
 function vendorLinks(p, status){
   const vs = vendorsFor(p.code);
   if (!vs) return '';
-  if (!vs.length) return `<div class="vlinks"><span class="nov">${escHtml(({ko:'오더센터 연결 없음 — 벤더 직접',en:'Not in the order center — order from vendor',es:'Sin enlace — pedir al proveedor'})[LANG] || '')}</span></div>`;
-  return `<div class="vlinks" onclick="event.stopPropagation()">` + vs.map(x => {
+  if (!vs.length) return routeNoteHtml(p, true);
+  return routeNoteHtml(p, false) + `<div class="vlinks" onclick="event.stopPropagation()">` + vs.map(x => {
     const page = OPAGE[x.v] || 'index.html';
     const url = ORDER_APP + page + '?' + (page === 'index.html' ? 'vendor=' + encodeURIComponent(x.v) + '&' : '') + 't5q=' + encodeURIComponent(x.pid) + '&branch=' + encodeURIComponent(BRANCH);
     return `<a class="${status === 'crit' || status === 'low' ? 'st' : ''}" href="${url}" target="_blank" rel="noopener">🛒 ${escHtml(OVN[x.v] || x.v)}</a>`;
