@@ -48,6 +48,7 @@
     if (/TOFU|RICE ?CAKE|TTEOK|YOGURT|CHEESE|EGG/.test(n)) return 'cold';
     if (/FROZEN|DUMPLING|MANDU|ICE ?CREAM/.test(n)) return 'frozen';
     if (/RICE\b|GRAIN|BEAN|OAT/.test(n)) return 'rice';
+    if (/DRIED|FERN|BRACKEN|SEAWEED|LAVER|ANCHOV|고사리|건조/.test(n)) return 'dry';
     if (/CLEANS|SHAMPOO|SOAP|LOTION|CREAM\b|MASK|TISSUE|DETERGENT|TOOTH|BRUSH|CUP\b|BOWL|PLATE|CHOPSTICK|TOY/.test(n)) return 'house';
     if (/BEEF|PORK|CHICKEN|MEAT|BULGOGI|GALBI|SAMGYUP/.test(n)) return 'meat';
     if (/FISH|SHRIMP|SQUID|CLAM|OCTOPUS|SALMON|TUNA|MACKEREL|CRAB|SEAFOOD/.test(n)) return 'fish';
