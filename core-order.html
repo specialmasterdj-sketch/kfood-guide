@@ -7,6 +7,7 @@
 <!-- fb-auth-fetch 먼저 — fetch 에 로그인 토큰 자동 부착. auth-gate 가 로그인/승인 확인. -->
 <script type="module" src="./fb-auth-fetch.js?v=7"></script>
 <script src="./auth-gate.js?v=10"></script>
+<script src="./km-groups.js?v=1"></script>
 <script src="./nav-sidebar.js?v=31-track" defer></script>
 <!--
   ⭐ CORE ITEMS ORDER CENTER — 2026-12-01 사장님
@@ -74,6 +75,20 @@ main{max-width:980px;margin:0 auto;padding:12px}
 .sh.made{color:#9a3412}
 .empty{text-align:center;color:var(--sub);padding:30px 10px;background:#fff;border-radius:12px;border:1px dashed var(--line)}
 @media (max-width:560px){ .ph{width:50px;height:50px} .rk{width:36px} .ord{padding:9px 10px;font-size:13px} .nm{font-size:14px} }
+/* 🗂 2026-12-06 사장님: "여기도 오더센터와 동일한 레이아웃으로 보기 편하게" → 부문별 사진 카드 */
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.list>.sh,.list>.empty{grid-column:1/-1}
+.list .sh{background:#ecfdf5;border-radius:10px;padding:7px 12px;margin:8px 0 0}
+.it{flex-direction:column;align-items:stretch;position:relative;padding:8px;gap:6px}
+.it .ph{width:100%;height:auto;aspect-ratio:1/1;border-radius:10px}
+.it .ph.no{font-size:40px}
+.it .cb{position:absolute;top:13px;right:13px;z-index:2;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.it .rk{position:absolute;top:13px;left:13px;z-index:2;width:auto;background:var(--g);color:#fff;border-radius:999px;padding:2px 9px;font-size:12px}
+.it .rk small{display:none}
+.it .nm{font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
+.it .vn{font-size:11.5px}
+.it .ord{text-align:center;margin-top:auto;padding:9px 10px}
+@media (max-width:560px){ .list{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px} .it .ph{width:100%;height:auto} }
 </style>
 </head>
 <body>
@@ -143,7 +158,7 @@ function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(
 function me(){ try { return window.__currentUser || JSON.parse(localStorage.getItem('chat.me') || '{}') || {}; } catch(e){ return {}; } }
 var today = new Date().toLocaleDateString('en-CA', { timeZone:'America/New_York' });
 
-var CORE = null, DATA = null, BR = '', VEN = '', BYCODE = {};
+var CORE = null, DATA = null, BR = '', VEN = '', BYCODE = {}, CATS = {}, TPH = {};
 var $ = function(id){ return document.getElementById(id); };
 
 function pickBranch(){
@@ -199,8 +214,19 @@ function renderTabs(){
       '<div class="bar"><i style="width:' + (n ? Math.round(c / n * 100) : 0) + '%"></i></div></button>';
   }).join('');
 }
+// 부문 — Top 1000 판매 목록(top1000/<지점>.json)의 POS 카테고리 + 이름 → km-groups.js
+function loadCats(br){
+  if (CATS[br]) return Promise.resolve(CATS[br]);
+  return fetch('./top1000/' + br + '.json').then(function(r){ return r.ok ? r.json() : {}; }).then(function(j){
+    var m = {}; ((j && j.items) || j || []).forEach(function(it){ if (it && it.code != null) m[String(it.code)] = it.cat || ''; });
+    return (CATS[br] = m);
+  }).catch(function(){ return (CATS[br] = {}); });
+}
+function grpOf(x){ return window.KMGroups ? KMGroups.of(x.name, (CATS[BR] || {})[x.code] || '', '') : 'etc'; }
+function nbc(c){ c = String(c || '').replace(/\D/g, ''); while (c.length > 6 && c.charAt(0) === '0') c = c.slice(1); return c; }
 function photo(code){
   var i = DATA.photos[code];
+  if (!i && (TPH[code] || TPH[nbc(code)])) return '<img class="ph" loading="lazy" src="./top500/photos/' + esc(TPH[code] || TPH[nbc(code)]) + '.jpg" alt="">';
   return i ? '<img class="ph" loading="lazy" src="' + BASE + 'img/' + esc(i) + '.jpg" alt="">' : '<div class="ph no">📦</div>';
 }
 function renderList(){
@@ -218,9 +244,16 @@ function renderList(){
   var SECS = ['produce', 'meat', 'seafood', 'drinks', 'grocery', 'made'], secOf = function(x){ return (DATA.sec || {})[x.code] || 'grocery'; }, last = '';
   if (g.v === '_off') rows = rows.slice().sort(function(a, b){ return (SECS.indexOf(secOf(a)) - SECS.indexOf(secOf(b))) || (a.rank - b.rank); });
   var secN = {}; if (g.v === '_off') rows.forEach(function(x){ secN[secOf(x)] = (secN[secOf(x)] || 0) + 1; });
+  // 벤더 탭 안에서도 부문별(라면·스낵·소스…)로 묶고, 부문 안은 판매 순위 순
+  var gN = {};
+  if (g.v !== '_off' && window.KMGroups) {
+    rows = rows.slice().sort(function(a, b){ return (KMGroups.ORDER.indexOf(grpOf(a)) - KMGroups.ORDER.indexOf(grpOf(b))) || (a.rank - b.rank); });
+    rows.forEach(function(x){ var k = grpOf(x); gN[k] = (gN[k] || 0) + 1; });
+  }
   html += rows.map(function(x){
     var head = '';
     if (g.v === '_off' && secOf(x) !== last) { last = secOf(x); head = '<div class="sh ' + last + '">' + t('s_' + last) + ' <span>' + t('items', { n: secN[last] }) + '</span></div>'; }
+    if (g.v !== '_off' && window.KMGroups && grpOf(x) !== last) { last = grpOf(x); head = '<div class="sh">' + esc(KMGroups.label(last, lang)) + ' <span>' + t('items', { n: gN[last] }) + '</span></div>'; }
     var on = ck[g.v + '|' + x.code];
     var alts = g.v === '_off' ? [] : (BYCODE[x.code] || []).filter(function(y){ return y.v !== g.v; });
     return head + '<div class="it' + (on ? ' ck' : '') + '">' +
@@ -254,11 +287,13 @@ $('reset').addEventListener('click', function(){
   var ck = ckGet(); Object.keys(ck).forEach(function(k){ if (k.indexOf(VEN + '|') === 0) delete ck[k]; }); ckSet(ck); render();
 });
 $('q').addEventListener('input', renderList);
-$('br').addEventListener('change', function(){ BR = this.value; try { localStorage.setItem('core_order_branch', BR); } catch(e){} GROUPS = build(); if (!GROUPS.some(function(g){ return g.v === VEN; })) VEN = GROUPS[0].v; render(); });
+$('br').addEventListener('change', function(){ BR = this.value; try { localStorage.setItem('core_order_branch', BR); } catch(e){} GROUPS = build(); if (!GROUPS.some(function(g){ return g.v === VEN; })) VEN = GROUPS[0].v; render(); loadCats(BR).then(function(){ renderList(); }); });
 
 BR = pickBranch(); ckPrune(); applyLang();
 Promise.all([fetch(BASE + 'data/core-grocery1000.json' + DV).then(function(r){ return r.json(); }), fetch(BASE + 'data/core-order.json' + DV).then(function(r){ return r.json(); })])
-  .then(function(r){ CORE = r[0]; DATA = r[1]; GROUPS = build(); VEN = GROUPS[0].v; render(); })
+  .then(function(r){ CORE = r[0]; DATA = r[1]; GROUPS = build(); VEN = GROUPS[0].v; render();
+    loadCats(BR).then(function(){ renderList(); });
+    fetch('./top500/photos-map.json').then(function(r){ return r.ok ? r.json() : {}; }).then(function(m){ for (var c in m) { TPH[c] = m[c]; TPH[nbc(c)] = m[c]; } renderList(); }).catch(function(){}); })
   .catch(function(e){ $('list').innerHTML = '<div class="empty">Could not load (' + esc(e.message) + '). Refresh.</div>'; });
 })();
 </script>

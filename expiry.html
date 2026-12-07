@@ -300,6 +300,17 @@ button{cursor:pointer}
 .item.early{border-left:5px solid #fbbf24;background:#fefce8}
 .item .actions{display:flex;gap:4px}
 /* 🗂 2026-12-06 사장님: "오더센터 같이 각 아이템별로 분류해서 한 눈에 — 종류 별로" → 부문 탭 + 카드 */
+.hgrp-wrap{margin:14px 0 6px}
+.hgrp-wrap h3{font-size:.95em;font-weight:900;margin:0 0 8px;color:#1f2937}
+.hgrp{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.hgrp button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;border:1.5px solid #e5e7eb;background:#fff;border-radius:14px;padding:10px 12px;cursor:pointer;font-family:inherit;text-align:left;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.hgrp button:hover{border-color:#1a5c3a}
+.hgrp .gi{font-size:1.5em;line-height:1}
+.hgrp .gn{font-weight:900;font-size:.86em;color:#111827}
+.hgrp .gc{font-size:.74em;color:#6b7280;font-weight:700}
+.hgrp .gc b{color:#dc2626}
+.hgrp .gc i{font-style:normal;color:#b45309}
+@media (max-width:600px){.hgrp{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .egrp{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}
 .egrp button{border:1.5px solid #d1d5db;background:#fff;border-radius:999px;padding:6px 11px;font-weight:800;font-size:.82em;cursor:pointer;white-space:nowrap;font-family:inherit;color:#374151}
 .egrp button.on{background:#1a5c3a;color:#fff;border-color:#1a5c3a}
@@ -585,6 +596,8 @@ button{cursor:pointer}
       </div>
     </button>
   </div>
+  <!-- 🗂 2026-12-06 사장님: "여기 섹션도 부문 별로 나누어야지" → 홈에서 바로 부문 선택 -->
+  <div id="homeGrp" class="hgrp-wrap"></div>
 </div>
 
 <!-- ============= CHECK (유통기한 체크) ============= -->
@@ -2765,6 +2778,7 @@ function renderHome(){
   $('progressFill').style.width = pct + '%';
   // 최근 사진 행 + 첫 사용자 환영
   renderRecentRow();
+  renderHomeGroups();
   const welcomeEl = $('welcomeEmpty');
   if (welcomeEl) welcomeEl.style.display = (PRODUCTS.length === 0) ? '' : 'none';
   // Alert dot
@@ -2869,13 +2883,35 @@ async function syncGroups(){
       if (p.grp !== g) upd[p.id + '/grp'] = g;
     });
     __GRP_SYNC[br] = Date.now();
-    renderCheckList();
+    renderCheckList(); try { renderHomeGroups(); } catch(_){}
     if (!Object.keys(upd).length) return;
     const tok = (typeof window.__getAuthToken === 'function') ? (await window.__getAuthToken()) : null;
     const authQ = tok ? '?auth=' + encodeURIComponent(tok) : '';
     await fetch(`https://kimchi-mart-order-default-rtdb.firebaseio.com/expiry/${br}/products.json${authQ}`, { method:'PATCH', body: JSON.stringify(upd) });
   } catch(e){} finally { __GRP_BUSY[br] = false; }
 }
+// 🗂 홈 부문 타일 — 부문마다 제품 수 · 지남(빨강) · 오늘 미확인. 누르면 그 부문 체크 목록으로.
+function renderHomeGroups(){
+  const el = $('homeGrp'); if (!el || !window.KMGroups) return;
+  syncGroups();
+  const today = new Date().toDateString(), c = {};
+  PRODUCTS.forEach(p => {
+    if (p.status === 'discarded') return;
+    const g = grpOfP(p), x = c[g] = c[g] || { n:0, over:0, un:0 };
+    x.n++;
+    if (dayDiff(p.expiry) <= 0) x.over++;
+    if (!(p.lastCheckedAt && new Date(p.lastCheckedAt).toDateString() === today)) x.un++;
+  });
+  const keys = KMGroups.ORDER.filter(k => c[k]);
+  if (!keys.length) { el.innerHTML = ''; return; }
+  const L = ({ko:{h:'🗂 부문별로 보기',n:'개',o:'지남',u:'오늘 미확인'},en:{h:'🗂 By section',n:'items',o:'over',u:'unchecked'},es:{h:'🗂 Por sección',n:'art.',o:'vencidos',u:'sin revisar'}})[LANG] || {h:'🗂',n:'',o:'',u:''};
+  el.innerHTML = `<h3>${L.h}</h3><div class="hgrp">` + keys.map(k => {
+    const g = KMGroups.G[k], x = c[k];
+    return `<button onclick="setExpGrp('${k}');switchPage('check')"><span class="gi">${g.ic}</span><span class="gn">${escHtml(g[LANG] || g.ko)}</span>` +
+      `<span class="gc">${x.n} ${L.n}${x.over ? ` · <b>${x.over} ${L.o}</b>` : ''}${x.un ? ` · <i>${x.un} ${L.u}</i>` : ''}</span></button>`;
+  }).join('') + '</div>';
+}
+window.renderHomeGroups = renderHomeGroups;
 function setExpGrp(k){ EXP_GRP = k; try { localStorage.setItem('expiry.grp', k); } catch(_){} renderCheckList(); }
 window.setExpGrp = setExpGrp;
 window.setCheckSort = setCheckSort;
