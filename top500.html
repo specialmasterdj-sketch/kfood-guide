@@ -12,7 +12,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=31-track" defer></script>
+<script src="./nav-sidebar.js?v=32-core" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
 <!-- ZXing — iOS Safari 용 바코드 스캔. Android 는 native BarcodeDetector 사용. -->
@@ -70,6 +70,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .cat-progress.show{display:block}
 /* 2026-12-01 사장님: "코어 아이템 오더 형식의 크기와 레이아웃이 더 좋아 … 그렇게 바꾸어줘" — core-order.html 과 같은 크기·배치 */
 /* 🗂 2026-12-06 사장님: "각 종류 별로 오더하듯이 … 클릭이 되면 오더 센터로" — 부문 묶음 + 벤더 버튼 */
+.vw-tog{display:flex;gap:6px;width:100%;margin-bottom:6px}.vw-tog button{flex:1;border:2px solid #1a5c3a;background:#fff;color:#1a5c3a;border-radius:10px;padding:8px;font-weight:900;font-size:.9em;cursor:pointer;font-family:inherit}.vw-tog button.on{background:#1a5c3a;color:#fff}
 .grp-bar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;margin-bottom:4px;-webkit-overflow-scrolling:touch}
 .grp-bar button{flex:none;border:1.5px solid #d1d5db;background:#fff;border-radius:999px;padding:6px 11px;font-weight:800;font-size:.84em;cursor:pointer;white-space:nowrap}
 .grp-bar button b{color:#dc2626;margin-left:3px}
@@ -258,6 +259,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
     <button class="btn sec" onclick="setFilter('all',null)" id="allBtn">전체</button>
   </div>
 
+  <div id="vwBar"></div>
   <div class="grp-bar" id="grpBar"></div>
   <div class="cat-select-wrap">
     <label for="catSel" id="catSelLbl">📂 카테고리</label>
@@ -1332,6 +1334,30 @@ function render(){
   }
   // 검색·카테고리 선택이 없으면 부문별로 묶어서 (오더센터처럼) — 부문 안은 순위순
   const gb = $('grpBar');
+  // 🏬 벤더별 보기 — 2026-12-06 사장님 "합쳐": CORE ITEMS ORDER CENTER 를 여기로 (벤더 탭 → 그 벤더 Top 1000 순위순)
+  const VW = viewMode(), L0 = LANG;
+  const vwBar = `<div class="vw-tog"><button class="${VW==='grp'?'on':''}" onclick="setViewMode('grp')">🗂 ${({ko:'부문별',en:'By department',es:'Por departamento'})[L0]||'부문별'}</button><button class="${VW==='ven'?'on':''}" onclick="setViewMode('ven')">🏬 ${({ko:'벤더별 (오더)',en:'By vendor (order)',es:'Por proveedor'})[L0]||'벤더별'}</button></div>`;
+  if ($('vwBar')) $('vwBar').innerHTML = vwBar;
+  if (!q && CATEGORY === 'all' && VW === 'ven') {
+    if (!OMAP) { if (gb) gb.innerHTML = ''; $('list').innerHTML = '<div class="empty">⏳</div>'; return; }
+    const vg = {};
+    list.forEach(p => { const vs = vendorsFor(p.code) || []; const v = vs.length ? vs[0].v : '_none'; (vg[v] = vg[v] || []).push(p); });
+    const vk = Object.keys(vg).filter(k => k !== '_none').sort((a, b) => vg[b].length - vg[a].length);
+    if (vg._none) vk.push('_none');
+    const vnm = k => k === '_none' ? ({ko:'📍 오더센터 없음',en:'📍 Not in order center',es:'📍 Sin proveedor'})[L0] || '📍 오더센터 없음' : (OVN[k] || k);
+    let VS = VEN_SEL; try { VS = VS || localStorage.getItem('top1000.ven') || ''; } catch(_){}
+    if (!vg[VS]) VS = vk[0];
+    VEN_SEL = VS;
+    if (gb) gb.innerHTML = vk.map(k => {
+      const n = vg[k].filter(p => !mkOf(p.code)).length;
+      return `<button class="${VS===k?'on':''}" onclick="pickVen('${k}')">${k==='_none'?'':'🏬 '}${escHtml(vnm(k))} ${vg[k].length}${n ? `<b>⬜${n}</b>` : ''}</button>`;
+    }).join('');
+    const g = vg[VS].slice().sort((a, b) => (a.rank||0) - (b.rank||0));
+    const un = g.filter(p => !mkOf(p.code)).length;
+    $('list').innerHTML = `<div class="grp-hd">${VS==='_none'?'':'🏬 '}${escHtml(vnm(VS))} <span>${g.length} · ⬜ ${un}</span><span class="r">#${g[0].rank}~</span></div>` +
+      '<div class="pgrid">' + g.map(p => renderRow(p)).join('') + '</div>';
+    return;
+  }
   if (!q && CATEGORY === 'all') {
     const groups = {};
     list.forEach(p => { const g = grpOf(p.cat); (groups[g] = groups[g] || []).push(p); });
@@ -1385,6 +1411,11 @@ async function setMark(code, k){
 }
 
 let GRP_SEL = '';
+let VEN_SEL = '';
+function viewMode(){ try { const u = new URLSearchParams(location.search).get('view'); if (u === 'vendor') { localStorage.setItem('top1000.view', 'ven'); history.replaceState(null, '', location.pathname); } return localStorage.getItem('top1000.view') === 'ven' ? 'ven' : 'grp'; } catch(_){ return 'grp'; } }
+function setViewMode(m){ try { localStorage.setItem('top1000.view', m); } catch(_){} render(); }
+function pickVen(k){ VEN_SEL = k; try { localStorage.setItem('top1000.ven', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
+window.setViewMode = setViewMode; window.pickVen = pickVen;
 function pickGrp(k){ GRP_SEL = k; try { localStorage.setItem('top1000.grp', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
 // 🗂 POS 카테고리 → 오더하기 쉬운 부문 (2026-12-06)
 const GRP = {
