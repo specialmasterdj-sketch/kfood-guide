@@ -74,7 +74,6 @@
     // 🚨 2026-11-20 사장님: 긴급 상황일 때만 — 모든 직원이 HQ 매니저 마이클(사장님 비서실장)에게 문자 — 누르면 폰 문자앱이 열림
     { ic: '🚨', lbl: { ko:'긴급 시에만: 마이클 문자', en:'Emergency only: Text Michael', es:'Solo emergencias: Texto a Michael' }, href: 'sms:+17869331688', highlight: true },
     { ic: '📢', lbl: { ko:'공지 / Updates', en:'Announcements', es:'Anuncios' },         href: './updates.html', badge: 'updates' },
-    { ic: '🧾', lbl: { ko:'유통기한 크레딧',  en:'Vendor credit',  es:'Crédito proveedor' }, href: './credit.html', highlight: true },
     // 🗑️ 2026-10-25 사장님 '없애줘': 온도 관리(Temp tracker) 메뉴 제거 — temp.html·기록은 보존
     { ic: '📦', lbl: { ko:'입고 스캔',       en:'Receiving scan', es:'Escaneo entrada' }, href: './receiving-scan.html', highlight: true },
     { ic: '👥', lbl: { ko:'직원 승인',       en:'Approvals',      es:'Aprobaciones' },    href: './approve.html', mgr: true },
@@ -91,6 +90,8 @@
     { ic: '🏬', lbl: { ko:'Route to Las Olas', en:'Route to Las Olas', es:'Route to Las Olas' }, href: './hollywood-route.html', highlight: true },
     // 📅 2026-12-06 사장님: "이 란으로 엑스파이어리 트래커도 밑으로 모아줘 — 한번에 업무할 수 있도록" (Route to Las Olas ⛔ 오더 금지와 한 묶음)
     { ic: '📅', lbl: { ko:'유통기한 관리',  en:'Expiry tracker', es:'Caducidad' },        href: './expiry.html', highlight: true },
+    // 🧾 2026-12-07 사장님: "밴더 크레딧을 엑스파이어 트래커 밑으로 — 서로 연결돼 보이도록"
+    { ic: '🧾', lbl: { ko:'유통기한 크레딧',  en:'Vendor credit',  es:'Crédito proveedor' }, href: './credit.html', highlight: true },
     // ⭐ 2026-12-01 사장님: "라우트 허리우드 밑에 CORE ITEMS ORDER CENTER" — 지점 Top 500 만 벤더별로 (같은 제품 여러 벤더 그대로)
     // 2026-12-06 사장님 "합쳐": CORE ITEMS ORDER CENTER → Top 1000 Stock 의 [🏬 벤더별 (오더)] 보기로 합침 (core-order.html 은 넘겨 주기만)
     { ic: '🔎', lbl: { ko:'상품 조회',     en:'Product Lookup', es:'Buscar Producto' }, href: './lookup.html' },

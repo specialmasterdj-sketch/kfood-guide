@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+<script src="./km-branch-pref.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
 <title>🏆 Top 1000 재고 관리 — 김치마트</title>
@@ -12,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=32-core" defer></script>
+<script src="./nav-sidebar.js?v=33-credit" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
 <!-- ZXing — iOS Safari 용 바코드 스캔. Android 는 native BarcodeDetector 사용. -->
@@ -78,6 +79,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 #unsetBtn,.cat-select-wrap,.cat-progress{display:none !important}   /* 부문 탭 + 오늘 미확인 칸이 대신한다 */
 .grp-bar button.on{background:#1a5c3a;color:#fff;border-color:#1a5c3a}
 .grp-bar button.on b{color:#fde68a}
+.sub-hd{margin:14px 2px 8px;padding:6px 12px;border-left:5px solid #1a5c38;background:#eef6f0;border-radius:8px;font-weight:900;font-size:15px;color:#1a5c38}.sub-hd span{font-weight:700;color:#64748b;font-size:.85em;margin-left:4px}
 .grp-hd{position:sticky;top:0;z-index:3;background:#1a5c3a;color:#fff;border-radius:10px;padding:9px 12px;margin:14px 0 8px;font-weight:900;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .grp-hd span{font-weight:600;font-size:.82em;opacity:.92}
 .grp-hd .r{margin-left:auto;background:#fff;color:#1a5c3a;border-radius:999px;padding:2px 9px;font-size:.8em}
@@ -1377,7 +1379,7 @@ function render(){
       const g = groups[k], un = g.filter(p => !mkOf(p.code)).length, cr = g.filter(p => mkOf(p.code) === 'none').length;
       const T1 = ({ ko:['개','미확인','없음'], en:['items','not checked','out'], es:['productos','sin revisar','no hay'] })[L] || ['개','미확인','없음'];
       return `<div class="grp-hd" id="grp-${k}">${GRP[k].ic} ${escHtml(GRP[k][L] || GRP[k].ko)} <span>${g.length} ${T1[0]} · ⬜ ${T1[1]} ${un}${cr ? ` · ❌ ${T1[2]} ${cr}` : ''}</span><span class="r">#${g[0].rank}~</span></div>` +
-        '<div class="pgrid">' + g.map(p => renderRow(p)).join('') + '</div>';
+        subHtml(k, g);
     }).join('');
     return;
   }
@@ -1399,6 +1401,7 @@ function mkOf(code){
   return nyDay(s.kts) === nyDay(Date.now()) ? s.k : '';
 }
 async function setMark(code, k){
+  if (window.kmBranchPref) kmBranchPref.use(BRANCH);
   if (!BRANCH || !ME) { showToast((MKL[LANG]||MKL.ko).login); return; }
   const cur = mkOf(code), nk = cur === k ? null : k;      // 같은 버튼을 다시 누르면 취소
   const prev = Object.assign({}, STATE[code] || {});
@@ -1409,6 +1412,21 @@ async function setMark(code, k){
     const r = await fetch(`${FB_DB}/inventory/top500/${BRANCH}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(r.status);
   } catch(e){ STATE[code] = prev; render(); showToast((MKL[LANG]||MKL.ko).fail); }
+}
+
+// 2026-12-07 사장님 "종류 별로 묶어야 된다니까" — 부문 안을 종류별로 (top1000/*.json 의 sub, 이름 하나씩 검토)
+const SUB = {
+  snack:   [['chip','🍟','칩·스낵','Chips & puffs','Papitas'],['seaweed','🌿','김 스낵','Seaweed snacks','Snack de alga'],['cracker','🍘','쌀과자·크래커','Rice crackers & crackers','Galletas saladas'],['cookie','🍪','쿠키·비스킷·파이','Cookies, biscuits & pies','Galletas'],['stick','🥢','빼빼로·포키','Pocky & Pepero','Pocky / Pepero'],['choco','🍫','초콜릿','Chocolate','Chocolate'],['candy','🍬','사탕·젤리·껌','Candy, gummies & gum','Dulces y gomitas'],['mochi','🍡','모찌·떡','Mochi','Mochi'],['nut','🌰','견과·밤·씨앗','Nuts & chestnuts','Nueces']],
+  drink:   [['soda','🥤','탄산·에이드','Soda & ade','Refrescos'],['juice','🧃','주스','Juice','Jugos'],['coco','🥥','코코넛 음료','Coconut drinks','Bebidas de coco'],['milk','🥛','우유·두유·요구르트','Milk, soy & yogurt','Leche y yogur'],['tea','🍵','차 음료','Tea drinks','Té'],['boba','🧋','버블티·밀크티·라떼','Bubble tea & lattes','Té de burbujas'],['jelly','🍮','젤리·곤약 음료','Jelly & konjac drinks','Bebidas de gelatina'],['energy','⚡','에너지·스포츠','Energy & sports','Energéticas'],['water','💧','물','Water','Agua']],
+  ramen:   [['ramen','🍜','봉지 라면','Ramen packs','Ramen en paquete'],['cup','🥡','컵·용기 라면','Cup & bowl noodles','Ramen en vaso'],['tteok','🍢','떡볶이','Tteokbokki','Tteokbokki'],['dry','🍝','건면·국수·당면','Dry noodles & vermicelli','Fideos secos']],
+  icecream:[['bar','🍭','아이스바·모나카','Ice bars','Paletas'],['cream','🍨','컵·콘 아이스크림','Ice cream cups & cones','Helado'],['mochi','🍡','모찌 아이스크림','Mochi ice cream','Mochi helado'],['sorbet','🧊','빙수·셔벗','Shaved ice & sorbet','Sorbete'],['cake','🍰','냉동 케이크·빵','Frozen cakes & buns','Pasteles']]
+};
+function subHtml(k, g){
+  const S = SUB[k], grid = a => '<div class="pgrid">' + a.map(p => renderRow(p)).join('') + '</div>';
+  if (!S) return grid(g);
+  const L = LANG, li = L === 'en' ? 3 : (L === 'es' ? 4 : 2);
+  const by = {}; g.forEach(p => { const s = S.some(x => x[0] === p.sub) ? p.sub : S[S.length - 1][0]; (by[s] = by[s] || []).push(p); });
+  return S.filter(x => by[x[0]]).map(x => '<div class="sub-hd">' + x[1] + ' ' + escHtml(x[li]) + ' <span>' + by[x[0]].length + '</span></div>' + grid(by[x[0]])).join('');
 }
 
 let GRP_SEL = '';
@@ -2018,12 +2036,13 @@ function init(){
   // Branch selector
   const sel = $('branchSel');
   sel.innerHTML = BRANCHES.map(b => `<option value="${b.id}">${b[LANG]||b.ko||b.id}</option>`).join('');
-  const def = (ME && ME.branch && ME.branch !== '*') ? ME.branch : (localStorage.getItem('hub.branch') || 'HOLLYWOOD');
+  const def = (window.kmBranchPref&&kmBranchPref.get(BRANCHES.map(function(b){return b.id;}),null)) || ((ME && ME.branch && ME.branch !== '*') ? ME.branch : (localStorage.getItem('hub.branch') || 'HOLLYWOOD'));   // 2026-12-07 사장님: 자주 쓰는 지점 먼저
   if (BRANCHES.find(b => b.id === def)) sel.value = def;
   BRANCH = sel.value;
   sel.addEventListener('change', async () => {
     BRANCH = sel.value;
     try { localStorage.setItem('hub.branch', BRANCH); } catch(_){}
+    if (window.kmBranchPref) kmBranchPref.use(BRANCH);
     // 🐛 FIX: branch 변경 시 그 지점의 top500 JSON 도 새로 로드 (이전엔 state 만 갱신)
     await loadTop500();
     await loadState();
