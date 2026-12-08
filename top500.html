@@ -721,8 +721,12 @@ function photoLookupKeys(code){
 }
 
 // 사진 lookup — 다양한 바코드 변형 시도. 첫 매치 반환.
+// 2026-12-07 사장님 "사진도 개판" — 틀린 사진·빈 사진은 막는다 (top500/photos-block.json = 바코드 목록, 직원 업로드 사진은 그대로)
+let PHOTO_BLOCK = new Set();
 function photoFor(code){
+  const _blk = photoLookupKeys(code).some(k => PHOTO_BLOCK.has(k));
   for (const k of photoLookupKeys(code)){
+    if (_blk && PHOTOS[k] && !String(PHOTOS[k]).startsWith('data:')) continue;
     if (PHOTOS[k]) return PHOTOS[k];
   }
   return null;
@@ -770,6 +774,10 @@ async function loadPhotos(){
     });
     window.__top500.render();
   };
+  try {
+    const rb = await fetch('./top500/photos-block.json?t=' + Date.now(), { cache:'no-store' });
+    if (rb.ok) { PHOTO_BLOCK = new Set(); ((await rb.json()) || []).forEach(c => { PHOTO_BLOCK.add(String(c)); const n = normBarcode(c); if (n) PHOTO_BLOCK.add(n); }); }
+  } catch(e) {}
   // 2. 정적 카탈로그 매칭 fallback
   try {
     const r2 = await fetch('./top500/photos-map.json?t=' + Date.now(), { cache:'no-store' });
@@ -785,7 +793,7 @@ async function loadPhotos(){
   } catch(e) { console.warn('[photos static]', e); }
   // 3. 표준 플래노그램 사진 (제품만 오린 흰 배경 — CORE ITEMS 와 같은 사진) — 2026-12-02 Top 1000 으로 늘며 새 품목 사진
   try {
-    const r3 = await fetch('./planogram-std/data/core-order.json?v=20261202e');
+    const r3 = await fetch('./planogram-std/data/core-order.json?v=20261207p');
     if (r3.ok) {
       const ph = ((await r3.json()) || {}).photos || {};
       for (const [code, id] of Object.entries(ph)) {
