@@ -147,14 +147,15 @@ var WAIT = 7 * 86400000, FRESH = 14 * 86400000;
 var GRP = {
   rice:{ic:'🍚',ko:'곡류·쌀',en:'Rice & grains',es:'Arroz y granos'}, ramen:{ic:'🍜',ko:'라면·면',en:'Ramen & noodles',es:'Ramen y fideos'},
   sauce:{ic:'🥢',ko:'소스·양념·오일',en:'Sauces & seasoning',es:'Salsas y condimentos'}, snack:{ic:'🍪',ko:'스낵·과자·캔디',en:'Snacks & candy',es:'Botanas y dulces'},
-  bakery:{ic:'🍞',ko:'베이커리',en:'Bakery',es:'Panadería'}, drink:{ic:'🥤',ko:'음료·차',en:'Drinks & tea',es:'Bebidas y té'},
+  bakery:{ic:'🍞',ko:'베이커리',en:'Bakery',es:'Panadería'}, drink:{ic:'🥤',ko:'음료',en:'Drinks',es:'Bebidas'},
+  coffee:{ic:'☕',ko:'커피',en:'Coffee',es:'Café'}, tea:{ic:'🍵',ko:'차·분말·타피오카',en:'Tea, powder & tapioca',es:'Té, polvos y tapioca'},
   alcohol:{ic:'🍶',ko:'주류',en:'Alcohol',es:'Licores'}, seaweed:{ic:'🌊',ko:'김·건어물',en:'Seaweed & dried',es:'Algas y secos'},
   canned:{ic:'🥫',ko:'통조림',en:'Canned',es:'Enlatados'}, dry:{ic:'📦',ko:'기타 드라이',en:'Other dry',es:'Otros secos'},
   cold:{ic:'🧊',ko:'냉장 (떡·면·유제품)',en:'Refrigerated',es:'Refrigerados'}, frozen:{ic:'❄️',ko:'냉동',en:'Frozen',es:'Congelados'},
   icecream:{ic:'🍦',ko:'아이스크림',en:'Ice cream',es:'Helados'}, house:{ic:'🏠',ko:'생활용품·주방',en:'Household & kitchen',es:'Hogar y cocina'},
   etc:{ic:'🗂',ko:'기타 (Top 1000 밖·주류 점검 등)',en:'Other',es:'Otros'}
 };
-var GRP_ORDER = ['rice','ramen','sauce','snack','bakery','drink','alcohol','seaweed','canned','dry','cold','frozen','icecream','house','etc'];
+var GRP_ORDER = ['rice','ramen','sauce','snack','bakery','drink','coffee','tea','alcohol','seaweed','canned','dry','cold','frozen','icecream','house','etc'];
 function grpOf(cat){
   var c = String(cat || '').toUpperCase();
   if (/REFRIGERATED|DAIRY/.test(c)) return 'cold';
@@ -306,7 +307,7 @@ async function loadSales(br){
   if (SALES[br]) return SALES[br];
   var j = await fetch('./top1000/' + br + '.json?d=' + day(0)).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
   var s = { days: (j && +j.days) || 90, q:{}, nm:{}, list: (j && j.items) || [] };
-  s.cat = {}; s.list.forEach(function(it){ s.q[it.code] = +it.qty || 0; s.nm[it.code] = it.name; s.cat[it.code] = it.cat; });
+  s.cat = {}; s.grp = {}; s.list.forEach(function(it){ s.q[it.code] = +it.qty || 0; s.nm[it.code] = it.name; s.cat[it.code] = it.cat; if (it.grp) s.grp[it.code] = it.grp; });
   return (SALES[br] = s);
 }
 function minFor(s, code){ return Math.max(Math.round((s.q[code] || 0) / s.days * 3), 2); }
@@ -395,7 +396,7 @@ function compute(br, checks, counts, ordered, sales, signs){
     var nm = MAP.names[mid] || [];
     var st2 = stock[mid];
     var mcode = st2 ? st2.code : ((MAP.codes[mid] || {})[br]);
-    var row = { g: grpOf(sales.cat[mcode]), code:mcode, id:mid, en: nm[0] || (st2 && sales.nm[st2.code]) || mid, ko: nm[1] || '', why: marks[mid].why, st: st2, ref: last ? last.r : refs[0], o: last ? last.o : null };
+    var row = { g: (GRP[(sales.grp||{})[mcode]] ? sales.grp[mcode] : grpOf(sales.cat[mcode])), code:mcode, id:mid, en: nm[0] || (st2 && sales.nm[st2.code]) || mid, ko: nm[1] || '', why: marks[mid].why, st: st2, ref: last ? last.r : refs[0], o: last ? last.o : null };
     if (!refs.length) { nomap++; row.ref = null; }
     var age = last ? now - (+last.o.ts) : Infinity;
     if (st2 && st2.mk === 'ord' && (!last || st2.mkts > +last.o.ts)) { age = now - st2.mkts; row.o = { ts: st2.mkts, q: '🛒 ' + (st2.mkby || '') }; }
@@ -406,7 +407,7 @@ function compute(br, checks, counts, ordered, sales, signs){
   for (var sid in shelf) {
     var s2 = stock[sid]; if (!s2 || now - s2.ts > 3 * 86400000) continue;
     var nm2 = MAP.names[sid] || [];
-    var r2 = { g: grpOf(sales.cat[s2.code]), code:s2.code, id:sid, en: nm2[0] || sales.nm[s2.code] || sid, ko: nm2[1] || '', st:s2, ref:(MAP.rev[sid] || [])[0] };
+    var r2 = { g: (GRP[(sales.grp||{})[s2.code]] ? sales.grp[s2.code] : grpOf(sales.cat[s2.code])), code:s2.code, id:sid, en: nm2[0] || sales.nm[s2.code] || sid, ko: nm2[1] || '', st:s2, ref:(MAP.rev[sid] || [])[0] };
     if (shelf[sid].v === 'o' && s2.crit) cross1.push(r2);
     if (shelf[sid].v === 'x' && s2.qty >= s2.min) cross2.push(r2);
   }
