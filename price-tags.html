@@ -48,6 +48,7 @@ th{background:#f1f5f9;font-size:.82em;font-weight:800;padding:8px 6px;border:1px
 td{padding:9px 6px;border:1px solid var(--line);vertical-align:middle}
 td.c{text-align:center}
 .bc{font-family:Consolas,monospace;font-size:.86em;color:#475569}
+.ph{width:54px;padding:3px!important;text-align:center}.ph img{width:48px;height:48px;object-fit:cover;border-radius:6px;display:block;margin:auto;cursor:zoom-in;background:#f1f5f9}.ph img.big{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,520px);height:auto;max-height:86vh;object-fit:contain;z-index:9999;box-shadow:0 0 0 100vmax rgba(0,0,0,.6);cursor:zoom-out;background:#fff}.loc{display:block;font-size:.78em;color:#0369a1;font-weight:600}
 .old{color:#94a3b8;text-decoration:line-through}
 .now{font-size:1.14em;font-weight:900;color:#C00000}
 tr.ok td{background:#f0fdf4}
@@ -313,6 +314,15 @@ function watch(){
       e=>{ /* 권한 없는 지점은 조용히 건너뛴다 */ }));
   });
 }
+/* 📷 2026-12-09 — 상품 사진·표준 진열 위치 (price-tag-photos.json: 플래노그램·TOP500 사진을 바코드로 묶은 표) */
+let PH=null;
+(async function(){ try{ const r=await fetch('./price-tag-photos.json?v=20261209'); if(r.ok){ PH=await r.json(); render(); } }catch(e){} })();
+function phOf(code){ if(!PH) return null; const k=String(code||'').replace(/[^0-9]/g,'').replace(/^0+/,'');
+  const v=PH[k]||PH[k.slice(0,-1)]; if(!v) return null; const a=v.split('|'); let u='';
+  if(a[0]){ u=a[0].startsWith('T:')?('./top500/photos/'+a[0].slice(2)):a[0].startsWith('G:')?('./key-grocery-cat/thumb/'+a[0].slice(2)):('./planogram-std/img/'+a[0]+'.jpg'); }
+  return {u:u, loc:a[1]||'', zone:a[2]||''}; }
+function phCell(code){ const p=phOf(code); return '<td class="ph">'+((p&&p.u)?('<img loading="lazy" src="'+p.u+'" onclick="event.stopPropagation();this.classList.toggle(\'big\')" onerror="this.remove()">'):'')+'</td>'; }
+function locTxt(i){ if(i.cat) return esc(i.cat); const p=phOf(i.code); return (p&&p.loc)?('<span class="loc">'+esc(p.zone||'')+'</span>'+esc(p.loc)):''; }
 function render(){
   const ids=Object.keys(DATA).sort((a,b)=>(DATA[b].ts||0)-(DATA[a].ts||0));
   if(!ids.length){ $('list').innerHTML='<div class="empty">'+t('none')+'</div>'; return; }
@@ -347,10 +357,10 @@ function body(id,b,items,done){
       (b.taskId?t('tskD'):t('tsk'))+'</button>'):'')+
     (isBoss()?'<button class="btn sm" onclick="event.stopPropagation();delB(\''+id+'\')">'+t('del')+'</button>':'')+
     '</div>'+
-    '<table><tr><th>'+t('thBc')+'</th><th>'+t('thNm')+'</th><th>'+t('thCat')+'</th>'+
+    '<table><tr><th>📷</th><th>'+t('thBc')+'</th><th>'+t('thNm')+'</th><th>'+t('thCat')+'</th>'+
     '<th class="c">'+t('thOld')+'</th><th class="c">'+t('thNew')+'</th><th class="c">'+t('thOk')+'</th></tr>'+
-    items.map(i=>'<tr class="'+(done[i.code]?'ok':'')+'">'+
-      '<td class="bc">'+esc(i.code)+'</td><td>'+esc(i.name)+'</td><td style="font-size:.84em;color:#64748b">'+esc(i.cat||'')+'</td>'+
+    items.map(i=>'<tr class="'+(done[i.code]?'ok':'')+'">'+phCell(i.code)+
+      '<td class="bc">'+esc(i.code)+'</td><td>'+esc(i.name)+'</td><td style="font-size:.84em;color:#64748b">'+locTxt(i)+'</td>'+
       '<td class="c old">'+money(i.old)+'</td><td class="c now">'+money(i.now)+'</td>'+
       '<td class="c"><input type="checkbox" '+(done[i.code]?'checked':'')+
       ' onclick="event.stopPropagation();tick(\''+id+'\',\''+esc(i.code)+'\',this.checked)"></td></tr>').join('')+
@@ -510,7 +520,7 @@ async function createBatch(){
       if(/^[0-9\s]+$/.test(c[i]) && c[i].replace(/[^0-9]/g,'').length>=6){ b=i; break; } }
     if(b<0){ skipped++; return; }
     const code=c[b].replace(/[^0-9]/g,'');
-    const nums=[]; for(let i=b+1;i<c.length;i++){ const v=money(c[i]); if(v!=null&&v>0)nums.push(v); }
+    const nums=[]; for(let i=b+1;i<c.length;i++){ if(/[A-Za-z가-힣]/.test(c[i])) continue;   /* 2026-12-09 상품명 속 숫자(300G)를 가격으로 읽던 것 방지 */ const v=money(c[i]); if(v!=null&&v>0)nums.push(v); }
     if(!nums.length){ skipped++; return; }
     const now=nums[nums.length-1], old=nums.length>1?nums[nums.length-2]:0;
     /* 🔴 2026-10-11 — 예전엔 바코드 **바로 뒤** 칸을 상품명으로 봤다.
