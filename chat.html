@@ -2196,6 +2196,18 @@ function openRoomModal(){
   document.getElementById('roomOverlay').classList.add('show');
 }
 // ============ 1:1 DM ============
+// 🌐 전 지점 업무 총괄 — 이름 + Firebase 로그인 계정(전화·이메일) 둘 다 맞아야 인정 (이름 사칭 방지)
+const CROSS_BRANCH_LEADS = ['Daniel Banos'];
+const CROSS_BRANCH_LEAD_PHONES = ['+17863197181'];
+const CROSS_BRANCH_LEAD_EMAILS = ['jdanielbanos@gmail.com'];
+function _isCrossBranchLead(){
+  if (!me) return false;
+  if (!CROSS_BRANCH_LEADS.map(normName).includes(normName(me.name || ''))) return false;
+  const u = (window.__fb && window.__fb.auth && window.__fb.auth.currentUser) || null;
+  if (!u) return false;
+  return CROSS_BRANCH_LEAD_PHONES.includes(String(u.phoneNumber || '').trim())
+      || CROSS_BRANCH_LEAD_EMAILS.includes(String(u.email || '').toLowerCase().trim());
+}
 window.openDmPicker = async function(){
   if (!ensureMe()) return;
   // 직원 풀: 본인 지점 직원 + 전 지점 OWNER (스케줄표 기준)
@@ -2230,11 +2242,20 @@ window.openDmPicker = async function(){
   // 직원 목록 fetch (현재 지점 매니저+직원 + 전 지점 OWNER)
   try {
     const myBranch = me?.branch || 'MIAMI';
-    const [empRes, ownRes] = await Promise.all([
-      fetch(FB_DB_URL + '/schedules/' + myBranch + '/employees.json'),
+    // 🌐 2026-12-08 사장님 지시: 업무 총괄(다니엘 바노스)은 전 지점 직원 누구에게나 1:1 지시 가능,
+    //   그리고 전 지점 직원도 다니엘에게 1:1 가능 (업무 지시를 주고받는 용도). 돈·HR 매출 화면 권한은 그대로(변경 없음).
+    const iAmLead = _isCrossBranchLead();
+    const brList = iAmLead ? BRANCHES.map(b => b.id) : [myBranch];
+    const [empLists, ownRes] = await Promise.all([
+      Promise.all(brList.map(b => fetch(FB_DB_URL + '/schedules/' + b + '/employees.json')
+        .then(r => r.json()).then(d => {
+          const arr = Array.isArray(d) ? d : (d && typeof d === 'object' ? Object.values(d) : []);
+          return arr.filter(e => e && typeof e === 'object').map(e => Object.assign({}, e, iAmLead && b !== myBranch ? { role: ((e.role||'') + ' · ' + ((BRANCH_BY_ID[b] && (BRANCH_BY_ID[b][LANG] || BRANCH_BY_ID[b].en)) || b)).trim() } : {}));
+        }).catch(() => []))),
       fetch(FB_DB_URL + '/schedules/_global/owners.json')
     ]);
-    const emps = (await empRes.json()) || [];
+    const emps = [].concat(...empLists);
+    if (!iAmLead) CROSS_BRANCH_LEADS.forEach(n => emps.push({ name: n, role: 'MANAGER · ALL BRANCHES' }));
     const ownersRaw = (await ownRes.json()) || [];
     const owners = ownersRaw.map(o => o ? {name:(o.name||'').replace(/\([^)]*\)/g,'').replace(/\s+/g,' ').trim(), role:o.role||'OWNER'} : null).filter(Boolean);
     const meKey = normName(me?.name || '');
