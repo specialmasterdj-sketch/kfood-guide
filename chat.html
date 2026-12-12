@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_12_unread_count';   // 🔔 방마다 안 읽은 글 수 표시 + 읽으면 사라짐 (폰에서 안 붙던 것 수정)
+    var BUST = 'chat_2026_12_12_unread_sync';   // 🔔 방마다 안 읽은 글 수 표시 + 읽으면 사라짐 (폰에서 안 붙던 것 수정)
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -5902,8 +5902,85 @@ function setLastVisit(roomId, ts){
     const lv = getLastVisitMap();
     lv[roomId] = ts || Date.now();
     localStorage.setItem('chat.lastVisit', JSON.stringify(lv));
+    kmPushRead(roomId, lv[roomId]);   // 🔗 같은 아이디로 들어온 다른 기기에도 읽음 전달
   } catch(e){}
 }
+// 🔗 2026-12-12 (사장님: "한 기기에서 보면 본인 아이디로 들어간 기기들 다 연동되게")
+//   읽은 시각을 서버(chat/reads/<지점>/<이름>/<방>)에도 저장하고, 다른 기기는 그것을 받아 숫자를 지운다.
+//   규칙: 방마다 더 늦은 시각이 이긴다(읽음은 되돌아가지 않는다).
+//   예외: 이 기기가 처음 보는 방이라 '지금'으로 자동 채운 값은 실제로 읽은 게 아니므로 서버 값이 있으면 서버 값을 따른다.
+function kmReadsPath(m){
+  if (!m || !m.name) return '';
+  const n = nameSlug(m.name);
+  if (!n) return '';
+  return 'chat/reads/' + (nameSlug(m.branch) || '_') + '/' + n;
+}
+function kmMergeReads(local, remote, auto){
+  const out = Object.assign({}, local || {});
+  const autoOut = Object.assign({}, auto || {});
+  let changed = false;
+  for (const id of Object.keys(remote || {})) {
+    const rv = Number(remote[id]) || 0;
+    if (!rv) continue;
+    const lvv = Number(out[id]) || 0;
+    const wasAuto = !!autoOut[id] && autoOut[id] === lvv;
+    if (rv > lvv || (wasAuto && rv !== lvv)) { out[id] = rv; changed = true; }
+    if (autoOut[id]) delete autoOut[id];
+  }
+  return { map: out, auto: autoOut, changed };
+}
+function _kmAutoMap(){ try { return JSON.parse(localStorage.getItem('chat.lastVisitAuto') || '{}'); } catch(e){ return {}; } }
+let __readsPending = {}, __readsTimer = null;
+function _kmFlushReads(keepalive){
+  const body = __readsPending; __readsPending = {};
+  if (__readsTimer) { clearTimeout(__readsTimer); __readsTimer = null; }
+  const p = kmReadsPath(me);
+  if (!p || !Object.keys(body).length) return;
+  try {
+    fetch(`${FB_DB_URL}/${p}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body), keepalive: !!keepalive })
+      .then(r => { if (!r.ok) console.warn('[chat] 읽음 연동 저장 실패', r.status); })
+      .catch(() => {});
+  } catch(_){}
+}
+function kmPushRead(roomId, ts){
+  try {
+    if (!roomId || !ts || /[.#$\[\]\/]/.test(roomId)) return;
+    const a = _kmAutoMap();
+    if (a[roomId]) { delete a[roomId]; localStorage.setItem('chat.lastVisitAuto', JSON.stringify(a)); }   // 이제 실제로 읽은 값
+    __readsPending[roomId] = Math.max(__readsPending[roomId] || 0, ts);
+    if (!__readsTimer) __readsTimer = setTimeout(() => _kmFlushReads(false), 700);
+  } catch(_){}
+}
+window.addEventListener('pagehide', () => _kmFlushReads(true));
+function kmApplyRemoteReads(remote){
+  try {
+    const m = kmMergeReads(getLastVisitMap(), remote, _kmAutoMap());
+    if (!m.changed) return;
+    localStorage.setItem('chat.lastVisit', JSON.stringify(m.map));
+    localStorage.setItem('chat.lastVisitAuto', JSON.stringify(m.auto));
+    refreshUnreadCounts();
+  } catch(_){}
+}
+let __readsUnsub = null, __readsSubPath = '';
+function kmSubscribeReads(){
+  const p = kmReadsPath(me);
+  if (!p || p === __readsSubPath) return;
+  if (__readsUnsub) { try { __readsUnsub(); } catch(_){} __readsUnsub = null; }
+  __readsSubPath = p;
+  if (window.__fb) {
+    const { db, ref, onValue } = window.__fb;
+    try { __readsUnsub = onValue(ref(db, p), snap => kmApplyRemoteReads(snap.val() || {}), () => { __readsSubPath = ''; }); } catch(_){ __readsSubPath = ''; }
+  }
+  kmPullReadsRest();
+}
+function kmPullReadsRest(){
+  const p = kmReadsPath(me);
+  if (!p) return;
+  fetch(`${FB_DB_URL}/${p}.json`, { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && !d.error) kmApplyRemoteReads(d); }).catch(() => {});
+}
+window.addEventListener('fb-ready', kmSubscribeReads);
+window.addEventListener('km-identity-changed', kmSubscribeReads);
+setTimeout(kmSubscribeReads, 1500);
 // 🔔 2026-12-12 (전무님: "안 읽으면 안 읽은 숫자가 나오고, 읽으면 없어지게. 메시지가 왔는지 몰라 확인을 안 한다")
 //   고친 것 세 가지:
 //   ① 숫자가 늘 1 이었다 → 실제로 안 읽은 글 수를 센다 (내가 쓴 글 제외).
@@ -5995,11 +6072,13 @@ async function refreshUnreadCounts(){
     // 모든 방에 대해 lastVisit 비어있으면 — 신규 사용자 — 현재 시각으로 초기화 (역사적 메시지 안 읽음 표시 안함)
     const now = Date.now();
     let lvChanged = false;
+    const autoMap = _kmAutoMap();
     Object.keys(ROOMS).forEach(id => {
-      if (lv[id] === undefined) { lv[id] = now; lvChanged = true; }
+      if (lv[id] === undefined) { lv[id] = now; autoMap[id] = now; lvChanged = true; }   // 🔗 '읽은 것'이 아니라 자동으로 채운 값
     });
     if (lvChanged) {
-      try { localStorage.setItem('chat.lastVisit', JSON.stringify(lv)); } catch(e){}
+      try { localStorage.setItem('chat.lastVisit', JSON.stringify(lv)); localStorage.setItem('chat.lastVisitAuto', JSON.stringify(autoMap)); } catch(e){}
+      kmPullReadsRest();   // 다른 기기에서 읽은 기록이 있으면 그것으로 맞춘다
     }
     // 방 lastTs 가 내 마지막 방문보다 새로우면 안 읽은 방. 그런 방만 서버에서 실제 글 수를 센다
     // (안 읽은 방은 보통 몇 개 — 방마다 요청 1번, 같은 상태면 캐시).
@@ -6028,7 +6107,7 @@ async function refreshUnreadCounts(){
 // 🔔 화면으로 돌아오면: 보고 있던 방은 읽음, 나머지는 다시 센다
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  try { kmMarkReadIfOnScreen(ACTIVE_ROOM); refreshUnreadCounts(); } catch(_){}
+  try { kmMarkReadIfOnScreen(ACTIVE_ROOM); refreshUnreadCounts(); if (!window.__fb) kmPullReadsRest(); } catch(_){}
 });
 // 30초마다 자동 갱신 (활성 탭만)
 setInterval(() => {

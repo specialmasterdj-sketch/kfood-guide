@@ -11,7 +11,7 @@ function grab(name){
   let i = html.indexOf('{', html.indexOf(')', start)), depth = 0;
   for (; i < html.length; i++){ if (html[i] === '{') depth++; else if (html[i] === '}' && --depth === 0) return html.slice(start, i + 1); }
 }
-const api = new Function(['kmRoomOnScreen', 'kmCountUnread', 'kmUnreadBadge'].map(grab).join('\n') + '\nreturn { kmRoomOnScreen, kmCountUnread, kmUnreadBadge };')();
+const api = new Function(['nameSlug', 'kmRoomOnScreen', 'kmCountUnread', 'kmUnreadBadge', 'kmReadsPath', 'kmMergeReads'].map(grab).join('\n') + '\nreturn { kmRoomOnScreen, kmCountUnread, kmUnreadBadge, kmReadsPath, kmMergeReads };')();
 let fail = 0;
 function check(name, got, want){
   const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) fail++;
@@ -44,5 +44,19 @@ check('안 읽음 계산이 kmRoomOnScreen 을 쓴다 (id === ACTIVE_ROOM 만으
 check('메시지 도착 시 보고 있는 방은 읽음 처리', html.includes('kmMarkReadIfOnScreen(roomId);'), true);
 check('방을 열 때 열린 방을 기록', html.includes('window.__kmRoomOpen = id;'), true);
 check('볼 수 없는 방의 글은 받아 오지 않는다', html.includes('if (!_kmCanFetchRoomMsgs(id, r)) { r.unread = 1; return; }'), true);
+// 🔗 기기 간 읽음 연동 (2026-12-12 "한 기기에서 보면 본인 아이디로 들어간 기기들 다 연동되게")
+check('읽음 저장 위치는 지점+이름', api.kmReadsPath({ name:'B.H.K', branch:'hollywood' }), 'chat/reads/hollywood/b_h_k');
+check('이름이 없으면 저장하지 않는다', api.kmReadsPath({ branch:'hollywood' }), '');
+let m = api.kmMergeReads({ a: 100, b: 500 }, { a: 300, b: 200, c: 50 }, {});
+check('다른 기기에서 더 늦게 읽었으면 그 시각을 따른다 / 내 쪽이 더 늦으면 그대로', m.map, { a: 300, b: 500, c: 50 });
+check('바뀐 것이 있다고 알린다', m.changed, true);
+check('같으면 바뀐 것 없음', api.kmMergeReads({ a: 300 }, { a: 300 }, {}).changed, false);
+m = api.kmMergeReads({ a: 900 }, { a: 300 }, { a: 900 });
+check('새 기기가 자동으로 채운 값은 실제 읽음이 아니므로 서버 값을 따른다', [m.map, m.auto], [{ a: 300 }, {}]);
+check('읽음 시각을 서버에도 보낸다', /function setLastVisit[\s\S]{0,300}kmPushRead\(roomId, lv\[roomId\]\)/.test(html), true);
+for (const f of ['apps.html', 'nav-sidebar.js']) {
+  const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  check(f + ' 배지도 서버 읽음 기록을 받아 합친다', /await kmPullChatReads\(me, FB(_DB)?\);/.test(src) && src.includes('async function kmPullChatReads('), true);
+}
 if (fail) { console.error('\n❌ ' + fail + '건 실패'); process.exit(1); }
 console.log('\n모두 통과');

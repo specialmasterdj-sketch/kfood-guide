@@ -650,6 +650,26 @@
     const r = String(me.role || '').toUpperCase();
     return MGR_TOKENS_CHAT.some(t => r.includes(t));
   }
+  // 🔗 2026-12-12: 다른 기기에서 읽은 채팅은 여기 배지에서도 빠지게 — chat.html 의 kmReadsPath/kmMergeReads 와 같은 규칙
+  async function kmPullChatReads(me, FBURL){
+    try {
+      var slug = function(x){ return String(x||'').trim().toLowerCase().replace(/[^a-z0-9가-힣]+/g,'_').replace(/^_|_$/g,''); };
+      var n = slug(me && me.name); if (!n) return;
+      var res = await fetch(FBURL + '/chat/reads/' + (slug(me.branch) || '_') + '/' + n + '.json', { cache:'no-store' });
+      if (!res.ok) return;
+      var remote = await res.json(); if (!remote || remote.error) return;
+      var lv = {}, au = {};
+      try { lv = JSON.parse(localStorage.getItem('chat.lastVisit') || '{}'); } catch(e){}
+      try { au = JSON.parse(localStorage.getItem('chat.lastVisitAuto') || '{}'); } catch(e){}
+      var changed = false;
+      Object.keys(remote).forEach(function(id){
+        var rv = Number(remote[id]) || 0, l = Number(lv[id]) || 0; if (!rv) return;
+        if (rv > l || (au[id] && au[id] === l && rv !== l)) { lv[id] = rv; changed = true; }
+        if (au[id]) delete au[id];
+      });
+      if (changed) { localStorage.setItem('chat.lastVisit', JSON.stringify(lv)); localStorage.setItem('chat.lastVisitAuto', JSON.stringify(au)); }
+    } catch(e){}
+  }
   let __chatPollTimer = null;
   async function refreshChatBadge(){
     try {
@@ -657,6 +677,7 @@
       let me = null;
       try { me = JSON.parse(localStorage.getItem('chat.me') || 'null'); } catch(e){}
       if (!me) { setBadge('chat', 0); return; }
+      await kmPullChatReads(me, FB_DB);
 
       // 🚀 PERF (2026-05-28): 방 목록 1회 fetch 만으로 unread 방 개수 계산.
       // 이전: 모든 방 마다 /chat/messages/{id}.json shallow fetch (100+ requests).
