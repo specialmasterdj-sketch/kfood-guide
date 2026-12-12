@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_10_25_pin_bottom';   // 📌 방 열면 최신글 고정 강화 + 리뷰·재고 방 숨김
+    var BUST = 'chat_2026_12_12_unread_count';   // 🔔 방마다 안 읽은 글 수 표시 + 읽으면 사라짐 (폰에서 안 붙던 것 수정)
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -2395,6 +2395,7 @@ function openRoom(id){
   localStorage.setItem('chat.activeRoom', id);
   try { updateHrPersonaChatBtn(); } catch(e){}   // 🎭 방마다 기본 명의가 달라 방 확정 후 다시 갱신
   // 이 방을 마지막으로 본 시각 기록 — 안 읽은 메시지 카운트의 기준
+  window.__kmRoomOpen = id;   // 🔔 실제로 화면에 연 방 (ACTIVE_ROOM 은 새로고침 때 복원만 되고 안 열린 채일 수 있다)
   setLastVisit(id);
   if (ROOMS[id]) ROOMS[id].unread = 0;
   renderRooms();
@@ -2674,6 +2675,7 @@ function subscribeMessages(roomId){
   __unsubMsgs = onValue(target, snap => {
     __fullArrived = true; window.__kmFullArrived = true;
     const newMsgs = msgsFromObj(snap.val());
+    kmMarkReadIfOnScreen(roomId);   // 🔔 보고 있는 방에 온 글은 읽은 것 — 방을 나간 뒤 숫자가 다시 붙지 않게
     // ⚡ 2026-07-18 (깜빡임 제거) — 바뀐 것이:
     //   ① 리액션(👍)뿐 → 칩만 교체  ② 답글뿐 → 그 스레드만 교체
     //   그 외(새 메시지·삭제·본문 편집)만 전체 재렌더.
@@ -5510,7 +5512,9 @@ window.addEventListener('popstate', function(e){
     if (window.matchMedia('(max-width:760px)').matches) {
       var roomsBar = document.querySelector('.rooms');
       if (ACTIVE_ROOM && roomsBar && !roomsBar.classList.contains('show')) {
+        try { if (window.__kmRoomOpen === ACTIVE_ROOM && document.visibilityState === 'visible') setLastVisit(ACTIVE_ROOM); } catch(_){}
         roomsBar.classList.add('show');
+        try { refreshUnreadCounts(); } catch(_){}   // 🔔 목록으로 나오면 이 방도 다시 숫자 대상
         return;
       }
     }
@@ -5900,6 +5904,88 @@ function setLastVisit(roomId, ts){
     localStorage.setItem('chat.lastVisit', JSON.stringify(lv));
   } catch(e){}
 }
+// 🔔 2026-12-12 (전무님: "안 읽으면 안 읽은 숫자가 나오고, 읽으면 없어지게. 메시지가 왔는지 몰라 확인을 안 한다")
+//   고친 것 세 가지:
+//   ① 숫자가 늘 1 이었다 → 실제로 안 읽은 글 수를 센다 (내가 쓴 글 제외).
+//   ② 폰에서는 마지막에 열었던 방(ACTIVE_ROOM)이 목록 화면에서도 '보고 있는 방' 취급이라 숫자가 절대 안 붙었다
+//      → 정말 화면에 떠 있을 때만 읽음으로 본다 (kmRoomOnScreen).
+//   ③ 방을 보고 있는 동안 온 글은 읽은 것인데 기준 시각이 안 움직여, 방을 나가면 숫자가 다시 붙었다
+//      → 보고 있는 방에 글이 오면 그때 읽음 시각을 당긴다 (kmMarkReadIfOnScreen).
+function kmRoomOnScreen(id, st){
+  if (!id || !st) return false;
+  if (id !== st.active || id !== st.opened) return false;   // 이번 화면에서 실제로 연 방이어야 한다
+  if (!st.visible) return false;                            // 탭·앱이 뒤에 가 있으면 못 본 것
+  if (st.mobile && st.listShown) return false;              // 폰: 방 목록이 덮고 있으면 못 본 것
+  return true;
+}
+function _kmScreenState(){
+  let mobile = false, listShown = false;
+  try { mobile = window.matchMedia('(max-width:760px)').matches; } catch(_){}
+  try { const rb = document.querySelector('.rooms'); listShown = !!(rb && rb.classList.contains('show')); } catch(_){}
+  return { active: ACTIVE_ROOM, opened: window.__kmRoomOpen, visible: document.visibilityState === 'visible', mobile, listShown };
+}
+function isRoomOnScreen(id){ return kmRoomOnScreen(id, _kmScreenState()); }
+function kmMarkReadIfOnScreen(id){
+  try {
+    if (!isRoomOnScreen(id)) return false;
+    setLastVisit(id);
+    if (ROOMS[id] && ROOMS[id].unread) { ROOMS[id].unread = 0; renderRooms(); }
+    return true;
+  } catch(_){ return false; }
+}
+/** 방의 최근 글 묶음에서 lastVisit 뒤에 온 남의 글(답글 포함) 수 */
+function kmCountUnread(msgsObj, lastVisit, myName){
+  let n = 0;
+  const mine = String(myName || '').trim().toLowerCase();
+  const isMine = s => !!mine && String(s || '').trim().toLowerCase() === mine;
+  for (const m of Object.values(msgsObj || {})) {
+    if (!m || typeof m !== 'object') continue;
+    if ((m.ts || 0) > lastVisit && !isMine(m.sender)) n++;
+    if (m.replies) for (const r of Object.values(m.replies)) {
+      if (r && (r.ts || 0) > lastVisit && !isMine(r.sender)) n++;
+    }
+  }
+  return n;
+}
+/** 서버에서 센 수(n)를 배지 숫자로 — 0 이면 마지막 글쓴이가 나일 때만 0, 아니면 1(옛 글의 답글 등 못 센 경우) */
+function kmUnreadBadge(n, lastSender, myName){
+  if (n > 0) return n;
+  const a = String(lastSender || '').trim().toLowerCase(), b = String(myName || '').trim().toLowerCase();
+  return (a && a === b) ? 0 : 1;
+}
+function _kmCanFetchRoomMsgs(id, r){
+  try {
+    if (id === 'payroll' || id === 'managers' || id === 'google_review_praise' || id === 'stock_count' || id === 'bakery_eval') return false;
+    if (id === 'managing' && !canAccessManagingRoom()) return false;
+    if ((id === 'admin' || id === 'devlab') && !canAccessManagerRoom()) return false;
+    if (id === 'hr_inquiries' && !canViewHRInquiries()) return false;
+    if (id.startsWith('dm__') && !isMyDmRoom(id, r)) return false;
+    return true;
+  } catch(_){ return false; }
+}
+const __unreadCache = {};      // roomId → { key:'lastTs:lastVisit', n }
+let __unreadQueue = [], __unreadBusy = 0;
+function _kmPumpUnread(){
+  while (__unreadBusy < 3 && __unreadQueue.length) {
+    const job = __unreadQueue.shift(); __unreadBusy++;
+    // 키가 'm'+시각(13자리)+난수 → startAt 으로 lastVisit 뒤 글만 받는다 (최대 150개)
+    fetch(`${FB_DB_URL}/chat/messages/${encodeURIComponent(job.id)}.json?orderBy="$key"&startAt="m${String(job.last).padStart(13,'0')}"&limitToLast=150`)
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        const r = ROOMS[job.id];
+        if (!r || d === null || (d && d.error)) return;
+        const n = kmUnreadBadge(kmCountUnread(d, job.last, me && me.name), r.lastSender, me && me.name);
+        __unreadCache[job.id] = { key: job.key, n };
+        const lvNow = getLastVisit(job.id);
+        if (!isRoomOnScreen(job.id) && (r.lastTs || 0) > lvNow && job.key === (r.lastTs || 0) + ':' + lvNow) {
+          r.unread = n; renderRooms();
+          if (typeof refreshWelcomeStats === 'function') refreshWelcomeStats();
+        }
+      })
+      .catch(() => {})
+      .finally(() => { __unreadBusy--; _kmPumpUnread(); });
+  }
+}
 let __unreadFetching = false;
 async function refreshUnreadCounts(){
   if (__unreadFetching) return;
@@ -5915,24 +6001,35 @@ async function refreshUnreadCounts(){
     if (lvChanged) {
       try { localStorage.setItem('chat.lastVisit', JSON.stringify(lv)); } catch(e){}
     }
-    // 🚀 PERF (2026-05-28): lastTs 비교만으로 unread 여부 판단 — 메시지 fetch 안 함.
-    // 이전: 각 방 마다 chat/messages/<id>.json?shallow=true (100+ requests / 갱신).
-    // 이제: 0 requests. 정확한 메시지 개수 대신 "안 읽은 방=1+" 표시.
-    // 사용자가 방을 열면 onValue 가 실제 메시지 로드 → 정확한 표시.
-    const ids = Object.keys(ROOMS);
-    ids.forEach(id => {
+    // 방 lastTs 가 내 마지막 방문보다 새로우면 안 읽은 방. 그런 방만 서버에서 실제 글 수를 센다
+    // (안 읽은 방은 보통 몇 개 — 방마다 요청 1번, 같은 상태면 캐시).
+    const st = _kmScreenState();
+    Object.keys(ROOMS).forEach(id => {
       const r = ROOMS[id];
       if (!r) return;
-      if (id === ACTIVE_ROOM) { r.unread = 0; return; }
+      if (kmRoomOnScreen(id, st)) { r.unread = 0; return; }
       const last = lv[id] || 0;
       const roomLastTs = r.lastTs || 0;
-      r.unread = roomLastTs > last ? 1 : 0;
+      if (!(roomLastTs > last)) { r.unread = 0; return; }
+      const key = roomLastTs + ':' + last;
+      const c = __unreadCache[id];
+      if (c && c.key === key) { r.unread = c.n; return; }
+      // 🔐 내가 글을 볼 수 없는 방(권한 방·남의 1:1·숨긴 방)은 글을 받아 오지 않는다 — 예전처럼 1 만 표시
+      if (!_kmCanFetchRoomMsgs(id, r)) { r.unread = 1; return; }
+      r.unread = Math.max(1, r.unread || 0, (c && c.n) || 0);     // 세는 동안은 일단 표시
+      if (!__unreadQueue.some(j => j.id === id && j.key === key)) __unreadQueue.push({ id, last, key });
     });
+    _kmPumpUnread();
     renderRooms();
   } finally {
     __unreadFetching = false;
   }
 }
+// 🔔 화면으로 돌아오면: 보고 있던 방은 읽음, 나머지는 다시 센다
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  try { kmMarkReadIfOnScreen(ACTIVE_ROOM); refreshUnreadCounts(); } catch(_){}
+});
 // 30초마다 자동 갱신 (활성 탭만)
 setInterval(() => {
   if (document.visibilityState === 'visible') refreshUnreadCounts();
