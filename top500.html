@@ -653,6 +653,10 @@ const LIST_DIR = LIST || 'top1000';
 const MERGED = ['over6m', 'reg', 'out', 'route'].includes(LIST);   // 두 목록(3000+9500)을 합쳐 이 매장 기준으로 거른다
 const INV = LIST || 'top500';
 const LSK = LIST ? LIST + '.' : '';
+// ✅ 2026-12-13 사장님 "합쳐야해" — 정규 오더 허용 화면에 Top 1000 도 같이. Top 1000 품목의 점검 기록은 원래 Top 1000 기록(inventory/top500)에 그대로 쌓는다 (둘로 갈라지지 않게)
+let T1SET = new Set();
+function invOf(code){ return T1SET.has(code) ? 'top500' : INV; }
+function lskOf(code){ return T1SET.has(code) ? '' : LSK; }
 const LIST_IMG = {};   // 목록 JSON 의 img (플래노그램 사진 · 벤더 카탈로그 사진 — 바코드/벤더코드로 맞춘 것만)
 const LIST_TXT = {
   box3000: {
@@ -1110,8 +1114,15 @@ async function loadTop500(){
       const keep = { reg: p => p.qty && p.pk && p.wkc != null && p.wkc <= 13,
                      out: p => p.qty && (!p.pk || p.wkc == null || (p.wkc > 13 && p.wkc <= 26)),
                      route: p => !p.qty || (p.pk && p.wkc != null && p.wkc > 26) }[LIST === 'over6m' ? 'route' : LIST];
-      d.items = ds[0].items.concat(ds[1].items).filter(keep)
-        .sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.q4 || 0) - (a.q4 || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
+      let t1 = [];
+      if (LIST === 'reg') {
+        const r1 = await fetch(`./top1000/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+        if (!r1.ok) throw new Error('HTTP');
+        t1 = ((await r1.json()).items || []).slice().sort((a, b) => (a.rank || 0) - (b.rank || 0)).map(p => Object.assign(p, { t1: 1 }));
+        T1SET = new Set(t1.map(p => p.code));
+      }
+      d.items = t1.concat(ds[0].items.concat(ds[1].items).filter(p => !T1SET.has(p.code)).filter(keep)
+        .sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.q4 || 0) - (a.q4 || 0)))).map((p, i) => Object.assign(p, { rank: i + 1 }));
     } else {
       const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1158,6 +1169,12 @@ async function loadState(){
   try {
     const r = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
     STATE = (r.ok && await r.json()) || {};
+    if (T1SET.size) {   // Top 1000 품목은 Top 1000 기록에서
+      for (const c of T1SET) delete STATE[c];
+      const r1 = await fetch(`${FB_DB}/inventory/top500/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+      const s1 = (r1.ok && await r1.json()) || {};
+      for (const [c, v] of Object.entries(s1)) if (T1SET.has(c)) STATE[c] = v;
+    }
   } catch(e) { STATE = {}; console.warn(e); }
 }
 
@@ -1170,22 +1187,22 @@ async function saveState(code, qty){
   // 2026-05-16: localStorage 단일 백업이 통째로 사라진 사건 후 IndexedDB 추가.
   let lsOk = false, idbOk = false;
   try {
-    const backup = JSON.parse(localStorage.getItem((LSK + 'top500.stateBackup')) || '{}');
+    const backup = JSON.parse(localStorage.getItem((lskOf(code) + 'top500.stateBackup')) || '{}');
     if (!backup[BRANCH]) backup[BRANCH] = {};
     backup[BRANCH][code] = entry;
-    localStorage.setItem((LSK + 'top500.stateBackup'), JSON.stringify(backup));
+    localStorage.setItem((lskOf(code) + 'top500.stateBackup'), JSON.stringify(backup));
     lsOk = true;
   } catch(e){ console.warn('[saveState] localStorage failed', e); }
   try {
     if (window.kmStorage) {
-      await window.kmStorage.setState(LSK + BRANCH, code, entry);
+      await window.kmStorage.setState(lskOf(code) + BRANCH, code, entry);
       idbOk = true;
     }
   } catch(e){ console.warn('[saveState] IndexedDB failed', e); }
   // 그 다음 RTDB 시도
   let resp = null;
   try {
-    resp = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, {
+    resp = await fetch(`${FB_DB}/inventory/${invOf(code)}/${BRANCH}/${encodeURIComponent(code)}.json`, {
       method:'PUT',
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify(entry)
@@ -1195,14 +1212,14 @@ async function saveState(code, qty){
   if (rtdbOk) {
     // 모든 백업에서 제거 — 다음 retry 때 중복 시도 안 함
     try {
-      const backup = JSON.parse(localStorage.getItem((LSK + 'top500.stateBackup')) || '{}');
+      const backup = JSON.parse(localStorage.getItem((lskOf(code) + 'top500.stateBackup')) || '{}');
       if (backup[BRANCH]) {
         delete backup[BRANCH][code];
         if (Object.keys(backup[BRANCH]).length === 0) delete backup[BRANCH];
-        localStorage.setItem((LSK + 'top500.stateBackup'), JSON.stringify(backup));
+        localStorage.setItem((lskOf(code) + 'top500.stateBackup'), JSON.stringify(backup));
       }
     } catch(_){}
-    try { if (window.kmStorage) await window.kmStorage.deleteState(LSK + BRANCH, code); } catch(_){}
+    try { if (window.kmStorage) await window.kmStorage.deleteState(lskOf(code) + BRANCH, code); } catch(_){}
   }
   // 비주얼 확인 — silent fail 방지
   const badges = [];
@@ -1226,7 +1243,7 @@ async function clearState(code){
   delete STATE[code];
   let resp = null;
   try {
-    resp = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, {
+    resp = await fetch(`${FB_DB}/inventory/${invOf(code)}/${BRANCH}/${encodeURIComponent(code)}.json`, {
       method:'DELETE'
     });
   } catch(e) { resp = null; }
@@ -1422,7 +1439,7 @@ function render(){
     TIME_SEL = TS;
     if (gb) gb.innerHTML = keys.map(k => { const n = tg[k].filter(p => !mkOf(p.code)).length;
       return `<button class="${TS===k?'on':''}" onclick="pickTime('${k}')">${TIME_B[k].ic} ${escHtml(TIME_B[k][L0] || TIME_B[k].ko)} ${tg[k].length}${n ? `<b>⬜${n}</b>` : ''}</button>`; }).join('');
-    const g = tg[TS].slice().sort((a, b) => (TS === 'zero' ? (b.q4||0) - (a.q4||0) : TS === 'unk' ? (b.qty||0) - (a.qty||0) : (a.wkc||0) - (b.wkc||0)));
+    const g = tg[TS].slice().sort((a, b) => (TS === 'top' ? (a.rank||0) - (b.rank||0) : TS === 'zero' ? (b.q4||0) - (a.q4||0) : TS === 'unk' ? (b.qty||0) - (a.qty||0) : (a.wkc||0) - (b.wkc||0)));
     const dg = {}; g.forEach(p => { const d = (p.grp && GRP[p.grp]) ? p.grp : grpOf(p.cat); (dg[d] = dg[d] || []).push(p); });
     const T1 = ({ ko:['개','미확인'], en:['items','not checked'], es:['productos','sin revisar'] })[L0] || ['개','미확인'];
     $('list').innerHTML = `<div class="grp-hd">${TIME_B[TS].ic} ${escHtml(TIME_B[TS][L0] || TIME_B[TS].ko)} <span>${g.length} ${T1[0]} · ⬜ ${T1[1]} ${g.filter(p => !mkOf(p.code)).length}</span></div>` +
@@ -1499,7 +1516,7 @@ async function setMark(code, k){
   STATE[code] = Object.assign({}, prev, patch); if (!nk) { delete STATE[code].k; delete STATE[code].kts; delete STATE[code].kby; }
   render();
   try {
-    const r = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
+    const r = await fetch(`${FB_DB}/inventory/${invOf(code)}/${BRANCH}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(r.status);
   } catch(e){ STATE[code] = prev; render(); showToast((MKL[LANG]||MKL.ko).fail); }
 }
@@ -1535,12 +1552,14 @@ const TIME_B = {
          dko:'우리 매장에서 팔리지만 한 박스에 몇 개인지 아직 모릅니다 — 다 떨어졌을 때만 오더, 받을 때 박스 개수를 알려 주세요', den:'Sells here, but we do not know how many are in a case yet — tell us when you receive it', des:'Se vende aquí, pero no sabemos cuántas unidades trae la caja' },
   zero:{ ic:'🚫', ko:'우리 매장 판매 없음', en:'No sales in this store', es:'Sin ventas en esta tienda',
          dko:'올해 우리 매장에서 한 개도 안 팔렸습니다 — 오더하지 마세요 (필요하면 라스올라스에서 조금만)', den:'Not one sold in this store this year — do not order', des:'Ninguna venta en esta tienda este año — no pedir' } };
+TIME_B.top  = { ic:'⭐', ko:'Top 1000', en:'Top 1000', es:'Top 1000',
+  dko:'우리 매장 가장 잘 팔리는 1000개 — 항상 있어야 합니다, 떨어지기 전에 오더', den:'Our 1000 best sellers — always keep in stock, order before it runs out', des:'Los 1000 más vendidos — siempre en stock, pedir antes de que se acabe' };
 TIME_B.m12  = { ic:'🐢', ko:'6개월 ~ 1년', en:'6 months – 1 year', es:'6 meses – 1 año',
   dko:'한 박스 다 파는 데 6개월~1년 — 박스 오더 금지, 낱개나 반 박스로', den:'6 months to 1 year per case — no case orders, buy fewer', des:'6 meses a 1 año por caja — no pedir cajas' };
 TIME_B.m12p = { ic:'⛔', ko:'1년 넘게 걸림', en:'Over 1 year', es:'Más de 1 año',
   dko:'한 박스 다 파는 데 1년이 넘습니다 — 오더 중지 검토', den:'Over a year to sell a case — think about stopping orders', des:'Más de un año por caja — pensar en dejar de pedir' };
-const TIME_ORDER = (LIST === 'over6m' || LIST === 'route') ? ['m12', 'm12p', 'zero'] : LIST === 'reg' ? ['m1', 'm3'] : LIST === 'out' ? ['m6', 'unk'] : ['m1', 'm3', 'm6', 'm6p', 'unk', 'zero'];
-function timeOf(p){ if (!p.qty) return 'zero'; if (!p.pk || p.wkc == null) return 'unk';
+const TIME_ORDER = (LIST === 'over6m' || LIST === 'route') ? ['m12', 'm12p', 'zero'] : LIST === 'reg' ? ['top', 'm1', 'm3'] : LIST === 'out' ? ['m6', 'unk'] : ['m1', 'm3', 'm6', 'm6p', 'unk', 'zero'];
+function timeOf(p){ if (p.t1) return 'top'; if (!p.qty) return 'zero'; if (!p.pk || p.wkc == null) return 'unk';
   if (LIST === 'over6m' || LIST === 'route') return p.wkc <= 52 ? 'm12' : 'm12p';
   return p.wkc <= 4.3 ? 'm1' : p.wkc <= 13 ? 'm3' : p.wkc <= 26 ? 'm6' : 'm6p'; }
 let TIME_SEL = '';
@@ -1746,7 +1765,7 @@ function renderRow(p){
   return `<div class="pcard mk-${mk||'none0'}">
     <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span></div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
-    <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST ? listInfo(p) : ''}
+    <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
     <div class="mk3">
       <button class="mb have ${mk==='have'?'on':''}" onclick="setMark('${codeEsc}','have')">${K.have}</button>
       <button class="mb none ${mk==='none'?'on':''}" onclick="setMark('${codeEsc}','none')">${K.none}</button>
@@ -2217,7 +2236,8 @@ function init(){
   // 토큰이 정상이면 이전에 실패했던 사진/재고가 알아서 RTDB 에 들어감.
   try { await retryBackedUpWrites(); } catch(_){}
   // 사진은 전 지점 공통이라 병렬 로드. 첫 로드는 빈 객체로 시작해도 OK.
-  await Promise.all([loadTop500(), loadState(), loadPhotos()]);
+  // reg 화면은 Top 1000 목록(T1SET)을 먼저 알아야 점검 기록을 제대로 읽는다
+  await Promise.all([LIST === 'reg' ? loadTop500().then(loadState) : Promise.all([loadTop500(), loadState()]), loadPhotos()]);
   render();
 })();
 </script>
