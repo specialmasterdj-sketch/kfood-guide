@@ -13,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=37-track" defer></script>
+<script src="./nav-sidebar.js?v=38-slow" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
 <!-- ZXing — iOS Safari 용 바코드 스캔. Android 는 native BarcodeDetector 사용. -->
@@ -95,6 +95,8 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .pimg img{width:100%;height:100%;object-fit:contain}
 .pimg .ph{font-size:2.6em}
 .pimg .cam-badge{position:absolute;bottom:4px;right:4px;background:#1a5c3a;color:#fff;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:.7em}
+.pdel{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:999px;border:1.5px solid #fecaca;background:#fff;color:#dc2626;font-weight:900;font-size:16px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15);z-index:2}
+.pdel:hover{background:#dc2626;color:#fff}
 .prk{position:absolute;top:4px;left:4px;background:#1a5c3a;color:#fde68a;font-weight:900;font-size:12px;border-radius:999px;padding:2px 8px}
 .prk.hot{background:#b45309;color:#fff}
 .pnm{font-weight:800;font-size:13px;line-height:1.3;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
@@ -674,13 +676,13 @@ const LIST_TXT = {
     en: ['✅ ① Order OK', 'Top 1000 + items this store sells a full case of within 3 months — order as usual'],
     es: ['✅ ① Pedir OK', 'Top 1000 + productos que esta tienda vende por caja en 3 meses — pedir normal'] },
   out: {
-    ko: ['⏳ ② 다 팔리면 오더', '한 박스 다 파는 데 3~6개월 — 매대가 완전히 비었을 때만 오더하세요'],
-    en: ['⏳ ② Order Only When Empty', 'A case takes 3–6 months to sell — order only when the shelf is empty'],
-    es: ['⏳ ② Pedir Solo al Acabarse', 'La caja tarda 3–6 meses — pedir solo cuando se acabe'] },
+    ko: ['⏳ 다 팔리면 오더', '한 박스 다 파는 데 3~6개월 — 매대가 완전히 비었을 때만 오더하세요'],
+    en: ['⏳ Order Only When Empty', 'A case takes 3–6 months to sell — order only when the shelf is empty'],
+    es: ['⏳ Pedir Solo al Acabarse', 'La caja tarda 3–6 meses — pedir solo cuando se acabe'] },
   route: {
-    ko: ['🚚 ③ 박스 오더 금지 · 라스올라스에서 받기', '한 박스 다 파는 데 6개월 넘게 — 박스로 오더하지 말고 라스올라스에서 나눠 받으세요'],
-    en: ['🚚 ③ No Case Orders · Get from Las Olas', 'Over 6 months to sell a case — do not order a case, get a share from Las Olas'],
-    es: ['🚚 ③ No Pedir Cajas · Recibir de Las Olas', 'Más de 6 meses por caja — no pedir cajas, recibir una parte desde Las Olas'] },
+    ko: ['🐢 느린 상품 · 라스올라스에서 받기', '한 박스 다 파는 데 6개월 넘게 — 박스로 오더하지 말고 라스올라스에서 나눠 받으세요'],
+    en: ['🐢 Slow Sellers · Get from Las Olas', 'Over 6 months to sell a case — do not order a case, get a share from Las Olas'],
+    es: ['🐢 Productos Lentos · Recibir de Las Olas', 'Más de 6 meses por caja — no pedir cajas, recibir una parte desde Las Olas'] },
   over6m: {
     ko: ['⛔ 6개월에 1박스 못 파는 상품', '우리 매장에서 한 박스를 6개월 안에 못 팝니다 — 박스 오더 금지'],
     en: ['⛔ Can\'t Sell 1 Case in 6 Months', 'This store can\'t sell a full case in 6 months — no case orders'],
@@ -1409,6 +1411,7 @@ function renderCatBar(){
 }
 
 function render(){
+  if (LIST === 'route') TOP500 = TOP500.filter(p => !HIDE[hideKey(p.code)]);   // ✕ 로 뺀 상품
   computeKpis();
   renderCatBar();
   const q = String(QUERY||'').trim().toLowerCase();
@@ -1650,6 +1653,25 @@ function vendorsFor(code){
 //   쓰기 = DJ · 김병호 전무 (2026-12-06 사장님: "나하고 김병호 전무가 어디다 오더하면 된다는 것을 기입할 수 있도록")
 let RNOTE = {};
 fetch(`${FB_DB}/inventory/top1000Route.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { RNOTE = j || {}; try { render(); } catch(e){} }).catch(() => {});
+// ✕ 느린 상품 목록에서 빼기 — 2026-12-13 사장님 "내가 언제든 리스트에서 삭제할 수 있도록 오른쪽 위에 x"
+//   inventory/routeHide/c<바코드숫자> = { by, ts, name } · 전 지점 공통 · 쓰기 = DJ · 김병호 전무 (오더처 메모와 같은 권한)
+let HIDE = {};
+const hideKey = code => 'c' + String(code).replace(/\D/g, '');
+fetch(`${FB_DB}/inventory/routeHide.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { HIDE = j || {}; try { render(); } catch(e){} }).catch(() => {});
+async function hideItem(code){
+  if (!canRouteNote()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const Q = { ko:'이 상품을 목록에서 뺄까요? (전 지점)', en:'Remove this item from the list? (all stores)', es:'¿Quitar este producto de la lista? (todas las tiendas)' }[LANG] || '이 상품을 목록에서 뺄까요?';
+  if (!confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
+  const k = hideKey(code), val = { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code), br: BRANCH };
+  try {
+    const r = await fetch(`${FB_DB}/inventory/routeHide/${encodeURIComponent(k)}.json`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) });
+    if (!r.ok) throw new Error(r.status);
+    HIDE[k] = val; render();
+    showToast({ ko:'✕ 목록에서 뺐습니다', en:'✕ Removed from the list', es:'✕ Quitado de la lista' }[LANG] || '✕ 목록에서 뺐습니다');
+  } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
+}
+window.hideItem = hideItem;
 const RN_EDITORS = ['DJ', 'B.H.K', 'BHK', '김병호', 'BYUNGHOKIM', '비에이치케이'];
 function canRouteNote(){
   if (!ME) return false;
@@ -1776,7 +1798,7 @@ function renderRow(p){
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
   const by = s && s.kby && mk ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
   return `<div class="pcard mk-${mk||'none0'}">
-    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span></div>
+    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${LIST === 'route' && canRouteNote() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();hideItem('${codeEsc}')">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
     <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
     <div class="mk3">
