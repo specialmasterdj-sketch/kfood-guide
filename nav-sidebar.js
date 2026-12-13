@@ -84,6 +84,9 @@
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
     { ic: '🏆', lbl: { ko:'Top 1000 재고',  en:'Top 1000 Stock', es:'Top 1000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
+    // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
+    { ic: '📦', lbl: { ko:'한 박스 판매 3000', en:'One-Box Sellers 3000', es:'Venta por Caja 3000' }, href: './top500.html?list=box3000', highlight: true },
+    { ic: '🐢', lbl: { ko:'천천히 팔림 9500', en:'Slow Movers 9500', es:'Lenta Rotación 9500' }, href: './top500.html?list=slow9500', highlight: true },
     { ic: '📊', lbl: { ko:'Top 1000 추적', en:'Top 1000 Tracker', es:'Top 1000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-06 사장님: 점검했는지 → 오더했는지 → 진열·재고 크로스체크 + 담당 주간 서명
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
     // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Las Olas" — 지점별 경유 요청 모음·진행 추적·✅ Received
@@ -290,7 +293,9 @@
         continue;
       }
       const hrefFile = (it.href || '').split('/').pop().split('?')[0].toLowerCase();
-      const isActive = hrefFile && here === hrefFile;
+      const hrefList = ((it.href || '').split('?')[1] || '').match(/(?:^|&)list=([^&]+)/);
+      const hereList = (location.search.match(/[?&]list=([^&]+)/) || [])[1] || '';
+      const isActive = hrefFile && here === hrefFile && (hrefList ? hrefList[1] : '') === hereList;   // top500.html?list=… 세 메뉴 구분
       const tgt = it.target ? ` target="${it.target}"` : '';
       const hl = it.highlight ? ' style="font-weight:800;color:#1a5c3a"' : '';
       const cls = [];

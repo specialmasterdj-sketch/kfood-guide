@@ -644,6 +644,28 @@ let LANG = (function(){ try { return localStorage.getItem('kimchi_lang') || 'ko'
 if (!I18N[LANG]) LANG = 'ko';
 function T(){ return I18N[LANG] || I18N.ko; }
 
+// ── 2026-12-13 사장님: Top 1000 밑에 같은 형식으로 두 목록 (top500.html?list=…) ──
+//   📦 box3000  = 한 박스 판매 3000 : Top 1000 밖 드라이 식품 중 4개 지점 합계 주 1개+ · 2곳+ 판매 (B등급 2,997개)
+//   🐢 slow9500 = 천천히 팔림 9500  : 나머지 9,476개 (S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토)
+//   데이터 box3000/<지점>.json · slow9500/<지점>.json · 점검 기록은 inventory/<목록>/ 에 따로 (Top 1000 추적과 섞이지 않게)
+const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return (l === 'box3000' || l === 'slow9500') ? l : ''; } catch(_){ return ''; } })();
+const LIST_DIR = LIST || 'top1000';
+const INV = LIST || 'top500';
+const LSK = LIST ? LIST + '.' : '';
+const LIST_IMG = {};   // 목록 JSON 의 img (플래노그램 사진 · 벤더 카탈로그 사진 — 바코드/벤더코드로 맞춘 것만)
+const LIST_TXT = {
+  box3000: {
+    ko: ['📦 한 박스 판매 3000', 'Top 1000 밖 드라이 식품 · 4개 지점 합계 주 1개 이상 + 2곳 이상 판매 (B등급 2,997개) — 박스 입수 · 한 박스 소진 주수'],
+    en: ['📦 One-Box Sellers 3000', 'Dry food outside Top 1000 · 4 stores combined ≥1/week, sold in 2+ stores (2,997 items) — case pack · weeks to sell a case'],
+    es: ['📦 Venta por Caja 3000', 'Secos fuera del Top 1000 · 4 tiendas ≥1/semana, en 2+ tiendas (2,997) — unidades por caja · semanas por caja'] },
+  slow9500: {
+    ko: ['🐢 천천히 팔림 9500', 'Top 1000 밖 드라이 식품 · 나머지 9,476개 — S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토'],
+    en: ['🐢 Slow Movers 9500', 'Dry food outside Top 1000 · remaining 9,476 — S one store · C1 top stores only · C2 review to drop'],
+    es: ['🐢 Lenta Rotación 9500', 'Secos fuera del Top 1000 · 9,476 restantes — S una tienda · C1 solo tiendas top · C2 revisar'] } };
+const TIER_TXT = { B: ['B', '4지점 박스 나눔'], S: ['S', '한 지점 전용'], C1: ['C1', '상위 지점만'], C2: ['C2', '정리 검토'] };
+if (LIST) for (const L of ['ko', 'en', 'es']) { const x = LIST_TXT[LIST][L]; if (I18N[L]) { I18N[L].pageTitle = x[0]; I18N[L].pageSub = x[1];
+  I18N[L].statCover = (b, n) => L === 'ko' ? `📍 ${b} · ${n}개 상품 · 4개 지점 합계 판매순` : `📍 ${b} · ${n} items · ranked by 4-store sales`; } }
+
 let TOP500 = [];        // [{rank, code, name, cat, qty:salesQty, ...}]
 let SALES_INDEX = {};   // code → salesQty (90-day units)
 let STATE = {};         // code → { qty, ts, by, status }
@@ -729,6 +751,7 @@ function photoFor(code){
     if (_blk && PHOTOS[k] && !String(PHOTOS[k]).startsWith('data:')) continue;
     if (PHOTOS[k]) return PHOTOS[k];
   }
+  if (LIST && !_blk && LIST_IMG[code]) return LIST_IMG[code];
   return null;
 }
 
@@ -1053,15 +1076,17 @@ async function loadTop500(){
   TOP500 = []; SALES_INDEX = {};
   if (!BRANCH) { $('statLine').textContent = T().pickBranch; return; }
   try {
-    const r = await fetch(`./top1000/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+    const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     TOP500 = d.items || [];
+    if (LIST) TOP500.forEach(p => { if (!p.img) return; const t = p.img.slice(0, 2), v = p.img.slice(2);
+      LIST_IMG[p.code] = t === 'p:' ? `./planogram-std/img/${v}.jpg` : t === 'o:' ? `https://specialmasterdj-sketch.github.io/kimchi-mart-order/${v}` : v; });
     SOURCE_DAYS = d.days || 90;   // 판매 기간 (top1000 = 308일) — 일평균·안전재고 계산
     TOP500.forEach(p => { SALES_INDEX[p.code] = p.qty; });
     // 이전에 보던 카테고리 복원 (지점별) — 카테고리가 더 이상 없으면 'all' 로 리셋
     let savedCat = 'all';
-    try { savedCat = localStorage.getItem('top500.cat.' + BRANCH) || 'all'; } catch(_){}
+    try { savedCat = localStorage.getItem('top500.cat.' + LSK + BRANCH) || 'all'; } catch(_){}
     const cats = new Set(TOP500.map(p => p.cat||'(no cat)'));
     CATEGORY = (savedCat === 'all' || cats.has(savedCat)) ? savedCat : 'all';
     updateStatLine(d);
@@ -1093,7 +1118,7 @@ function updateStatLine(d){
 async function loadState(){
   if (!BRANCH) return;
   try {
-    const r = await fetch(`${FB_DB}/inventory/top500/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+    const r = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
     STATE = (r.ok && await r.json()) || {};
   } catch(e) { STATE = {}; console.warn(e); }
 }
@@ -1107,22 +1132,22 @@ async function saveState(code, qty){
   // 2026-05-16: localStorage 단일 백업이 통째로 사라진 사건 후 IndexedDB 추가.
   let lsOk = false, idbOk = false;
   try {
-    const backup = JSON.parse(localStorage.getItem('top500.stateBackup') || '{}');
+    const backup = JSON.parse(localStorage.getItem((LSK + 'top500.stateBackup')) || '{}');
     if (!backup[BRANCH]) backup[BRANCH] = {};
     backup[BRANCH][code] = entry;
-    localStorage.setItem('top500.stateBackup', JSON.stringify(backup));
+    localStorage.setItem((LSK + 'top500.stateBackup'), JSON.stringify(backup));
     lsOk = true;
   } catch(e){ console.warn('[saveState] localStorage failed', e); }
   try {
     if (window.kmStorage) {
-      await window.kmStorage.setState(BRANCH, code, entry);
+      await window.kmStorage.setState(LSK + BRANCH, code, entry);
       idbOk = true;
     }
   } catch(e){ console.warn('[saveState] IndexedDB failed', e); }
   // 그 다음 RTDB 시도
   let resp = null;
   try {
-    resp = await fetch(`${FB_DB}/inventory/top500/${BRANCH}/${encodeURIComponent(code)}.json`, {
+    resp = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, {
       method:'PUT',
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify(entry)
@@ -1132,14 +1157,14 @@ async function saveState(code, qty){
   if (rtdbOk) {
     // 모든 백업에서 제거 — 다음 retry 때 중복 시도 안 함
     try {
-      const backup = JSON.parse(localStorage.getItem('top500.stateBackup') || '{}');
+      const backup = JSON.parse(localStorage.getItem((LSK + 'top500.stateBackup')) || '{}');
       if (backup[BRANCH]) {
         delete backup[BRANCH][code];
         if (Object.keys(backup[BRANCH]).length === 0) delete backup[BRANCH];
-        localStorage.setItem('top500.stateBackup', JSON.stringify(backup));
+        localStorage.setItem((LSK + 'top500.stateBackup'), JSON.stringify(backup));
       }
     } catch(_){}
-    try { if (window.kmStorage) await window.kmStorage.deleteState(BRANCH, code); } catch(_){}
+    try { if (window.kmStorage) await window.kmStorage.deleteState(LSK + BRANCH, code); } catch(_){}
   }
   // 비주얼 확인 — silent fail 방지
   const badges = [];
@@ -1163,7 +1188,7 @@ async function clearState(code){
   delete STATE[code];
   let resp = null;
   try {
-    resp = await fetch(`${FB_DB}/inventory/top500/${BRANCH}/${encodeURIComponent(code)}.json`, {
+    resp = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, {
       method:'DELETE'
     });
   } catch(e) { resp = null; }
@@ -1177,12 +1202,14 @@ async function clearState(code){
 async function retryBackedUpWrites(){
   // (1) 재고 점검 백업 재시도 — localStorage + IndexedDB merge
   let stateBackup = {};
-  try { stateBackup = JSON.parse(localStorage.getItem('top500.stateBackup') || '{}'); } catch(_){}
+  try { stateBackup = JSON.parse(localStorage.getItem((LSK + 'top500.stateBackup')) || '{}'); } catch(_){}
   try {
     if (window.kmStorage){
       const idbState = await window.kmStorage.getAllState();
       // IndexedDB 의 항목을 stateBackup 에 merge (localStorage 우선이지만, 없으면 IDB 사용)
-      for (const [br, items] of Object.entries(idbState||{})){
+      for (const [br0, items] of Object.entries(idbState||{})){
+        if (LSK ? !br0.startsWith(LSK) : br0.includes('.')) continue;   // 📦/🐢 목록 기록은 목록 페이지에서만
+        const br = br0.slice(LSK.length);
         if (!stateBackup[br]) stateBackup[br] = {};
         for (const [code, entry] of Object.entries(items||{})){
           if (!stateBackup[br][code]) stateBackup[br][code] = entry;
@@ -1195,20 +1222,20 @@ async function retryBackedUpWrites(){
   for (const br of stateBranches) {
     for (const [code, entry] of Object.entries(stateBackup[br]||{})) {
       try {
-        const r = await fetch(`${FB_DB}/inventory/top500/${br}/${encodeURIComponent(code)}.json`, {
+        const r = await fetch(`${FB_DB}/inventory/${INV}/${br}/${encodeURIComponent(code)}.json`, {
           method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(entry)
         });
         if (r.ok) {
           stateOk++;
           delete stateBackup[br][code];
           // IndexedDB 에서도 제거
-          try { if (window.kmStorage) await window.kmStorage.deleteState(br, code); } catch(_){}
+          try { if (window.kmStorage) await window.kmStorage.deleteState(LSK + br, code); } catch(_){}
         } else stateFail++;
       } catch(_) { stateFail++; }
     }
     if (Object.keys(stateBackup[br]||{}).length === 0) delete stateBackup[br];
   }
-  try { localStorage.setItem('top500.stateBackup', JSON.stringify(stateBackup)); } catch(_){}
+  try { localStorage.setItem((LSK + 'top500.stateBackup'), JSON.stringify(stateBackup)); } catch(_){}
 
   // (2) 사진 백업 재시도 — localStorage + IndexedDB merge
   let photoBackup = {};
@@ -1256,7 +1283,7 @@ function setFilter(f, el){
 
 function setCategory(cat){
   CATEGORY = cat;
-  try { localStorage.setItem('top500.cat.' + (BRANCH||''), cat); } catch(_){}
+  try { localStorage.setItem('top500.cat.' + LSK + (BRANCH||''), cat); } catch(_){}
   updateStatLine();
   renderCatBar();   // active state refresh
   render();
@@ -1417,7 +1444,7 @@ async function setMark(code, k){
   STATE[code] = Object.assign({}, prev, patch); if (!nk) { delete STATE[code].k; delete STATE[code].kts; delete STATE[code].kby; }
   render();
   try {
-    const r = await fetch(`${FB_DB}/inventory/top500/${BRANCH}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
+    const r = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(r.status);
   } catch(e){ STATE[code] = prev; render(); showToast((MKL[LANG]||MKL.ko).fail); }
 }
@@ -1607,6 +1634,17 @@ function computeKpis(){
   const nb = $('nophotoBtn'); if (nb) nb.textContent = T().kpiNophotoBtn(nophoto);
 }
 
+// 📦/🐢 목록 카드 정보 — 박스 입수 · 이 지점이 한 박스 파는 데 걸리는 주 · 4지점 합계 · 등급 · 지점별 판매 비율
+function listInfo(p){
+  const t = TIER_TXT[p.tier] || ['', ''];
+  const wk = x => x == null ? '—' : (x > 99 ? '99+' : x) + '주';
+  const col = x => x == null ? '#94a3b8' : x <= 4 ? '#15803d' : x <= 8 ? '#b45309' : '#dc2626';
+  const pk = p.pk ? `📦 ${p.pk}${p.pkx ? '' : '?'}개입` : `📦 입수 확인 필요`;
+  const sh = (p.sh || []).map((v, i) => ['라', '마', '할', '펨'][i] + v).join(' ');
+  return `<div class="pmeta" style="line-height:1.35">${escHtml(pk)}${p.pkt ? ` <span style="color:#94a3b8">(${escHtml(p.pkt)})</span>` : ''}</div>
+    <div class="pmeta" style="line-height:1.35">한 박스: 이 지점 <b style="color:${col(p.wkc)}">${wk(p.wkc)}</b> · 4지점 <b style="color:${col(p.wkc4)}">${wk(p.wkc4)}</b></div>
+    <div class="pmeta" style="line-height:1.35"><b>${escHtml(t[0])}</b> ${escHtml(t[1])} · ${escHtml(sh)}%</div>`;
+}
 function renderRow(p){
   // 2026-12-06 사장님: "한 아이템이 한 줄을 차지해서는 안되고 반드시 오더 센터 정도의 크기로 — 종류 별로" → 카드
   const s = STATE[p.code];
@@ -1622,7 +1660,7 @@ function renderRow(p){
   return `<div class="pcard mk-${mk||'none0'}">
     <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span></div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
-    <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>
+    <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST ? listInfo(p) : ''}
     <div class="mk3">
       <button class="mb have ${mk==='have'?'on':''}" onclick="setMark('${codeEsc}','have')">${K.have}</button>
       <button class="mb none ${mk==='none'?'on':''}" onclick="setMark('${codeEsc}','none')">${K.none}</button>
