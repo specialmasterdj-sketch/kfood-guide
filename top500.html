@@ -648,8 +648,9 @@ function T(){ return I18N[LANG] || I18N.ko; }
 //   📦 box3000  = 한 박스 판매 3000 : Top 1000 밖 드라이 식품 중 4개 지점 합계 주 1개+ · 2곳+ 판매 (B등급 2,997개)
 //   🐢 slow9500 = 천천히 팔림 9500  : 나머지 9,476개 (S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토)
 //   데이터 box3000/<지점>.json · slow9500/<지점>.json · 점검 기록은 inventory/<목록>/ 에 따로 (Top 1000 추적과 섞이지 않게)
-const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return (l === 'box3000' || l === 'slow9500' || l === 'over6m') ? l : ''; } catch(_){ return ''; } })();
+const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return ['box3000', 'slow9500', 'over6m', 'reg', 'out', 'route'].includes(l) ? l : ''; } catch(_){ return ''; } })();
 const LIST_DIR = LIST || 'top1000';
+const MERGED = ['over6m', 'reg', 'out', 'route'].includes(LIST);   // 두 목록(3000+9500)을 합쳐 이 매장 기준으로 거른다
 const INV = LIST || 'top500';
 const LSK = LIST ? LIST + '.' : '';
 const LIST_IMG = {};   // 목록 JSON 의 img (플래노그램 사진 · 벤더 카탈로그 사진 — 바코드/벤더코드로 맞춘 것만)
@@ -663,6 +664,19 @@ const LIST_TXT = {
     en: ['🐢 Slow Movers 9500', 'Slow sellers — cut back on full-case orders'],
     es: ['🐢 Lenta Rotación 9500', 'Se venden lento — pedir menos cajas'] },
   // ⛔ 2026-12-13 사장님: "6개월이 지나도 완전히 1박스를 못 파는 아이템들에 대한 리스트를 별도로"
+  // 🗂 2026-12-13 사장님 최종 — 세 개의 큰 테마: 정규 오더 허용 / 다 떨어진 뒤 오더 / 라우트 라스올라스 (매장마다 다름)
+  reg: {
+    ko: ['✅ 정규 오더 허용', 'Top 1000 + 우리 매장에서 3개월 안에 한 박스가 다 팔리는 상품 — 평소처럼 오더'],
+    en: ['✅ Regular Order OK', 'Top 1000 + items this store sells a full case of within 3 months — order as usual'],
+    es: ['✅ Pedido Regular', 'Top 1000 + productos que esta tienda vende por caja en 3 meses — pedir normal'] },
+  out: {
+    ko: ['⏳ 다 떨어진 뒤 오더', '한 박스 다 파는 데 3~6개월 — 매대가 완전히 비었을 때만 오더'],
+    en: ['⏳ Order Only When Sold Out', 'A case takes 3–6 months to sell — order only when the shelf is empty'],
+    es: ['⏳ Pedir Solo al Agotarse', 'La caja tarda 3–6 meses — pedir solo cuando se acabe'] },
+  route: {
+    ko: ['🚚 라우트 라스올라스', '한 박스 파는 데 6개월 넘게 (박스에 너무 많이 든 상품) — 박스 오더 금지, 라스올라스에서 나눠 받기'],
+    en: ['🚚 Route to Las Olas', 'Over 6 months to sell a case (too many in a case) — no case orders, get a share from Las Olas'],
+    es: ['🚚 Ruta Las Olas', 'Más de 6 meses por caja — no pedir cajas, recibir una parte desde Las Olas'] },
   over6m: {
     ko: ['⛔ 6개월에 1박스 못 파는 상품', '우리 매장에서 한 박스를 6개월 안에 못 팝니다 — 박스 오더 금지'],
     en: ['⛔ Can\'t Sell 1 Case in 6 Months', 'This store can\'t sell a full case in 6 months — no case orders'],
@@ -1087,14 +1101,17 @@ async function loadTop500(){
   if (!BRANCH) { $('statLine').textContent = T().pickBranch; return; }
   try {
     let d;
-    if (LIST === 'over6m') {
+    if (MERGED) {
       // 두 목록(한 박스 3000 + 천천히 9500)에서 이 매장이 한 박스를 6개월(26주) 안에 못 파는 것만 — 박스 개수 모르는 것은 뺀다
       const rs = await Promise.all(['box3000', 'slow9500'].map(x => fetch(`./${x}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' })));
       if (rs.some(x => !x.ok)) throw new Error('HTTP');
       const ds = await Promise.all(rs.map(x => x.json()));
       d = Object.assign({}, ds[0]);
-      d.items = ds[0].items.concat(ds[1].items).filter(p => !p.qty || (p.pk && p.wkc != null && p.wkc > 26))
-        .sort((a, b) => (b.q4 || 0) - (a.q4 || 0)).map((p, i) => Object.assign(p, { rank: i + 1 }));
+      const keep = { reg: p => p.qty && p.pk && p.wkc != null && p.wkc <= 13,
+                     out: p => p.qty && (!p.pk || p.wkc == null || (p.wkc > 13 && p.wkc <= 26)),
+                     route: p => !p.qty || (p.pk && p.wkc != null && p.wkc > 26) }[LIST === 'over6m' ? 'route' : LIST];
+      d.items = ds[0].items.concat(ds[1].items).filter(keep)
+        .sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.q4 || 0) - (a.q4 || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
     } else {
       const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1511,20 +1528,20 @@ const TIME_B = {
   m3:  { ic:'📅', ko:'3개월 안에 다 팔림', en:'Sells in 3 months', es:'Se vende en 3 meses',
          dko:'한 박스가 1~3개월에 다 팔립니다 — 박스 오더 가능, 재고 쌓이지 않게', den:'A full case sells in 1–3 months — case order is OK, watch stock', des:'La caja se vende en 1–3 meses — se puede pedir, cuidar inventario' },
   m6:  { ic:'🕰', ko:'6개월 안에 다 팔림', en:'Sells in 6 months', es:'Se vende en 6 meses',
-         dko:'한 박스가 3~6개월 걸립니다 — 박스 오더는 신중하게', den:'A full case takes 3–6 months — be careful ordering a full case', des:'La caja tarda 3–6 meses — pedir con cuidado' },
+         dko:'한 박스가 3~6개월 걸립니다 — 매대가 완전히 비었을 때만 오더', den:'A full case takes 3–6 months — order only when the shelf is empty', des:'La caja tarda 3–6 meses — pedir solo cuando se acabe' },
   m6p: { ic:'🐢', ko:'6개월 넘게 걸림', en:'Over 6 months', es:'Más de 6 meses',
          dko:'한 박스가 6개월 넘게 남습니다 — 박스로 오더하지 마세요', den:'A full case lasts over 6 months — do not order a full case', des:'La caja dura más de 6 meses — no pedir caja completa' },
   unk: { ic:'❓', ko:'박스 개수 모름', en:'Case count unknown', es:'Caja sin dato',
-         dko:'우리 매장에서 팔리지만 한 박스에 몇 개인지 아직 모릅니다 — 받을 때 박스 개수를 알려 주세요', den:'Sells here, but we do not know how many are in a case yet — tell us when you receive it', des:'Se vende aquí, pero no sabemos cuántas unidades trae la caja' },
+         dko:'우리 매장에서 팔리지만 한 박스에 몇 개인지 아직 모릅니다 — 다 떨어졌을 때만 오더, 받을 때 박스 개수를 알려 주세요', den:'Sells here, but we do not know how many are in a case yet — tell us when you receive it', des:'Se vende aquí, pero no sabemos cuántas unidades trae la caja' },
   zero:{ ic:'🚫', ko:'우리 매장 판매 없음', en:'No sales in this store', es:'Sin ventas en esta tienda',
-         dko:'올해 우리 매장에서 한 개도 안 팔렸습니다 — 오더하지 마세요', den:'Not one sold in this store this year — do not order', des:'Ninguna venta en esta tienda este año — no pedir' } };
+         dko:'올해 우리 매장에서 한 개도 안 팔렸습니다 — 오더하지 마세요 (필요하면 라스올라스에서 조금만)', den:'Not one sold in this store this year — do not order', des:'Ninguna venta en esta tienda este año — no pedir' } };
 TIME_B.m12  = { ic:'🐢', ko:'6개월 ~ 1년', en:'6 months – 1 year', es:'6 meses – 1 año',
   dko:'한 박스 다 파는 데 6개월~1년 — 박스 오더 금지, 낱개나 반 박스로', den:'6 months to 1 year per case — no case orders, buy fewer', des:'6 meses a 1 año por caja — no pedir cajas' };
 TIME_B.m12p = { ic:'⛔', ko:'1년 넘게 걸림', en:'Over 1 year', es:'Más de 1 año',
   dko:'한 박스 다 파는 데 1년이 넘습니다 — 오더 중지 검토', den:'Over a year to sell a case — think about stopping orders', des:'Más de un año por caja — pensar en dejar de pedir' };
-const TIME_ORDER = LIST === 'over6m' ? ['m12', 'm12p', 'zero'] : ['m1', 'm3', 'm6', 'm6p', 'unk', 'zero'];
+const TIME_ORDER = (LIST === 'over6m' || LIST === 'route') ? ['m12', 'm12p', 'zero'] : LIST === 'reg' ? ['m1', 'm3'] : LIST === 'out' ? ['m6', 'unk'] : ['m1', 'm3', 'm6', 'm6p', 'unk', 'zero'];
 function timeOf(p){ if (!p.qty) return 'zero'; if (!p.pk || p.wkc == null) return 'unk';
-  if (LIST === 'over6m') return p.wkc <= 52 ? 'm12' : 'm12p';
+  if (LIST === 'over6m' || LIST === 'route') return p.wkc <= 52 ? 'm12' : 'm12p';
   return p.wkc <= 4.3 ? 'm1' : p.wkc <= 13 ? 'm3' : p.wkc <= 26 ? 'm6' : 'm6p'; }
 let TIME_SEL = '';
 function pickTime(k){ TIME_SEL = k; try { localStorage.setItem(LSK + 'time', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
