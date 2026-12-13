@@ -83,12 +83,11 @@
     { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
-    { ic: '🏆', lbl: { ko:'Top 1000 재고',  en:'Top 1000 Stock', es:'Top 1000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
+    { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
     // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
     // 2026-12-13 사장님 최종: 세 개의 큰 테마 (매장마다 다름)
     // 2026-12-13 사장님: "세 부류로만 정리해서 이름을 확 눈에 띄게" — ①②③ 번호 + 짧은 이름
-    { ic: '✅', lbl: { ko:'① 오더 OK (Top 1000 포함)', en:'① Order OK (incl. Top 1000)', es:'① Pedir OK (con Top 1000)' }, href: './top500.html?list=reg', highlight: true },
-    { ic: '⏳', lbl: { ko:'② 다 팔리면 오더', en:'② Order Only When Empty', es:'② Pedir Solo al Acabarse' }, href: './top500.html?list=out', highlight: true },
+    // 2026-12-13 사장님: ①② 는 TOP 5000 재고에 흡수 (메뉴에서 뺌 · 주소는 남김)
     { ic: '🚚', lbl: { ko:'③ 박스 오더 금지 · 라스올라스에서 받기', en:'③ No Case Orders · Get from Las Olas', es:'③ No Pedir Cajas · Recibir de Las Olas' }, href: './top500.html?list=route', highlight: true },
     { ic: '📊', lbl: { ko:'Top 1000 추적', en:'Top 1000 Tracker', es:'Top 1000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-06 사장님: 점검했는지 → 오더했는지 → 진열·재고 크로스체크 + 담당 주간 서명
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
