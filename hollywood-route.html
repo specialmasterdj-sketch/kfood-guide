@@ -8,7 +8,7 @@
 <!-- fb-auth-fetch 먼저 — fetch 에 로그인 토큰 자동 부착. auth-gate 가 로그인/승인·본인 지점 확인. -->
 <script type="module" src="./fb-auth-fetch.js?v=7"></script>
 <script src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=35-t5000" defer></script>
+<script src="./nav-sidebar.js?v=36-board" defer></script>
 <script src="./km-groups.js?v=2"></script>
 <!--
   🏬 Route to Las Olas — 2026-10-29 사장님
@@ -222,6 +222,18 @@ var L = {
   noOne:{ko:'보낼 지점이 없습니다',en:'No store to send to',es:'No hay tienda'},
   t_all:{ko:'🏬 경유 품목 전체',en:'🏬 All hub items',es:'🏬 Todos los productos'},
   t_no:{ko:'⛔ 오더 금지 제품',en:'⛔ Do-not-order items',es:'⛔ No pedir'},
+  t_pick:{ko:'📥 TOP 5000 밖 상품 (고르기)',en:'📥 Outside TOP 5000 (pick)',es:'📥 Fuera del TOP 5000'},
+  pickIntro:{ko:'📥 매장 TOP 5000 (Top 1000 + 6개월 안에 한 박스 팔리는 상품) 에 <u>못 들어간 상품</u>입니다. 매장마다 다릅니다 — 칩이 🚚 이면 그 매장 TOP 5000 밖, ✅ 면 그 매장에서는 TOP 5000 안.<br><b>[🏬 라우트로 보내기]</b> 를 누르면 경유 품목이 되고 이 목록에서 빠집니다. ⚠️ 경유 품목은 라스올라스를 뺀 매장이 오더 앱에서 직접 오더하지 못하고 여기서 요청합니다.',
+    en:'📥 Items that did <u>not</u> make a store\'s TOP 5000 (Top 1000 + a case sold within 6 months). It differs by store — 🚚 = outside that store\'s TOP 5000, ✅ = inside.<br><b>[🏬 Send to route]</b> makes it a hub item and removes it from this list. ⚠️ Stores other than Las Olas then cannot order it directly in the order app — they request it here.',
+    es:'📥 Productos que <u>no</u> entraron al TOP 5000 de la tienda. 🚚 = fuera del TOP 5000 de esa tienda, ✅ = dentro.<br><b>[🏬 Enviar a ruta]</b> lo convierte en producto vía Las Olas y sale de esta lista. ⚠️ Las demás tiendas ya no podrán pedirlo directo.'},
+  pickBtn:{ko:'🏬 라우트로 보내기',en:'🏬 Send to route',es:'🏬 Enviar a ruta'},
+  pickAll:{ko:'4개 매장 모두 밖',en:'Outside in all 4 stores',es:'Fuera en las 4'},
+  pickSome:{ko:'일부 매장만 밖',en:'Outside in some stores',es:'Fuera en algunas'},
+  pickSent:{ko:'이미 보낸 것',en:'Already sent',es:'Ya enviados'},
+  pickNone:{ko:'남은 상품이 없습니다.',en:'Nothing left.',es:'No queda nada.'},
+  pickZero:{ko:'판매 0',en:'no sales',es:'sin ventas'},
+  pickWk:{ko:'한 박스 {w}주',en:'{w} wk/case',es:'{w} sem/caja'},
+  pickNoV:{ko:'벤더 미연결 (TOP 5000 밖 상품)',en:'No vendor link (outside TOP 5000)',es:'Sin proveedor (fuera TOP 5000)'},
   sfAll:{ko:'전체',en:'All',es:'Todas'},
   noReq:{ko:'아직 요청한 지점 없음',en:'No store has requested yet',es:'Ninguna tienda ha pedido'},
   allIntro:{ko:'사장님이 오더센터에서 [🏬 Route via Las Olas]로 고른 품목입니다. 지점은 벤더에 직접 오더하지 않습니다 — 라스올라스가 대표로 오더해서 트럭으로 나눕니다.',en:'Items the owner picked with [🏬 Route via Las Olas]. Stores do not order these from the vendor — Las Olas orders for everyone and splits them by truck.',es:'Productos elegidos por el dueño con [🏬 Vía Las Olas]. Las tiendas no los piden — Las Olas pide por todos y reparte en camión.'},
@@ -393,6 +405,7 @@ function renderSum(ls){
 function tabsList(){
   var ts = [];
   if (seesAll()) ts.push(['all', t('t_all')]);
+  if (seesAll() && isRouter()) ts.push(['pick', t('t_pick')]);   // 2026-12-13 사장님: TOP 5000 밖 상품을 여기서 골라 라우트로
   if (VIEW && !seesAll()) ts.push(['req', t('t_req')]);   // 2026-12-07 사장님: 다른 지점 매니저는 여기서 필요한 낱개를 클릭
   ts.push(['track', seesAll() ? t('t_track') : t('t_mine')]);
   if (seesAll()) ts.push(['buy', t('t_buy')]);
@@ -418,6 +431,7 @@ function render(){
     } else h = ls.map(lineCard).join('');
   } else if (TAB === 'all') h = allHtml();
   else if (TAB === 'no') h = noHtml();
+  else if (TAB === 'pick') h = pickHtml();
   else if (TAB === 'buy') h = buyHtml();
   else if (TAB === 'req') h = allHtml();
   else h = doneHtml();
@@ -680,6 +694,64 @@ function noHtml(){
   return h;
 }
 
+// 📥 TOP 5000 밖 상품 — 2026-12-13 사장님 "5000개 이외의 제품들은 전부 라우트 라스올라스로 돌려주면 내가 거기서 골라서 넣을게"
+//   매장별 TOP 5000 = top1000/<지점>.json + (box3000·slow9500 중 이 매장이 한 박스를 26주 안에 파는 것 · 박스 개수 모르는 것) — top500.html 과 같은 규칙
+//   목록 = 4개 요청 매장 중 한 곳이라도 TOP 5000 밖인 상품. 이미 경유 품목(HUB)이면 빠진다.
+var PICK = null, PICK_BUSY = false, PICK_Q = '', PICK_F = 'all';
+var PICK_BR = ['MIAMI', 'HOLLYWOOD', 'CORAL_SPRINGS', 'PEMBROKE_PINES', 'LASOLAS'];
+var PICK_AB = { MIAMI:'MIA', HOLLYWOOD:'HOL', CORAL_SPRINGS:'COR', PEMBROKE_PINES:'PEM', LASOLAS:'LAS' };
+function pickImg(v){ if (!v) return ''; var k = v.slice(0, 2), x = v.slice(2);
+  return k === 'p:' ? 'https://specialmasterdj-sketch.github.io/kfood-guide/planogram-std/img/' + x + '.jpg' : k === 'o:' ? 'https://specialmasterdj-sketch.github.io/kimchi-mart-order/' + x : v; }
+async function loadPick(){
+  if (PICK_BUSY) return; PICK_BUSY = true;
+  try {
+    var get = function(n, b){ return fetch('./' + n + '/' + b + '.json?t=' + Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : { items: [] }; }); };
+    var by = {};
+    for (var i = 0; i < PICK_BR.length; i++){
+      var b = PICK_BR[i], ds = await Promise.all([get('top1000', b), get('box3000', b), get('slow9500', b)]);
+      var t1 = {}; (ds[0].items || []).forEach(function(p){ t1[p.code] = 1; });
+      (ds[1].items || []).concat(ds[2].items || []).forEach(function(p){
+        var inT = !!t1[p.code] || !!(p.qty && (!p.pk || p.wkc == null || p.wkc <= 26));
+        var e = by[p.code] || (by[p.code] = { bc: String(p.code).replace(/\D/g, ''), name: p.name, vendor: p.vendor || '', cat: p.cat || '', photo: pickImg(p.img), pk: p.pk || 0, br: {} });
+        if (!e.photo && p.img) e.photo = pickImg(p.img);
+        e.br[b] = { in: inT, q: p.qty || 0, w: p.wkc };
+      });
+    }
+    var rows = Object.keys(by).map(function(k){ return by[k]; }).filter(function(e){
+      e.out = STORES.filter(function(s){ return e.br[s.id] && !e.br[s.id].in; }).length;
+      e.tq = Object.keys(e.br).reduce(function(s, b){ return s + e.br[b].q; }, 0);
+      return e.bc && e.out > 0; });
+    PICK = { rows: rows }; render();
+  } catch(err){ console.warn('[pick]', err); }
+  PICK_BUSY = false;
+}
+function pickHtml(){
+  if (!PICK){ loadPick(); return '<div class="empty">⏳</div>'; }
+  var all = PICK.rows, sent = 0, rows = [];
+  all.forEach(function(e){ if (hubKeyFor(e.bc)) sent++; else rows.push(e); });
+  var n4 = rows.filter(function(e){ return e.out >= 4; }).length;
+  var h = '<div class="egrp"><button data-pf="all" class="' + (PICK_F === 'all' ? 'on' : '') + '">🗂 ' + esc(t('gAll')) + ' <b>' + rows.length + '</b></button>' +
+    '<button data-pf="4" class="' + (PICK_F === '4' ? 'on' : '') + '">🚚 ' + esc(t('pickAll')) + ' <b>' + n4 + '</b></button>' +
+    '<button data-pf="s" class="' + (PICK_F === 's' ? 'on' : '') + '">↔ ' + esc(t('pickSome')) + ' <b>' + (rows.length - n4) + '</b></button>' +
+    '<span style="margin-left:8px;color:#15803d;font-weight:800">✅ ' + esc(t('pickSent')) + ' ' + sent + '</span></div>';
+  if (PICK_F === '4') rows = rows.filter(function(e){ return e.out >= 4; }); else if (PICK_F === 's') rows = rows.filter(function(e){ return e.out < 4; });
+  if (PICK_Q){ var q = PICK_Q.toUpperCase(), qd = PICK_Q.replace(/\D/g, '');
+    rows = rows.filter(function(e){ return String(e.name).toUpperCase().indexOf(q) >= 0 || String(e.vendor).toUpperCase().indexOf(q) >= 0 || (qd.length >= 4 && e.bc.indexOf(qd) >= 0); }); }
+  if (!rows.length) return h + '<div class="empty">' + t('pickNone') + '</div>';
+  rows = rows.slice().sort(function(a, b){ return (b.out - a.out) || (a.tq - b.tq) || String(a.name).localeCompare(String(b.name)); });
+  var shown = Math.min(rows.length, EXP_LIMIT);
+  h += '<div class="ngrid">' + rows.slice(0, shown).map(function(e){
+    var chips = PICK_BR.map(function(b){ var x = e.br[b]; if (!x) return '';
+      var tip = x.q ? (x.w != null ? t('pickWk', { w: x.w > 99 ? '99+' : x.w }) : x.q + t('pcs')) : t('pickZero');
+      return '<span class="chip" style="' + (x.in ? 'background:#dcfce7;color:#166534' : 'background:#fef3c7;color:#92400e') + '">' + (x.in ? '✅ ' : '🚚 ') + PICK_AB[b] + ' · ' + esc(tip) + '</span>'; }).join('');
+    return '<div class="ncard" style="border-color:#fde68a"><div class="ph">' + (e.photo ? '<img src="' + esc(e.photo) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : '📦') + '</div>' +
+      '<div class="nm2">' + esc(e.name) + '</div><div class="bc2">' + esc(e.vendor) + (e.pk ? ' · 📦 ' + e.pk : '') + ' · #' + esc(e.bc) + '</div>' +
+      '<div class="chips">' + chips + '</div><button class="hubbtn" data-hub="' + esc(e.bc) + '">' + esc(t('pickBtn')) + '</button></div>';
+  }).join('') + '</div>';
+  if (rows.length > shown) h += '<button class="btn more" data-more="1">' + esc(t('more', { n: rows.length - shown })) + '</button>';
+  return h;
+}
+
 // 🏬 유통기한 제품 → 라스올라스 대표 오더 (DJ · Sun Kim · B.H.K) — 오더 앱 hub.js 와 같은 shareOrders/_items 에 같은 모양으로
 var NO_GRP = (function(){ try { return localStorage.getItem('hubRoute.ngrp') || 'all'; } catch(e){ return 'all'; } })();
 var OBC = null;   // 바코드(숫자) → [{ v, pid }]  (kimchi-mart-order/order-barcodes.json)
@@ -713,7 +785,9 @@ async function loadObc(){
 function fbKey(id){ return String(id).replace(/[.#$\[\]\/]|%(?![0-9A-Fa-f]{2})/g, function(ch){ return '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'); }); }
 async function makeHub(bc){
   if (!isRouter()) return;
-  var e = (EXP && EXP.rows || []).filter(function(x){ return x.bc === bc; })[0]; if (!e) return;
+  var e = (EXP && EXP.rows || []).filter(function(x){ return x.bc === bc; })[0], fromPick = false;
+  if (!e && PICK){ e = PICK.rows.filter(function(x){ return x.bc === bc; })[0]; fromPick = !!e; }
+  if (!e) return;
   var ob = await loadObc(), hits = [];
   bcVariants(bc).forEach(function(v){ (ob[v] || []).forEach(function(x){ if (!hits.some(function(y){ return y.v === x.v && y.pid === x.pid; })) hits.push(x); }); });
   var pick = null;
@@ -726,14 +800,24 @@ async function makeHub(bc){
   if (!confirm(t('hubCase', { n: e.name }))) return;
   var key = pick ? pick.v + '__' + fbKey(pick.pid) : 'pos__' + digitsOf(bc);
   var body = { vendor: pick ? pick.v : 'pos', vendorName: pick ? (VN[pick.v] || pick.v) : t('noVendor'), vendorNameKr: '',
-    pid: pick ? String(pick.pid) : digitsOf(bc), name: e.name, nameKr: '', size: '', brand: '', barcode: e.bc, price: 0,
-    image: e.photo || '', caseSize: 0, unit: 'CS', active: true, from: 'expiry', by: meName(), ts: Date.now() };
+    pid: pick ? String(pick.pid) : digitsOf(bc), name: e.name, nameKr: '', size: '', brand: '', barcode: e.bc, price: 0, 
+    image: e.photo || '', caseSize: (fromPick && e.pk) || 0, unit: 'CS', active: true, from: fromPick ? 'top5000out' : 'expiry', by: meName(), ts: Date.now() };
+  if (fromPick && !pick) body.vendorName = t('pickNoV');
   try { await api('shareOrders/_items/' + key, 'PUT', body); HUB[key] = body; toast(t('hubDone')); render(); }
   catch(err){ failToast(err); }
 }
 // 찾기 칸은 목록 밖에 둔다 (다시 그려도 입력이 끊기지 않게)
 function renderTools(){
   var tl = document.getElementById('tools');
+  if (TAB === 'pick'){
+    if (!document.getElementById('pickQ')){
+      tl.innerHTML = '<div class="warn" id="pickWarn"></div><input class="srch" id="pickQ" type="search">';
+      document.getElementById('pickQ').addEventListener('input', function(){ PICK_Q = this.value.trim(); EXP_LIMIT = 200; render(); });
+    }
+    document.getElementById('pickWarn').innerHTML = t('pickIntro');
+    var pq = document.getElementById('pickQ'); pq.placeholder = '🔎 ' + t('srch'); if (pq.value !== PICK_Q) pq.value = PICK_Q;
+    return;
+  }
   if (TAB !== 'no' || !EXP){ tl.innerHTML = ''; return; }
   if (!document.getElementById('expQ')){
     tl.innerHTML = '<div class="warn" id="expWarn"></div><input class="srch" id="expQ" type="search">';
@@ -834,6 +918,8 @@ document.getElementById('list').addEventListener('click', async function(e){
   if (hvb){ HUB_VEN = hvb.getAttribute('data-hv'); try { localStorage.setItem('hubRoute.hven', HUB_VEN); } catch(_){} render(); return; }
   var hgb = e.target.closest('[data-hg]');
   if (hgb){ HUB_GRP = hgb.getAttribute('data-hg'); try { localStorage.setItem('hubRoute.hgrp', HUB_GRP); } catch(_){} render(); return; }
+  var pfb = e.target.closest('[data-pf]');
+  if (pfb){ PICK_F = pfb.getAttribute('data-pf'); EXP_LIMIT = 200; render(); return; }
   var ngb = e.target.closest('[data-ng]');
   if (ngb){ NO_GRP = ngb.getAttribute('data-ng'); EXP_LIMIT = 200; try { localStorage.setItem('hubRoute.ngrp', NO_GRP); } catch(_){} render(); return; }
   var hb = e.target.closest('[data-hub]');

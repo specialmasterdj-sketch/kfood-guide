@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<script src="./km-branch-pref.js?v=1"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>📊 TOP 5000 현황판 — 김치마트</title>
+<script type="module" src="./fb-auth-fetch.js?v=7"></script>
+<script src="./auth-gate.js?v=10"></script>
+<script src="./nav-sidebar.js?v=36-board" defer></script>
+<!--
+  📊 TOP 5000 현황판 — 2026-12-13 사장님 "top 5000은 내가 실시간으로 볼 수 있고 그들도 한 눈에 현황판을 볼 수 있으면"
+  읽기만 한다:  top1000/<지점>.json + box3000·slow9500/<지점>.json (TOP 5000 = top500.html 과 같은 규칙)
+               inventory/top500/<지점>/<코드> = {k:'have'|'out'|'ord', kts, kby}  ← top500.html 의 ✅ ❌ 🛒
+  30초마다 새로 읽는다.
+-->
+<style>
+:root{--g:#1a5c3a;--g2:#16a34a;--bg:#f4f6f5;--ink:#1f2937;--sub:#6b7280;--line:#e5e7eb;--red:#dc2626;--amb:#d97706}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif}
+header{background:var(--g);color:#fff;padding:16px 18px}
+header h1{margin:0;font-size:1.45em}
+header .sub{opacity:.9;margin-top:4px;font-size:.92em}
+.lg button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:4px 10px;font-weight:800;margin-left:4px;cursor:pointer}
+.lg button.on{background:#fff;color:var(--g)}
+main{max-width:1200px;margin:0 auto;padding:14px}
+.upd{color:var(--sub);font-size:.85em;margin:0 4px 10px}
+.tot{background:#fff;border-radius:14px;padding:14px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.tot b{font-size:1.6em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.st{background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-top:6px solid var(--red)}
+.st.mid{border-top-color:var(--amb)} .st.ok{border-top-color:var(--g2)}
+.st h2{margin:0;font-size:1.2em;display:flex;justify-content:space-between;align-items:center}
+.pct{font-size:2.3em;font-weight:900;margin:6px 0 2px}
+.bar{height:12px;background:#e5e7eb;border-radius:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--g2)}
+.k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0;text-align:center}
+.k div{background:#f8fafc;border-radius:10px;padding:6px 2px;font-size:.8em;color:var(--sub)}
+.k b{display:block;font-size:1.45em;color:var(--ink)}
+.meta{font-size:.84em;color:var(--sub);margin:4px 0}
+.dp{display:grid;grid-template-columns:1fr 70px 52px;gap:4px 8px;align-items:center;font-size:.82em;margin-top:8px}
+.dp .bar{height:8px}
+details{margin-top:8px;font-size:.85em}
+summary{cursor:pointer;font-weight:800;color:var(--red)}
+.out{max-height:220px;overflow:auto;margin-top:6px;line-height:1.5}
+a.go{display:inline-block;margin-top:10px;background:var(--g);color:#fff;text-decoration:none;border-radius:9px;padding:7px 12px;font-weight:800;font-size:.9em}
+.err{color:var(--red);font-weight:800}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+    <h1 id="ttl">📊 TOP 5000 현황판</h1>
+    <span class="lg"><button data-l="ko">한국어</button><button data-l="en">EN</button><button data-l="es">ES</button></span>
+  </div>
+  <div class="sub" id="sub"></div>
+</header>
+<main>
+  <div class="upd" id="upd">⏳</div>
+  <div class="tot" id="tot"></div>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+(function(){
+const FB_DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
+const STORES = [['LASOLAS',{ko:'라스올라스',en:'Las Olas',es:'Las Olas'}],['MIAMI',{ko:'마이애미',en:'Miami',es:'Miami'}],['HOLLYWOOD',{ko:'할리우드',en:'Hollywood',es:'Hollywood'}],
+  ['CORAL_SPRINGS',{ko:'코랄스프링스',en:'Coral Springs',es:'Coral Springs'}],['PEMBROKE_PINES',{ko:'펨브록파인스',en:'Pembroke Pines',es:'Pembroke Pines'}]];
+const TX = {
+  ko:{ttl:'📊 TOP 5000 현황판',sub:'매장별 오늘 확인 현황 — ✅ 있음 / ❌ 없음 / 🛒 오더 중 · 30초마다 새로 고침',upd:'마지막 새로 고침',all:'5개 매장 합계',chk:'오늘 확인',
+      have:'✅ 있음',out:'❌ 없음',ord:'🛒 오더 중',not:'⬜ 미확인',last:'마지막 확인',by:'오늘 확인한 사람',none:'아직 없음',outList:'❌ 없음 목록',open:'이 매장 TOP 5000 열기 ›',fail:'불러오지 못했습니다',ago:'분 전',items:'개'},
+  en:{ttl:'📊 TOP 5000 Status Board',sub:'Today\'s check by store — ✅ Have / ❌ Out / 🛒 Ordering · refreshes every 30 s',upd:'Last refresh',all:'All 5 stores',chk:'Checked today',
+      have:'✅ Have',out:'❌ Out',ord:'🛒 Ordering',not:'⬜ Not checked',last:'Last check',by:'Checked today by',none:'None yet',outList:'❌ Out list',open:'Open this store\'s TOP 5000 ›',fail:'Could not load',ago:' min ago',items:' items'},
+  es:{ttl:'📊 Tablero TOP 5000',sub:'Revisión de hoy por tienda — ✅ Hay / ❌ No hay / 🛒 Pedido · se actualiza cada 30 s',upd:'Actualizado',all:'5 tiendas',chk:'Revisado hoy',
+      have:'✅ Hay',out:'❌ No hay',ord:'🛒 Pedido',not:'⬜ Sin revisar',last:'Última revisión',by:'Revisado hoy por',none:'Nada aún',outList:'❌ Lista de faltantes',open:'Abrir TOP 5000 de esta tienda ›',fail:'No se pudo cargar',ago:' min',items:''} };
+let LANG = 'ko'; try { LANG = localStorage.getItem('kimchi_lang') || 'ko'; } catch(_){}
+if (!TX[LANG]) LANG = 'ko';
+const T = () => TX[LANG];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const GRP = {
+  rice:{ic:'🍚',ko:'곡류·쌀',en:'Rice & grains',es:'Arroz y granos'},
+  ramen:{ic:'🍜',ko:'라면·면',en:'Ramen & noodles',es:'Ramen y fideos'},
+  sauce:{ic:'🥢',ko:'소스·양념·오일',en:'Sauces & seasoning',es:'Salsas y condimentos'},
+  snack:{ic:'🍪',ko:'스낵·과자·캔디',en:'Snacks & candy',es:'Botanas y dulces'},
+  bakery:{ic:'🍞',ko:'베이커리',en:'Bakery',es:'Panadería'},
+  drink:{ic:'🥤',ko:'음료',en:'Drinks',es:'Bebidas'},
+  coffee:{ic:'☕',ko:'커피',en:'Coffee',es:'Café'},
+  tea:{ic:'🍵',ko:'차·분말·타피오카',en:'Tea, powder & tapioca',es:'Té, polvos y tapioca'},
+  alcohol:{ic:'🍶',ko:'주류',en:'Alcohol',es:'Licores'},
+  seaweed:{ic:'🌊',ko:'김·건어물',en:'Seaweed & dried',es:'Algas y secos'},
+  canned:{ic:'🥫',ko:'통조림',en:'Canned',es:'Enlatados'},
+  dry:{ic:'📦',ko:'기타 드라이',en:'Other dry',es:'Otros secos'},
+  cold:{ic:'🧊',ko:'냉장 (떡·면·유제품)',en:'Refrigerated',es:'Refrigerados'},
+  frozen:{ic:'❄️',ko:'냉동',en:'Frozen',es:'Congelados'},
+  icecream:{ic:'🍦',ko:'아이스크림·냉동 디저트',en:'Ice cream & frozen desserts',es:'Helados y postres congelados'},
+  house:{ic:'🏠',ko:'생활용품·주방',en:'Household & kitchen',es:'Hogar y cocina'},
+  produce:{ic:'🥬',ko:'야채·과일',en:'Produce',es:'Frutas y verduras'},
+  etc:{ic:'🗂',ko:'기타',en:'Other',es:'Otros'}
+};
+const GRP_ORDER = ['rice','ramen','sauce','snack','bakery','drink','coffee','tea','alcohol','seaweed','canned','dry','cold','frozen','icecream','produce','house','etc'];
+function grpOf(cat){
+  const c = String(cat||'').toUpperCase();
+  if (/REFRIGERATED|DAIRY/.test(c)) return 'cold';
+  if (/RICE|GRAIN/.test(c)) return 'rice';
+  if (/RAMEN|^NOODLE/.test(c)) return 'ramen';
+  if (/PASTE|SAUCE|MARINADE|OIL|SEASONING|VINGER|VINEGAR|SYRUP/.test(c)) return 'sauce';
+  if (/SNACK|CANDY/.test(c)) return 'snack';
+  if (/BAKERY/.test(c)) return 'bakery';
+  if (/ALCOHOL/.test(c)) return 'alcohol';
+  if (/DRINK|TEA|BEVERAGE/.test(c)) return 'drink';
+  if (/SEAWEED/.test(c)) return 'seaweed';
+  if (/CANNED/.test(c)) return 'canned';
+  if (/REFRIGERATED|DAIRY/.test(c)) return 'cold';
+  if (/ICE CREAM/.test(c)) return 'icecream';
+  if (/FROZEN/.test(c)) return 'frozen';
+  if (/HEALTH|BEAUTY|KITCHEN|HOUSE|LIVING/.test(c)) return 'house';
+  if (/DRY/.test(c)) return 'dry';
+  return 'etc';
+}
+const nyDay = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' });
+function mk(s){ if (!s || !s.k || !s.kts) return ''; if (s.k === 'ord') return Date.now() - s.kts < 7*86400000 ? 'ord' : ''; return nyDay(s.kts) === nyDay(Date.now()) ? s.k : ''; }
+const LISTS = {};   // 지점 → TOP 5000 품목 (한 번만 읽는다)
+async function listOf(br){
+  if (LISTS[br]) return LISTS[br];
+  const get = n => fetch(`./${n}/${br}.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : { items: [] });
+  const [a, b, c] = await Promise.all([get('top1000'), get('box3000'), get('slow9500')]);
+  const items = (a.items || []).slice(), have = new Set(items.map(p => p.code));
+  b.items.concat(c.items || []).forEach(p => { if (!have.has(p.code) && p.qty && (!p.pk || p.wkc == null || p.wkc <= 26)) items.push(p); });   // top500.html 과 같은 규칙
+  return LISTS[br] = items;
+}
+let DATA = null;
+async function load(){
+  try {
+    const out = [];
+    for (const [br] of STORES){
+      const [items, st] = await Promise.all([listOf(br), fetch(`${FB_DB}/inventory/top500/${br}.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null)]);
+      out.push({ br, items, st: st || {} });
+    }
+    DATA = { at: Date.now(), out }; render();
+  } catch(e){ document.getElementById('upd').innerHTML = '<span class="err">' + esc(T().fail) + '</span>'; console.warn(e); }
+}
+function render(){
+  const t = T(); document.getElementById('ttl').textContent = t.ttl; document.getElementById('sub').textContent = t.sub; document.title = t.ttl + ' — 김치마트';
+  document.querySelectorAll('.lg button').forEach(b => b.classList.toggle('on', b.dataset.l === LANG));
+  if (!DATA) return;
+  document.getElementById('upd').textContent = t.upd + ' ' + new Date(DATA.at).toLocaleTimeString();
+  let G = { n:0, have:0, out:0, ord:0 };
+  const cards = DATA.out.map(({ br, items, st }) => {
+    const c = { have:0, out:0, ord:0 }, who = {}, outs = [], dep = {}; let last = 0, lastBy = '';
+    items.forEach(p => {
+      const s = st[p.code], m = mk(s), d = (p.grp && GRP[p.grp]) ? p.grp : grpOf(p.cat);
+      (dep[d] = dep[d] || [0, 0])[0]++;
+      if (m) { c[m] = (c[m] || 0) + 1; dep[d][1]++; if (s.kby) who[s.kby] = (who[s.kby] || 0) + 1; if (s.kts > last) { last = s.kts; lastBy = s.kby || ''; } }
+      if (m === 'out') outs.push(p);
+    });
+    const n = items.length, done = c.have + c.out + c.ord, pct = n ? Math.round(done / n * 100) : 0;
+    G.n += n; G.have += c.have; G.out += c.out; G.ord += c.ord;
+    const nm = (STORES.find(x => x[0] === br)[1])[LANG];
+    const ws = Object.entries(who).sort((a, b) => b[1] - a[1]).map(([k, v]) => esc(k) + ' ' + v).join(' · ') || t.none;
+    const lastTxt = last ? Math.max(0, Math.round((Date.now() - last) / 60000)) + t.ago + (lastBy ? ' · ' + esc(lastBy) : '') : t.none;
+    const dps = GRP_ORDER.filter(k => dep[k]).map(k => { const [a, b] = dep[k], q = Math.round(b / a * 100);
+      return `<span>${GRP[k].ic} ${esc(GRP[k][LANG] || GRP[k].ko)}</span><div class="bar"><i style="width:${q}%"></i></div><span>${b}/${a}</span>`; }).join('');
+    return `<div class="st ${pct >= 90 ? 'ok' : pct >= 40 ? 'mid' : ''}"><h2><span>📍 ${esc(nm)}</span><span style="font-size:.7em;color:var(--sub)">${n.toLocaleString()}${t.items}</span></h2>
+      <div class="pct">${pct}%</div><div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="k"><div>${t.have}<b>${c.have}</b></div><div>${t.out}<b style="color:var(--red)">${c.out}</b></div><div>${t.ord}<b>${c.ord}</b></div><div>${t.not}<b>${n - done}</b></div></div>
+      <div class="meta">🕒 ${t.last}: <b>${lastTxt}</b></div><div class="meta">👤 ${t.by}: ${ws}</div>
+      <div class="dp">${dps}</div>
+      ${outs.length ? `<details><summary>${t.outList} ${outs.length}</summary><div class="out">${outs.map(p => '• ' + esc(p.name)).join('<br>')}</div></details>` : ''}
+      <a class="go" href="./top500.html" onclick="try{localStorage.setItem('hub.branch','${br}')}catch(_){}">${esc(t.open)}</a></div>`;
+  });
+  const gd = G.have + G.out + G.ord, gp = G.n ? Math.round(gd / G.n * 100) : 0;
+  document.getElementById('tot').innerHTML = `<div>📦 ${t.all}<br><b>${G.n.toLocaleString()}</b></div><div>📋 ${t.chk}<br><b>${gd.toLocaleString()} (${gp}%)</b></div><div>${t.have}<br><b>${G.have}</b></div><div>${t.out}<br><b style="color:var(--red)">${G.out}</b></div><div>${t.ord}<br><b>${G.ord}</b></div>`;
+  document.getElementById('grid').innerHTML = cards.join('');
+}
+document.querySelectorAll('.lg button').forEach(b => b.addEventListener('click', () => { LANG = b.dataset.l; try { localStorage.setItem('kimchi_lang', LANG); } catch(_){} render(); }));
+render(); load(); setInterval(load, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+})();
+</script>
+</body>
+</html>

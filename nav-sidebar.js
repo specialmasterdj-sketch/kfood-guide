@@ -83,7 +83,8 @@
     { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
-    { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true },   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
+    { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true },
+    { ic: '📊', lbl: { ko:'TOP 5000 현황판', en:'TOP 5000 Status Board', es:'Tablero TOP 5000' }, href: './top5000-board.html', highlight: true },   // 2026-12-13 사장님: 실시간 · 한 눈에   // 2026-12-02 사장님: 그로서리 Top 1000 (벨라 POS)
     // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
     // 2026-12-13 사장님 최종: 세 개의 큰 테마 (매장마다 다름)
     // 2026-12-13 사장님: "세 부류로만 정리해서 이름을 확 눈에 띄게" — ①②③ 번호 + 짧은 이름
