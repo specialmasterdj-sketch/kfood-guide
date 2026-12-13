@@ -655,16 +655,21 @@ const LSK = LIST ? LIST + '.' : '';
 const LIST_IMG = {};   // 목록 JSON 의 img (플래노그램 사진 · 벤더 카탈로그 사진 — 바코드/벤더코드로 맞춘 것만)
 const LIST_TXT = {
   box3000: {
-    ko: ['📦 한 박스 판매 3000', 'Top 1000 밖 드라이 식품 · 4개 지점 합계 주 1개 이상 + 2곳 이상 판매 (B등급 2,997개) — 박스 입수 · 한 박스 소진 주수'],
-    en: ['📦 One-Box Sellers 3000', 'Dry food outside Top 1000 · 4 stores combined ≥1/week, sold in 2+ stores (2,997 items) — case pack · weeks to sell a case'],
-    es: ['📦 Venta por Caja 3000', 'Secos fuera del Top 1000 · 4 tiendas ≥1/semana, en 2+ tiendas (2,997) — unidades por caja · semanas por caja'] },
+    ko: ['📦 한 박스 판매 3000', '박스로 사도 다 팔리는 상품 — 박스 오더 OK'],
+    en: ['📦 One-Box Sellers 3000', 'A full case sells out — OK to order by the case'],
+    es: ['📦 Venta por Caja 3000', 'La caja completa se vende — se puede pedir por caja'] },
   slow9500: {
-    ko: ['🐢 천천히 팔림 9500', 'Top 1000 밖 드라이 식품 · 나머지 9,476개 — S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토'],
-    en: ['🐢 Slow Movers 9500', 'Dry food outside Top 1000 · remaining 9,476 — S one store · C1 top stores only · C2 review to drop'],
-    es: ['🐢 Lenta Rotación 9500', 'Secos fuera del Top 1000 · 9,476 restantes — S una tienda · C1 solo tiendas top · C2 revisar'] } };
-const TIER_TXT = { B: ['B', '4지점 박스 나눔'], S: ['S', '한 지점 전용'], C1: ['C1', '상위 지점만'], C2: ['C2', '정리 검토'] };
+    ko: ['🐢 천천히 팔림 9500', '잘 안 팔리는 상품 — 박스 오더 줄이기'],
+    en: ['🐢 Slow Movers 9500', 'Slow sellers — cut back on full-case orders'],
+    es: ['🐢 Lenta Rotación 9500', 'Se venden lento — pedir menos cajas'] } };
+// 등급 — 쉬운 말 (2026-12-13 사장님 "말이 너무 어려워")
+const TIER_TXT = {
+  B:  { ko:'4개 매장이 나눠 팔기 좋음', en:'Good to share across 4 stores', es:'Bueno para repartir en 4 tiendas' },
+  S:  { ko:'한 매장에서만 팔림',        en:'Sells in one store only',      es:'Se vende en una sola tienda' },
+  C1: { ko:'잘 팔리는 매장만 들여놓기', en:'Stock only in stores that sell it', es:'Solo en tiendas que lo venden' },
+  C2: { ko:'그만 들여올지 검토',        en:'Think about stopping this item', es:'Pensar en dejar de pedirlo' } };
 if (LIST) for (const L of ['ko', 'en', 'es']) { const x = LIST_TXT[LIST][L]; if (I18N[L]) { I18N[L].pageTitle = x[0]; I18N[L].pageSub = x[1];
-  I18N[L].statCover = (b, n) => L === 'ko' ? `📍 ${b} · ${n}개 상품 · 4개 지점 합계 판매순` : `📍 ${b} · ${n} items · ranked by 4-store sales`; } }
+  I18N[L].statCover = (b, n) => L === 'ko' ? `📍 ${b} · ${n}개 · 4개 매장 판매 많은 순` : L === 'es' ? `📍 ${b} · ${n} productos · más vendidos en 4 tiendas` : `📍 ${b} · ${n} items · best sellers first (4 stores)`; } }
 
 let TOP500 = [];        // [{rank, code, name, cat, qty:salesQty, ...}]
 let SALES_INDEX = {};   // code → salesQty (90-day units)
@@ -1636,14 +1641,20 @@ function computeKpis(){
 
 // 📦/🐢 목록 카드 정보 — 박스 입수 · 이 지점이 한 박스 파는 데 걸리는 주 · 4지점 합계 · 등급 · 지점별 판매 비율
 function listInfo(p){
-  const t = TIER_TXT[p.tier] || ['', ''];
-  const wk = x => x == null ? '—' : (x > 99 ? '99+' : x) + '주';
+  const L = (LANG === 'en' || LANG === 'es') ? LANG : 'ko';
+  const W = { ko:{wk:'주', case:'한 박스', unk:'📦 박스에 몇 개인지 확인 필요', sell:'한 박스 다 팔리는 데', me:'우리 매장', all:'4개 매장 합치면', share:'매장별 판매'},
+              en:{wk:' wk', case:'1 case =', unk:'📦 Case count unknown', sell:'Time to sell 1 case', me:'this store', all:'4 stores together', share:'Sales by store'},
+              es:{wk:' sem', case:'1 caja =', unk:'📦 Unidades por caja: revisar', sell:'Tiempo para vender 1 caja', me:'esta tienda', all:'4 tiendas juntas', share:'Ventas por tienda'} }[L];
+  const tier = (TIER_TXT[p.tier] || {})[L] || '';
+  const wk = x => x == null ? '—' : (x > 99 ? '99+' : x) + W.wk;
   const col = x => x == null ? '#94a3b8' : x <= 4 ? '#15803d' : x <= 8 ? '#b45309' : '#dc2626';
-  const pk = p.pk ? `📦 ${p.pk}${p.pkx ? '' : '?'}개입` : `📦 입수 확인 필요`;
-  const sh = (p.sh || []).map((v, i) => ['라', '마', '할', '펨'][i] + v).join(' ');
-  return `<div class="pmeta" style="line-height:1.35">${escHtml(pk)}${p.pkt ? ` <span style="color:#94a3b8">(${escHtml(p.pkt)})</span>` : ''}</div>
-    <div class="pmeta" style="line-height:1.35">한 박스: 이 지점 <b style="color:${col(p.wkc)}">${wk(p.wkc)}</b> · 4지점 <b style="color:${col(p.wkc4)}">${wk(p.wkc4)}</b></div>
-    <div class="pmeta" style="line-height:1.35"><b>${escHtml(t[0])}</b> ${escHtml(t[1])} · ${escHtml(sh)}%</div>`;
+  const unit = L === 'ko' ? '개' : L === 'es' ? ' unid.' : ' pcs';
+  const pk = p.pk ? `📦 ${W.case} ${p.pk}${p.pkx ? '' : '?'}${unit}` : W.unk;
+  const sh = (p.sh || []).map((v, i) => ['LAS', 'MIA', 'HOL', 'PEM'][i] + ' ' + v + '%').join(' · ');
+  return `<div class="pmeta" style="line-height:1.35">${escHtml(pk)}</div>
+    <div class="pmeta" style="line-height:1.35">${W.sell}: ${W.me} <b style="color:${col(p.wkc)}">${wk(p.wkc)}</b> · ${W.all} <b style="color:${col(p.wkc4)}">${wk(p.wkc4)}</b></div>
+    <div class="pmeta" style="line-height:1.35"><b>${escHtml(tier)}</b></div>
+    <div class="pmeta" style="line-height:1.35;color:#64748b">${W.share}: ${escHtml(sh)}</div>`;
 }
 function renderRow(p){
   // 2026-12-06 사장님: "한 아이템이 한 줄을 차지해서는 안되고 반드시 오더 센터 정도의 크기로 — 종류 별로" → 카드
