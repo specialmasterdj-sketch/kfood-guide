@@ -648,7 +648,7 @@ function T(){ return I18N[LANG] || I18N.ko; }
 //   📦 box3000  = 한 박스 판매 3000 : Top 1000 밖 드라이 식품 중 4개 지점 합계 주 1개+ · 2곳+ 판매 (B등급 2,997개)
 //   🐢 slow9500 = 천천히 팔림 9500  : 나머지 9,476개 (S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토)
 //   데이터 box3000/<지점>.json · slow9500/<지점>.json · 점검 기록은 inventory/<목록>/ 에 따로 (Top 1000 추적과 섞이지 않게)
-const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return (l === 'box3000' || l === 'slow9500') ? l : ''; } catch(_){ return ''; } })();
+const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return (l === 'box3000' || l === 'slow9500' || l === 'over6m') ? l : ''; } catch(_){ return ''; } })();
 const LIST_DIR = LIST || 'top1000';
 const INV = LIST || 'top500';
 const LSK = LIST ? LIST + '.' : '';
@@ -661,7 +661,12 @@ const LIST_TXT = {
   slow9500: {
     ko: ['🐢 천천히 팔림 9500', '잘 안 팔리는 상품 — 박스 오더 줄이기'],
     en: ['🐢 Slow Movers 9500', 'Slow sellers — cut back on full-case orders'],
-    es: ['🐢 Lenta Rotación 9500', 'Se venden lento — pedir menos cajas'] } };
+    es: ['🐢 Lenta Rotación 9500', 'Se venden lento — pedir menos cajas'] },
+  // ⛔ 2026-12-13 사장님: "6개월이 지나도 완전히 1박스를 못 파는 아이템들에 대한 리스트를 별도로"
+  over6m: {
+    ko: ['⛔ 6개월에 1박스 못 파는 상품', '우리 매장에서 한 박스를 6개월 안에 못 팝니다 — 박스 오더 금지'],
+    en: ['⛔ Can\'t Sell 1 Case in 6 Months', 'This store can\'t sell a full case in 6 months — no case orders'],
+    es: ['⛔ No vende 1 caja en 6 meses', 'Esta tienda no vende una caja en 6 meses — no pedir cajas'] } };
 // 등급 — 쉬운 말 (2026-12-13 사장님 "말이 너무 어려워")
 const TIER_TXT = {
   B:  { ko:'4개 매장이 나눠 팔기 좋음', en:'Good to share across 4 stores', es:'Bueno para repartir en 4 tiendas' },
@@ -1081,9 +1086,20 @@ async function loadTop500(){
   TOP500 = []; SALES_INDEX = {};
   if (!BRANCH) { $('statLine').textContent = T().pickBranch; return; }
   try {
-    const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
+    let d;
+    if (LIST === 'over6m') {
+      // 두 목록(한 박스 3000 + 천천히 9500)에서 이 매장이 한 박스를 6개월(26주) 안에 못 파는 것만 — 박스 개수 모르는 것은 뺀다
+      const rs = await Promise.all(['box3000', 'slow9500'].map(x => fetch(`./${x}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' })));
+      if (rs.some(x => !x.ok)) throw new Error('HTTP');
+      const ds = await Promise.all(rs.map(x => x.json()));
+      d = Object.assign({}, ds[0]);
+      d.items = ds[0].items.concat(ds[1].items).filter(p => !p.qty || (p.pk && p.wkc != null && p.wkc > 26))
+        .sort((a, b) => (b.q4 || 0) - (a.q4 || 0)).map((p, i) => Object.assign(p, { rank: i + 1 }));
+    } else {
+      const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      d = await r.json();
+    }
     TOP500 = d.items || [];
     if (LIST) TOP500.forEach(p => { if (!p.img) return; const t = p.img.slice(0, 2), v = p.img.slice(2);
       LIST_IMG[p.code] = t === 'p:' ? `./planogram-std/img/${v}.jpg` : t === 'o:' ? `https://specialmasterdj-sketch.github.io/kimchi-mart-order/${v}` : v; });
@@ -1378,8 +1394,25 @@ function render(){
   const gb = $('grpBar');
   // 🏬 벤더별 보기 — 2026-12-06 사장님 "합쳐": CORE ITEMS ORDER CENTER 를 여기로 (벤더 탭 → 그 벤더 Top 1000 순위순)
   const VW = viewMode(), L0 = LANG;
-  const vwBar = `<div class="vw-tog"><button class="${VW==='grp'?'on':''}" onclick="setViewMode('grp')">🗂 ${({ko:'부문별',en:'By department',es:'Por departamento'})[L0]||'부문별'}</button><button class="${VW==='ven'?'on':''}" onclick="setViewMode('ven')">🏬 ${({ko:'벤더별 (오더)',en:'By vendor (order)',es:'Por proveedor'})[L0]||'벤더별'}</button></div>`;
+  const vwBar = `<div class="vw-tog">${LIST ? `<button class="${VW==='time'?'on':''}" onclick="setViewMode('time')">⏱ ${({ko:'다 팔리는 기간',en:'Time to sell a case',es:'Tiempo por caja'})[L0]||'다 팔리는 기간'}</button>` : ''}<button class="${VW==='grp'?'on':''}" onclick="setViewMode('grp')">🗂 ${({ko:'부문별',en:'By department',es:'Por departamento'})[L0]||'부문별'}</button><button class="${VW==='ven'?'on':''}" onclick="setViewMode('ven')">🏬 ${({ko:'벤더별 (오더)',en:'By vendor (order)',es:'Por proveedor'})[L0]||'벤더별'}</button></div>`;
   if ($('vwBar')) $('vwBar').innerHTML = vwBar;
+  if (!q && CATEGORY === 'all' && VW === 'time') {
+    // ⏱ 2026-12-13 사장님 "1개월 내로 다 팔 수 있는 리스트, 3개월 내로…" — 이 매장이 한 박스를 다 파는 데 걸리는 시간으로 나눈다
+    const tg = {}; list.forEach(p => { const k = timeOf(p); (tg[k] = tg[k] || []).push(p); });
+    const keys = TIME_ORDER.filter(k => tg[k]);
+    let TS = TIME_SEL; try { TS = TS || localStorage.getItem(LSK + 'time') || ''; } catch(_){}
+    if (!tg[TS]) TS = keys[0];
+    TIME_SEL = TS;
+    if (gb) gb.innerHTML = keys.map(k => { const n = tg[k].filter(p => !mkOf(p.code)).length;
+      return `<button class="${TS===k?'on':''}" onclick="pickTime('${k}')">${TIME_B[k].ic} ${escHtml(TIME_B[k][L0] || TIME_B[k].ko)} ${tg[k].length}${n ? `<b>⬜${n}</b>` : ''}</button>`; }).join('');
+    const g = tg[TS].slice().sort((a, b) => (TS === 'zero' ? (b.q4||0) - (a.q4||0) : TS === 'unk' ? (b.qty||0) - (a.qty||0) : (a.wkc||0) - (b.wkc||0)));
+    const dg = {}; g.forEach(p => { const d = (p.grp && GRP[p.grp]) ? p.grp : grpOf(p.cat); (dg[d] = dg[d] || []).push(p); });
+    const T1 = ({ ko:['개','미확인'], en:['items','not checked'], es:['productos','sin revisar'] })[L0] || ['개','미확인'];
+    $('list').innerHTML = `<div class="grp-hd">${TIME_B[TS].ic} ${escHtml(TIME_B[TS][L0] || TIME_B[TS].ko)} <span>${g.length} ${T1[0]} · ⬜ ${T1[1]} ${g.filter(p => !mkOf(p.code)).length}</span></div>` +
+      `<div style="margin:-2px 4px 10px;color:#475569;font-size:.9em">${escHtml(TIME_B[TS]['d' + L0] || TIME_B[TS].dko)}</div>` +
+      GRP_ORDER.filter(d => dg[d]).map(d => '<div class="sub-hd">' + GRP[d].ic + ' ' + escHtml(GRP[d][L0] || GRP[d].ko) + ' <span>' + dg[d].length + '</span></div><div class="pgrid">' + dg[d].map(p => renderRow(p)).join('') + '</div>').join('');
+    return;
+  }
   if (!q && CATEGORY === 'all' && VW === 'ven') {
     if (!OMAP) { if (gb) gb.innerHTML = ''; $('list').innerHTML = '<div class="empty">⏳</div>'; return; }
     const vg = {};
@@ -1471,8 +1504,33 @@ function subHtml(k, g){
 
 let GRP_SEL = '';
 let VEN_SEL = '';
-function viewMode(){ try { const u = new URLSearchParams(location.search).get('view'); if (u === 'vendor') { localStorage.setItem('top1000.view', 'ven'); history.replaceState(null, '', location.pathname); } return localStorage.getItem('top1000.view') === 'ven' ? 'ven' : 'grp'; } catch(_){ return 'grp'; } }
-function setViewMode(m){ try { localStorage.setItem('top1000.view', m); } catch(_){} render(); }
+// ⏱ 다 팔리는 기간 — 이 매장 기준 (wkc = 이 매장이 한 박스 파는 데 걸리는 주)
+const TIME_B = {
+  m1:  { ic:'⚡', ko:'1개월 안에 다 팔림', en:'Sells in 1 month', es:'Se vende en 1 mes',
+         dko:'한 박스가 한 달 안에 다 팔립니다 — 박스로 오더해도 됩니다', den:'A full case sells within a month — OK to order by the case', des:'La caja se vende en un mes — se puede pedir por caja' },
+  m3:  { ic:'📅', ko:'3개월 안에 다 팔림', en:'Sells in 3 months', es:'Se vende en 3 meses',
+         dko:'한 박스가 1~3개월에 다 팔립니다 — 박스 오더 가능, 재고 쌓이지 않게', den:'A full case sells in 1–3 months — case order is OK, watch stock', des:'La caja se vende en 1–3 meses — se puede pedir, cuidar inventario' },
+  m6:  { ic:'🕰', ko:'6개월 안에 다 팔림', en:'Sells in 6 months', es:'Se vende en 6 meses',
+         dko:'한 박스가 3~6개월 걸립니다 — 박스 오더는 신중하게', den:'A full case takes 3–6 months — be careful ordering a full case', des:'La caja tarda 3–6 meses — pedir con cuidado' },
+  m6p: { ic:'🐢', ko:'6개월 넘게 걸림', en:'Over 6 months', es:'Más de 6 meses',
+         dko:'한 박스가 6개월 넘게 남습니다 — 박스로 오더하지 마세요', den:'A full case lasts over 6 months — do not order a full case', des:'La caja dura más de 6 meses — no pedir caja completa' },
+  unk: { ic:'❓', ko:'박스 개수 모름', en:'Case count unknown', es:'Caja sin dato',
+         dko:'우리 매장에서 팔리지만 한 박스에 몇 개인지 아직 모릅니다 — 받을 때 박스 개수를 알려 주세요', den:'Sells here, but we do not know how many are in a case yet — tell us when you receive it', des:'Se vende aquí, pero no sabemos cuántas unidades trae la caja' },
+  zero:{ ic:'🚫', ko:'우리 매장 판매 없음', en:'No sales in this store', es:'Sin ventas en esta tienda',
+         dko:'올해 우리 매장에서 한 개도 안 팔렸습니다 — 오더하지 마세요', den:'Not one sold in this store this year — do not order', des:'Ninguna venta en esta tienda este año — no pedir' } };
+TIME_B.m12  = { ic:'🐢', ko:'6개월 ~ 1년', en:'6 months – 1 year', es:'6 meses – 1 año',
+  dko:'한 박스 다 파는 데 6개월~1년 — 박스 오더 금지, 낱개나 반 박스로', den:'6 months to 1 year per case — no case orders, buy fewer', des:'6 meses a 1 año por caja — no pedir cajas' };
+TIME_B.m12p = { ic:'⛔', ko:'1년 넘게 걸림', en:'Over 1 year', es:'Más de 1 año',
+  dko:'한 박스 다 파는 데 1년이 넘습니다 — 오더 중지 검토', den:'Over a year to sell a case — think about stopping orders', des:'Más de un año por caja — pensar en dejar de pedir' };
+const TIME_ORDER = LIST === 'over6m' ? ['m12', 'm12p', 'zero'] : ['m1', 'm3', 'm6', 'm6p', 'unk', 'zero'];
+function timeOf(p){ if (!p.qty) return 'zero'; if (!p.pk || p.wkc == null) return 'unk';
+  if (LIST === 'over6m') return p.wkc <= 52 ? 'm12' : 'm12p';
+  return p.wkc <= 4.3 ? 'm1' : p.wkc <= 13 ? 'm3' : p.wkc <= 26 ? 'm6' : 'm6p'; }
+let TIME_SEL = '';
+function pickTime(k){ TIME_SEL = k; try { localStorage.setItem(LSK + 'time', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
+window.pickTime = pickTime;
+function viewMode(){ if (LIST) { try { const v = localStorage.getItem(LSK + 'view'); return v === 'grp' || v === 'ven' ? v : 'time'; } catch(_){ return 'time'; } } try { const u = new URLSearchParams(location.search).get('view'); if (u === 'vendor') { localStorage.setItem('top1000.view', 'ven'); history.replaceState(null, '', location.pathname); } return localStorage.getItem('top1000.view') === 'ven' ? 'ven' : 'grp'; } catch(_){ return 'grp'; } }
+function setViewMode(m){ try { localStorage.setItem(LIST ? LSK + 'view' : 'top1000.view', m); } catch(_){} render(); }
 function pickVen(k){ VEN_SEL = k; try { localStorage.setItem('top1000.ven', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
 window.setViewMode = setViewMode; window.pickVen = pickVen;
 function pickGrp(k){ GRP_SEL = k; try { localStorage.setItem('top1000.grp', k); } catch(_){} render(); const l = $('list'); if (l) l.scrollIntoView({ behavior:'smooth', block:'start' }); }
