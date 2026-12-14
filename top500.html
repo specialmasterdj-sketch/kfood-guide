@@ -13,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=38-slow" defer></script>
+<script src="./nav-sidebar.js?v=39-route" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
 <!-- ZXing — iOS Safari 용 바코드 스캔. Android 는 native BarcodeDetector 사용. -->
@@ -95,6 +95,8 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .pimg img{width:100%;height:100%;object-fit:contain}
 .pimg .ph{font-size:2.6em}
 .pimg .cam-badge{position:absolute;bottom:4px;right:4px;background:#1a5c3a;color:#fff;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:.7em}
+.rbtn{width:100%;margin-top:6px;border:0;background:#1e3a8a;color:#fff;border-radius:9px;padding:8px 6px;font-weight:800;font-size:.8em;cursor:pointer;font-family:inherit}
+.rbtn.done{background:#e0e7ff;color:#1e3a8a;cursor:default}
 .pdel{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:999px;border:1.5px solid #fecaca;background:#fff;color:#dc2626;font-weight:900;font-size:16px;line-height:1;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15);z-index:2}
 .pdel:hover{background:#dc2626;color:#fff}
 .prk{position:absolute;top:4px;left:4px;background:#1a5c3a;color:#fde68a;font-weight:900;font-size:12px;border-radius:999px;padding:2px 8px}
@@ -1672,6 +1674,55 @@ async function hideItem(code){
   } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
 }
 window.hideItem = hideItem;
+// 🏬 2026-12-13 사장님 "느린 상품에서 언제든 라우트 라스올라스로 보낼 수 있는 기능 — 나만 보면 돼"
+//   DJ 만 보이는 [🏬 라우트로 보내기] → shareOrders/_items/<벤더__품번> (Route to Las Olas 경유 품목 · hollywood-route.html 의 makeHub 와 같은 모양)
+function isDJme(){ return !!ME && String(ME.name || '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase() === 'DJ'; }
+let HUBBC = null;   // 이미 경유 품목인 바코드(앞 0 뗀 숫자)
+function hubDigits(x){ return String(x || '').replace(/\D/g, '').replace(/^0+/, ''); }
+function hubKeyEnc(id){ return String(id).replace(/[.#$\[\]\/]|%(?![0-9A-Fa-f]{2})/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')); }
+async function loadHubItems(){
+  try {
+    const r = await fetch(`${FB_DB}/shareOrders/_items.json?t=` + Date.now(), { cache:'no-store' });
+    const j = r.ok ? (await r.json()) || {} : {};
+    HUBBC = new Set(Object.values(j).filter(x => x && x.active !== false).map(x => hubDigits(x.barcode)).filter(Boolean));
+  } catch(e){ HUBBC = new Set(); }
+  try { render(); } catch(e){}
+}
+const RTL = {
+  ko:{ btn:'🏬 라우트로 보내기', done:'🏬 라우트에 있음 ✓', pick:'어느 벤더로 경유할까요? 번호를 고르세요.', nov:'오더센터에 없는 상품입니다 — 벤더 없이 라우트에 올릴까요?', ask:'라스올라스 경유(Route to Las Olas) 품목으로 보낼까요?', ok:'🏬 Route to Las Olas 에 올렸습니다', fail:'저장 실패 — 다시 눌러 주세요' },
+  en:{ btn:'🏬 Send to route', done:'🏬 In route ✓', pick:'Route through which vendor? Pick a number.', nov:'Not in the order center — add to route without a vendor?', ask:'Send to Route to Las Olas?', ok:'🏬 Added to Route to Las Olas', fail:'Save failed — try again' },
+  es:{ btn:'🏬 Enviar a ruta', done:'🏬 En ruta ✓', pick:'¿Por qué proveedor? Elija un número.', nov:'No está en el Order Center — ¿agregar sin proveedor?', ask:'¿Enviar a Route to Las Olas?', ok:'🏬 Agregado a Route to Las Olas', fail:'Error — intente de nuevo' }
+};
+function routeBtnHtml(p){
+  if (LIST !== 'route' || !isDJme()) return '';
+  const L = RTL[LANG] || RTL.ko;
+  if (HUBBC && HUBBC.has(hubDigits(p.code))) return `<button class="rbtn done" onclick="event.stopPropagation()">${L.done}</button>`;
+  return `<button class="rbtn" onclick="event.stopPropagation();sendToRoute('${escHtml(p.code)}')">${L.btn}</button>`;
+}
+async function sendToRoute(code){
+  if (!isDJme()) return;
+  const L = RTL[LANG] || RTL.ko, p = TOP500.find(x => x.code === code); if (!p) return;
+  const vs = vendorsFor(code) || [];
+  let pick = null;
+  if (vs.length > 1){
+    const a = prompt(p.name + '\n\n' + L.pick + '\n\n' + vs.map((x, i) => (i + 1) + ') ' + (OVN[x.v] || x.v) + ' #' + x.pid).join('\n'), '1');
+    if (a === null) return;
+    pick = vs[(parseInt(a, 10) || 1) - 1] || vs[0];
+  } else if (vs.length === 1) pick = vs[0];
+  else if (!confirm(p.name + '\n\n' + L.nov)) return;
+  if (pick && !confirm(p.name + '\n' + (OVN[pick.v] || pick.v) + ' #' + pick.pid + '\n\n' + L.ask)) return;
+  const key = pick ? pick.v + '__' + hubKeyEnc(pick.pid) : 'pos__' + hubDigits(code);
+  const ph = photoFor(code);
+  const body = { vendor: pick ? pick.v : 'pos', vendorName: pick ? (OVN[pick.v] || pick.v) : '', vendorNameKr: '',
+    pid: pick ? String(pick.pid) : hubDigits(code), name: p.name || '', nameKr: '', size: '', brand: '', barcode: String(code).replace(/[^0-9]/g, ''), price: 0,
+    image: (ph && /^https?:/.test(ph)) ? ph : '', caseSize: p.pk || 0, unit: 'CS', active: true, from: 'slow', by: ME.name || '', ts: Date.now() };
+  try {
+    const r = await fetch(`${FB_DB}/shareOrders/_items/${encodeURIComponent(key)}.json`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(r.status);
+    (HUBBC || (HUBBC = new Set())).add(hubDigits(code)); render(); showToast(L.ok);
+  } catch(e){ showToast(L.fail); }
+}
+window.sendToRoute = sendToRoute;
 const RN_EDITORS = ['DJ', 'B.H.K', 'BHK', '김병호', 'BYUNGHOKIM', '비에이치케이'];
 function canRouteNote(){
   if (!ME) return false;
@@ -1807,6 +1858,7 @@ function renderRow(p){
       <button class="mb ord ${mk==='ord'?'on':''}" onclick="setMark('${codeEsc}','ord')">${K.ord}</button>
     </div>${by}
     ${vendorLinks(p, mk==='none'?'crit':'')}
+    ${routeBtnHtml(p)}
   </div>`;
 }
 
@@ -2267,6 +2319,9 @@ function init(){
 }
 (async function(){
   init();
+  // 🔒 느린 상품 목록은 DJ 전용 (2026-12-13 사장님 "나만 보면 돼") — 다른 사람은 TOP 5000 재고로
+  if (LIST === 'route' && !isDJme()) { location.replace('./top500.html'); return; }
+  if (LIST === 'route') loadHubItems();
   // 🔄 401 silent fail 로 못 들어간 백업 데이터 자동 재시도 — 이번 fix 이후
   // 토큰이 정상이면 이전에 실패했던 사진/재고가 알아서 RTDB 에 들어감.
   try { await retryBackedUpWrites(); } catch(_){}

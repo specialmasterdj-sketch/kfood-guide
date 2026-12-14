@@ -80,6 +80,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g2);box-
 .rc-row .tx{flex:1;min-width:0;font-size:.84em}.rc-row .tx b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rc-row .tx small{color:var(--sub)}
 .rc-acts{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.vchips{display:flex;gap:5px;overflow-x:auto;padding:2px 0 8px;margin-top:4px;-webkit-overflow-scrolling:touch}
+.vchips button{flex:0 0 auto;border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:5px 10px;font-size:.78em;font-weight:800;cursor:pointer;font-family:inherit;white-space:nowrap}
+.vchips button.on{background:#1e3a8a;border-color:#1e3a8a;color:#fff}
+.vgrp{display:flex;align-items:center;gap:6px;margin-top:10px;padding:6px 8px;background:#eff6ff;border-radius:9px;font-weight:900;color:#1e3a8a;font-size:.88em}
+.vgrp span{margin-left:auto;font-size:.85em}
+.vtag{display:inline-block;font-size:.72em;font-weight:800;padding:1px 7px;border-radius:9px;background:#dbeafe;color:#1e40af;margin-top:2px}
+.vtag.g{background:#fef9c3;color:#854d0e}
 .chip.inv{background:#ede9fe;color:#5b21b6}
 .filters{display:flex;gap:6px;margin:4px 0 12px;flex-wrap:wrap}
 .filters button{border:1.5px solid var(--line);background:#fff;color:var(--sub);border-radius:20px;padding:6px 13px;font-size:.82em;font-weight:800;cursor:pointer;font-family:inherit}
@@ -224,6 +231,10 @@ const L = {
   rc5:{ko:'⑤ 본사 확인 · 결제 차감 대기',en:'⑤ HQ ok · deduct at payment',es:'⑤ HQ ok · descontar al pagar'},
   rc6:{ko:'⑥ 결제에서 차감 완료',en:'⑥ Deducted from payment',es:'⑥ Descontado del pago'},
   rc7:{ko:'대상 아님 · 거절',en:'Not creditable · rejected',es:'No aplica · rechazado'},
+  vAll:{ko:'전체 회사',en:'All vendors',es:'Todos'},
+  vUnknown:{ko:'회사 미확인',en:'Vendor unknown',es:'Sin proveedor'},
+  vGuess:{ko:'추정',en:'guess',es:'estimado'},
+  vHint:{ko:'회사는 오더센터·POS 바코드로 찾았습니다 (추정 = 같은 제조사 상품 기준)',en:'Vendor from Order Center / POS barcodes (guess = same manufacturer)',es:'Proveedor según Order Center / POS (estimado = mismo fabricante)'},
   rcOther:{ko:'직접·다른 지점 요청 {n}건',en:'{n} direct / other-store claims',es:'{n} reclamos directos / de otra tienda'},
   cost:{ko:'단가 (원가 $) — 결제에서 차감할 금액',en:'Unit cost ($) — deducted at payment',es:'Costo unitario ($) — se descuenta al pagar'},
   src:{ko:'이 상품이 들어온 구매 인보이스 (필수)',en:'Purchase invoice this item came on (required)',es:'Factura de compra de este artículo (obligatorio)'},
@@ -291,7 +302,7 @@ let DATA = {}, FILTER = 'pending', SHOTS = [], VENDORS = [];
 /* 🔗 2026-12-13 사장님: "유통기한 트래커와 벤더 크레딧은 연결되어야 해" +
    "트래커 아이템이 전부 벤더 크레딧으로 이어졌는지 인보이스 대조 작업 필요"
    TR = 트래커 상품(expiry/{지점}/products), INV = 올라온 인보이스(expiry/{지점}/invoices) */
-let TR = null, INV = {}, FROM_TR = null, RC_OPEN = null, RC_LIM = 40, TR_BR = null;
+let TR = null, INV = {}, FROM_TR = null, RC_OPEN = null, RC_LIM = 40, TR_BR = null, RC_VEN = '', VMAP = null;
 let PENDING_FROM = (function(){ try { return new URLSearchParams(location.search).get('from') || null; } catch(e){ return null; } })();
 
 /* ---------- 사진 ---------- */
@@ -605,6 +616,27 @@ document.getElementById('lbClose').onclick = () => { document.getElementById('lb
 document.getElementById('lb').onclick = (e) => { if (e.target.id === 'lb') document.getElementById('lb').style.display='none'; };
 
 /* ---------- 🔗 트래커 ↔ 크레딧 ↔ 인보이스 대조 ---------- */
+/* 🏢 2026-12-13 사장님: "회사 별로 구분해봐 — 오더센터를 근거로 분류해도 돼"
+   바코드 → 회사: 1) 오더센터 바코드 2) 5개 지점 POS VENDOR 3) 같은 제조사 앞자리(추정). expiry-vendor-map.json */
+async function loadVmap(){
+  if (VMAP) return VMAP;
+  try { const r = await fetch('./expiry-vendor-map.json?v=20261213', { cache:'force-cache' }); if (r.ok) VMAP = await r.json(); } catch(e){ console.warn('[credit] vmap', e); }
+  return VMAP;
+}
+function vendorOf(x){
+  if (x.c && x.c.vendor) return { v: x.c.vendor, g:false };
+  if (x.vendor) return { v: x.vendor, g:false };
+  if (!VMAP || !x.barcode) return null;
+  const k = String(x.barcode).replace(/\D/g,'').replace(/^0+/,'');
+  if (k.length < 6) return null;
+  let hit = VMAP.m[k];
+  if (hit == null) hit = VMAP.m[k.slice(0,-1)];               // 끝 확인숫자 빠진 POS 코드
+  if (hit == null){ for (const kk in { [k+'0']:1 }) if (VMAP.m[kk] != null) hit = VMAP.m[kk]; }
+  if (hit != null){ const i = Array.isArray(hit) ? hit[0] : hit; return { v: VMAP.v[i], g:false, alt: Array.isArray(hit) ? hit.slice(1).map(j => VMAP.v[j]) : [] }; }
+  const e = k.padStart(13,'0');
+  for (const L of ['8','7']){ const i = VMAP.p && VMAP.p[L] && VMAP.p[L][e.slice(0, +L)]; if (i != null) return { v: VMAP.v[i], g:true }; }
+  return null;
+}
 async function loadRecon(){
   const br = BRANCH;
   TR = null; INV = {}; TR_BR = br; renderRecon();
@@ -614,6 +646,7 @@ async function loadRecon(){
       window.__fb.get(window.__fb.ref(window.__fb.db, 'expiry/'+br+'/invoices')).catch(() => null),
     ]);
     if (br !== BRANCH) return;
+    await loadVmap();
     TR = ps.val() || {};
     INV = (is && is.val()) || {};
   } catch(e){ console.warn('[credit] recon', e); if (br === BRANCH) TR = false; }
@@ -669,10 +702,23 @@ function renderRecon(){
   if (allOk) h += '<div style="background:#dcfce7;color:#166534;font-weight:800;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:.85em">'+t('rcAll')+'</div>';
   h += '<div class="rc-sum">' + [1,2,3,4,5,6,7].map(k =>
     '<button class="s'+k+(RC_OPEN===k?' on':'')+'" onclick="rcOpen('+k+')"><b>'+n[k]+'</b><span>'+t('rc'+k)+'</span></button>').join('') + '</div>';
-  const list = items.filter(x => x.st === RC_OPEN)
-    .sort((a,b) => String(a.expiry||'').localeCompare(String(b.expiry||'')) || String(a.name).localeCompare(String(b.name)));
+  const stList = items.filter(x => x.st === RC_OPEN);
+  stList.forEach(x => { const vo = vendorOf(x); x._v = vo ? vo.v : ''; x._g = !!(vo && vo.g); x._alt = (vo && vo.alt) || []; });
+  const vc = {}; stList.forEach(x => { vc[x._v] = (vc[x._v]||0) + 1; });
+  const vkeys = Object.keys(vc).sort((a,b) => (a===''?1:0)-(b===''?1:0) || vc[b]-vc[a] || a.localeCompare(b));
+  if (RC_VEN && !((RC_VEN === '?' ? '' : RC_VEN) in vc)) RC_VEN = '';
+  if (vkeys.length > 1 || (vkeys.length === 1 && vkeys[0] !== '')){
+    h += '<div class="vchips"><button class="'+(RC_VEN===''?'on':'')+'" onclick="rcVen(\'\')">'+t('vAll')+' '+stList.length+'</button>' +
+      vkeys.map(v => '<button class="'+(RC_VEN===(v||'?')?'on':'')+'" onclick="rcVen(\''+esc(v||'?').replace(/'/g,"\\'")+'\')">'+esc(v||t('vUnknown'))+' '+vc[v]+'</button>').join('') + '</div>' +
+      '<div class="meta" style="font-size:.72em;margin-top:-4px">'+t('vHint')+'</div>';
+  }
+  const list = stList.filter(x => !RC_VEN || (RC_VEN === '?' ? !x._v : x._v === RC_VEN))
+    .sort((a,b) => vkeys.indexOf(a._v) - vkeys.indexOf(b._v) || String(a.expiry||'').localeCompare(String(b.expiry||'')) || String(a.name).localeCompare(String(b.name)));
   if (!list.length) h += '<div class="empty" style="padding:8px">'+t('rcNone')+'</div>';
+  let lastV = null;
   h += list.slice(0, RC_LIM).map(x => {
+    let gh = '';
+    if (x._v !== lastV){ lastV = x._v; gh = '<div class="vgrp">🏢 '+esc(x._v || t('vUnknown'))+'<span>'+vc[x._v]+'</span></div>'; }
     const ph = (x.photo && /^https?:/.test(x.photo)) ? '<img loading="lazy" src="'+esc(x.photo)+'" alt="">' : '<div class="ph0">📦</div>';
     const q = (typeof x.discardQty === 'number' && x.discardQty >= 0) ? x.discardQty : (+x.qty||1);
     let acts = '';
@@ -685,14 +731,16 @@ function renderRecon(){
                                 (isBoss() ? '<button class="btn sm g" onclick="hqOk(\''+x.c.id+'\')">'+t('hqBtn')+'</button>' : '');
     else if (x.st === 7 && !x.c) acts = '<button class="btn sm" onclick="trSkip(\''+x.id+'\',0)">'+t('rcUnskip')+'</button>';
     const info = x.c ? ('🏢 '+esc(x.c.vendor)+' · '+statusChip(x.c)+(x.c.unit ? ' · '+usd(amtOf(x.c)) : '')+(x.c.origin ? ' · '+t('originTag',{b:esc(bname(x.c.origin.br))}) : '')) : (x.creditSkip ? '🚫 '+esc((x.creditSkip.why||'')+(x.creditSkip.by?' · '+x.creditSkip.by:'')) : '');
-    return '<div class="rc-row">'+ph+'<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+' · ×'+q +
+    return gh + '<div class="rc-row">'+ph+'<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+' · ×'+q +
       (x.status==='discarded' ? ' · ❌' : '') + (x.barcode ? ' · 🏷 '+esc(x.barcode) : '') + '</small>' +
+      (!x.c && x._v ? '<div><span class="vtag'+(x._g?' g':'')+'">🏢 '+esc(x._v)+(x._g?' ('+t('vGuess')+')':'')+(x._alt.length?' · '+esc(x._alt.join(', ')):'')+'</span></div>' : '') +
       (info ? '<div style="font-size:.9em;margin-top:2px">'+info+'</div>' : '') + '</div><div class="rc-acts">'+acts+'</div></div>';
   }).join('');
   if (list.length > RC_LIM) h += '<button class="btn sm" style="width:100%;margin-top:6px" onclick="rcMore()">'+t('rcMore',{n:list.length-RC_LIM})+'</button>';
   box.innerHTML = h;
 }
 window.rcOpen = (k) => { RC_OPEN = k; RC_LIM = 40; renderRecon(); };
+window.rcVen = (v) => { RC_VEN = v; RC_LIM = 40; renderRecon(); };
 window.rcMore = () => { RC_LIM += 80; renderRecon(); };
 window.trSkip = async (id, on) => {
   let val = null;
@@ -727,7 +775,8 @@ window.claimFromTr = async (id) => {
   const q = (typeof p.discardQty === 'number' && p.discardQty > 0) ? p.discardQty : (+p.qty||1);
   document.getElementById('fQty').value = String(Math.max(1, q));
   document.getElementById('fMemo').value = '';
-  document.getElementById('fVendor').value = p.vendor || '';
+  const vo = vendorOf(Object.assign({}, p));
+  document.getElementById('fVendor').value = p.vendor || (vo ? vo.v : '');
   document.getElementById('fCost').value = (+p.cost||0) ? String(+p.cost) : '';
   ['fSrcNo','fSrcD'].forEach(k => document.getElementById(k).value=''); refreshSrc();
   document.querySelector('main').scrollIntoView({ behavior:'smooth', block:'start' });
@@ -947,7 +996,7 @@ document.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', (
 document.getElementById('branchSel').addEventListener('change', function(){
   BRANCH = this.value; try { localStorage.setItem('km_branch', BRANCH); } catch(e){}
   if (window.kmBranchPref) kmBranchPref.use(BRANCH);
-  RC_OPEN = null; FROM_TR = null; loadVendors(); subscribe(); loadRecon();
+  RC_OPEN = null; RC_VEN = ''; FROM_TR = null; loadVendors(); subscribe(); loadRecon();
 });
 // 벤더 목록 — 매대 발주 목록이 쓰는 벨라포스 대조표에서 이름만 가져온다
 async function loadVendors(){
