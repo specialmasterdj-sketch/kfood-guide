@@ -264,21 +264,24 @@ async function resolveUid(){
 }
 
 // 🖼 사진 — TOP 5000 Stock 과 같은 곳 (정적 매칭 → 표준 플래노그램 → 직원이 올린 사진)
-var PH = {}, RNOTE = {}, KG = {};   // KG = 매일 그로서리 점검 품목 (key-grocery-cat/index.json: id → {en, t=썸네일})
+var PH = {}, RNOTE = {}, KG = {}, LIMG = {}, PBLK = {};   // LIMG = 목록 JSON img (top500.html LIST_IMG 와 같음) · PBLK = photos-block (틀린 사진 막기)   // KG = 매일 그로서리 점검 품목 (key-grocery-cat/index.json: id → {en, t=썸네일})
 function nb(c){ var x = String(c || '').replace(/^=+/, '').replace(/\D/g, ''); while (x.length > 6 && x.charAt(0) === '0') x = x.slice(1); return x; }
 function phPut(code, url){ var n = nb(code); if (String(code) && !PH[code]) PH[code] = url; if (n && !PH[n]) PH[n] = url; }
 function phGet(code){ if (!code) return null; var k = [String(code), nb(code)], n = nb(code); if (n.length >= 11) k.push(n.slice(0, 11)); if (n.length >= 12) k.push(n.slice(0, 12));
   for (var i = 0; i < k.length; i++) if (k[i] && PH[k[i]]) return PH[k[i]]; return null; }
+function blkOf(code){ var n = nb(code); return !!(PBLK[String(code)] || (n && (PBLK[n] || (n.length >= 11 && PBLK[n.slice(0, 11)]) || (n.length >= 12 && PBLK[n.slice(0, 12)])))); }
+function phGet2(code){ if (!code) return null; var p = phGet(code); if (p && blkOf(code) && p.indexOf('data:') !== 0) p = null; if (p) return p; if (!blkOf(code) && LIMG[code]) return LIMG[code]; return null; }
 function photoOf(r){
-  var p = phGet(r.code); if (p) return p;
+  var p = phGet2(r.code); if (p) return p;
   var by = (MAP && MAP.codes && MAP.codes[r.id]) || {};
-  for (var b in by) { p = phGet(by[b]); if (p) return p; }
-  if (/^c\d+$/.test(r.id)) { p = phGet(r.id.slice(1)); if (p) return p; }
+  for (var b in by) { p = phGet2(by[b]); if (p) return p; }
+  if (/^c\d+$/.test(r.id)) { p = phGet2(r.id.slice(1)); if (p) return p; }
   var kg = KG[r.id]; if (kg && kg.t) return './key-grocery-cat/thumb/' + kg.t + '.webp';
-  if (/^u\d+$/.test(r.id)) { p = phGet(r.id.slice(1)); if (p) return p; }
+  if (/^u\d+$/.test(r.id)) { p = phGet2(r.id.slice(1)); if (p) return p; }
   return null;
 }
 async function loadPhotos(){
+  try { var bk = await fetch('./top500/photos-block.json?t=' + Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : []; }); PBLK = {}; (bk || []).forEach(function(c){ PBLK[String(c)] = 1; var n = nb(c); if (n) PBLK[n] = 1; }); } catch(e){}
   try { var m = await fetch('./top500/photos-map.json?t=' + Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : {}; });
     for (var c in m) phPut(c, './top500/photos/' + m[c] + '.jpg'); } catch(e){}
   try { var j = await fetch('./planogram-std/data/core-order.json?v=20261207p').then(function(r){ return r.ok ? r.json() : {}; });
@@ -316,6 +319,7 @@ async function loadSales(br){
     s.list = s.list.concat(ex.reduce(function(a, x){ return a.concat((x && x.items) || []); }, []).filter(function(p){
       return !have[p.code] && p.qty && (!p.pk || p.wkc == null || p.wkc <= 26); }));
   } catch(e){}
+  s.list.forEach(function(it){ var g = it.img; if (!g || LIMG[it.code]) return; var t = g.slice(0, 2), v = g.slice(2); LIMG[it.code] = t === 'p:' ? './planogram-std/img/' + v + '.jpg' : t === 'o:' ? 'https://specialmasterdj-sketch.github.io/kimchi-mart-order/' + v : t === 'u:' ? v : g; });
   s.cat = {}; s.grp = {}; s.list.forEach(function(it){ s.q[it.code] = +it.qty || 0; s.nm[it.code] = it.name; s.cat[it.code] = it.cat; if (it.grp) s.grp[it.code] = it.grp; });
   return (SALES[br] = s);
 }
