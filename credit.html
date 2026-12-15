@@ -623,6 +623,25 @@ async function loadVmap(){
   try { const r = await fetch('./expiry-vendor-map.json?v=20261213', { cache:'force-cache' }); if (r.ok) VMAP = await r.json(); } catch(e){ console.warn('[credit] vmap', e); }
   return VMAP;
 }
+// 2026-12-14 사장님 "아직도 사진이 없어" — 트래커에 사진 없는 품목은 바코드로 상품 사진을 찾아 보여준다
+// (TOP 5000 리스트·플래노그램·TOP 5000 사진·오더센터 사진 → expiry-photo-map.json, 표시용 · 크레딧 증거 사진은 아님)
+let PMAP = null;
+async function loadPmap(){
+  if (PMAP) return PMAP;
+  try { const r = await fetch('./expiry-photo-map.json?v=20261214', { cache:'force-cache' }); if (r.ok) PMAP = await r.json(); } catch(e){ console.warn('[credit] pmap', e); }
+  return PMAP;
+}
+function photoOf(x){
+  if (x.photo && /^https?:/.test(x.photo)) return x.photo;
+  if (!PMAP || !x.barcode) return '';
+  const k = String(x.barcode).replace(/\D/g,'').replace(/^0+/,'');
+  if (k.length < 6) return '';
+  const g = PMAP[k] || PMAP[k.slice(0,-1)] || PMAP[k+'0'] || '';
+  if (!g) return '';
+  const t = g.slice(0,2), v = g.slice(2);
+  return t === 'p:' ? './planogram-std/img/'+v+'.jpg' : t === 't:' ? './top500/photos/'+v+'.jpg'
+       : t === 'o:' ? 'https://specialmasterdj-sketch.github.io/kimchi-mart-order/'+v : g;
+}
 function vendorOf(x){
   if (x.c && x.c.vendor) return { v: x.c.vendor, g:false };
   if (x.vendor) return { v: x.vendor, g:false };
@@ -646,7 +665,7 @@ async function loadRecon(){
       window.__fb.get(window.__fb.ref(window.__fb.db, 'expiry/'+br+'/invoices')).catch(() => null),
     ]);
     if (br !== BRANCH) return;
-    await loadVmap();
+    await Promise.all([loadVmap(), loadPmap()]);
     TR = ps.val() || {};
     INV = (is && is.val()) || {};
   } catch(e){ console.warn('[credit] recon', e); if (br === BRANCH) TR = false; }
@@ -719,7 +738,8 @@ function renderRecon(){
   h += list.slice(0, RC_LIM).map(x => {
     let gh = '';
     if (x._v !== lastV){ lastV = x._v; gh = '<div class="vgrp">🏢 '+esc(x._v || t('vUnknown'))+'<span>'+vc[x._v]+'</span></div>'; }
-    const ph = (x.photo && /^https?:/.test(x.photo)) ? '<img loading="lazy" src="'+esc(x.photo)+'" alt="">' : '<div class="ph0">📦</div>';
+    const _pu = photoOf(x);
+    const ph = _pu ? '<img loading="lazy" src="'+esc(_pu)+'" alt="" onclick="openLb(this.src)" style="cursor:zoom-in" onerror="this.outerHTML=\'<div class=ph0>📦</div>\'">' : '<div class="ph0">📦</div>';
     const q = (typeof x.discardQty === 'number' && x.discardQty >= 0) ? x.discardQty : (+x.qty||1);
     let acts = '';
     if (x.st === 1) acts = '<button class="btn sm r" onclick="claimFromTr(\''+x.id+'\')">'+t('rcClaim')+'</button>' +
