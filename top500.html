@@ -1153,6 +1153,40 @@ async function sendTop1000(code, on, sure){
   } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
 }
 window.sendTop1000 = sendTop1000;
+// 🗑 2026-12-14 사장님: "TOP 5000 나머지 제품 — 이미 라우트인 것, 제거해야 하는 것 기능도" → inventory/top5000Hide/c<바코드숫자> = { by, ts, name, code, br } · 전 지점 공통 · DJ
+let T5HIDE = {};
+async function loadT5Hide(n){
+  n = n || 0;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top5000Hide.json?t=` + Date.now(), { cache:'no-store' });
+    if (r.ok) { const j = (await r.json()) || {}; const ch = Object.keys(j).sort().join() !== Object.keys(T5HIDE).sort().join(); T5HIDE = j; return ch; }
+  } catch(e){}
+  if (n < 10) { await new Promise(res => setTimeout(res, 700)); return loadT5Hide(n + 1); }
+  return false;
+}
+const isT5Hidden = code => !!T5HIDE['c' + String(code).replace(/\D/g, '')];
+async function hideT5(code, on){
+  if (!isDJme()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const k = 'c' + String(code).replace(/\D/g, ''), val = on ? { by: ME.name || '', ts: Date.now(), name: p.name || (T5HIDE[k] || {}).name || '', code: String(code), br: BRANCH } : null;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top5000Hide/${encodeURIComponent(k)}.json`, on ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) } : { method:'DELETE' });
+    if (!r.ok) throw new Error(r.status);
+    if (on) T5HIDE[k] = val; else delete T5HIDE[k];
+    if (!on) await loadTop500();
+    render();
+    showToast(on ? ({ ko:'🗑 TOP 5000 에서 뺐습니다 (전 지점)', en:'🗑 Removed from the TOP 5000', es:'🗑 Quitado del TOP 5000' }[LANG]) : ({ ko:'↩ TOP 5000 에 되돌렸습니다', en:'↩ Restored to the TOP 5000', es:'↩ Restaurado' }[LANG]));
+  } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
+}
+window.hideT5 = hideT5;
+function t5Restore(){
+  const ks = Object.keys(T5HIDE); if (!ks.length) return;
+  const a = prompt(({ ko:'되돌릴 상품 번호를 고르세요', en:'Pick the number to restore', es:'Elija el número' }[LANG]) + '\n\n' + ks.map((k, i) => (i + 1) + ') ' + (T5HIDE[k].name || k)).join('\n'), '1');
+  if (a == null) return;
+  const k = ks[(parseInt(a, 10) || 0) - 1]; if (!k) return;
+  hideT5(T5HIDE[k].code || k, 0);
+}
+window.t5Restore = t5Restore;
 //   (페이지 맨 처음에 읽으면 로그인 토큰이 붙기 전이라 401 — 목록을 읽을 때마다 새로 읽는다)
 //   로그인 토큰이 늦게 붙으면 401 → 0.7초 간격으로 다시 읽고, 목록이 바뀌었으면 TOP 5000 을 다시 만든다
 async function loadAdd(n){
@@ -1189,9 +1223,11 @@ function xMenu(code){
   const p = TOP500.find(x => x.code === code) || {};
   const BN = (document.querySelector('#branchSel option:checked') || {}).textContent || BRANCH;
   const inRoute = HUBBC && HUBBC.has(hubDigits(code));
-  const X = ({ ko:['이 상품을 어떻게 할까요?',`① 🏆 ${BN} TOP 1000 으로 보내기`,'이 매장 TOP 1000 에 넣고 느린 상품에서 뺍니다','② 🏬 Route to Las Olas 로 보내기','라스올라스 경유 품목으로 (박스 오더 대신 나눠 받기)','③ 🗑 완전 삭제','느린 상품 목록에서 없앱니다 (전 지점)','취소','🏬 이미 Route 에 있음'],
-              en:['What to do with this item?',`① 🏆 Send to ${BN} TOP 1000`,'Add to this store\'s TOP 1000, leaves Slow Sellers','② 🏬 Send to Route to Las Olas','Get a share via Las Olas instead of a case','③ 🗑 Delete','Remove from the Slow Sellers list (all stores)','Cancel','🏬 Already in Route'],
-              es:['¿Qué hacer con este producto?',`① 🏆 Enviar al TOP 1000 de ${BN}`,'Al TOP 1000 de esta tienda','② 🏬 Enviar a Route to Las Olas','Recibir una parte vía Las Olas','③ 🗑 Eliminar','Quitar de la lista de lentos (todas)','Cancelar','🏬 Ya está en Route'] })[LANG] || [];
+  const T5P = !LIST && !T1K;   // TOP 5000 화면에서 연 경우
+  const X = ({ ko:['이 상품을 어떻게 할까요?',`① 🏆 ${BN} TOP 1000 으로 보내기`, T5P ? '이 매장 TOP 1000 에 넣습니다' : '이 매장 TOP 1000 에 넣고 느린 상품에서 뺍니다','② 🏬 Route to Las Olas 로 보내기','라스올라스 경유 품목으로 (박스 오더 대신 나눠 받기)','③ 🗑 완전 삭제', T5P ? 'TOP 5000 에서 뺍니다 (전 지점 · 나중에 되돌리기 가능)' : '느린 상품 목록에서 없앱니다 (전 지점)','취소','🏬 이미 Route 에 있음','🏆 이미 TOP 1000 에 있음'],
+              en:['What to do with this item?',`① 🏆 Send to ${BN} TOP 1000`,'Add to this store\'s TOP 1000, leaves Slow Sellers','② 🏬 Send to Route to Las Olas','Get a share via Las Olas instead of a case','③ 🗑 Delete', T5P ? 'Remove from the TOP 5000 (all stores · can undo)' : 'Remove from the Slow Sellers list (all stores)','Cancel','🏬 Already in Route','🏆 Already in TOP 1000'],
+              es:['¿Qué hacer con este producto?',`① 🏆 Enviar al TOP 1000 de ${BN}`,'Al TOP 1000 de esta tienda','② 🏬 Enviar a Route to Las Olas','Recibir una parte vía Las Olas','③ 🗑 Eliminar', T5P ? 'Quitar del TOP 5000 (todas)' : 'Quitar de la lista de lentos (todas)','Cancelar','🏬 Ya está en Route','🏆 Ya está en TOP 1000'] })[LANG] || [];
+  const inT1 = isT1Sent(code);
   const B = (a, bd, bg, fg, t1, t2, dis) => `<button data-a="${a}" ${dis ? 'disabled' : ''} style="display:block;width:100%;border:2px solid ${bd};background:${bg};color:${fg};border-radius:12px;padding:11px;font-weight:900;font-size:1em;cursor:${dis ? 'default' : 'pointer'};margin-bottom:8px;opacity:${dis ? .55 : 1}">${t1}<div style="font-weight:600;font-size:.78em;margin-top:2px">${t2}</div></button>`;
   const ov = document.createElement('div');
   ov.id = 'xMenuOv';
@@ -1199,7 +1235,7 @@ function xMenu(code){
   ov.innerHTML = `<div style="background:#fff;border-radius:16px;padding:18px;max-width:380px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)">
     <div style="font-weight:900;font-size:1.02em;margin-bottom:4px">${escHtml(p.name || code)}</div>
     <div style="color:#475569;font-size:.88em;margin-bottom:12px">${X[0]}</div>` +
-    B('t1k', '#b45309', '#fff7ed', '#7c2d12', X[1], X[2]) +
+    B('t1k', '#b45309', '#fff7ed', '#7c2d12', inT1 ? X[9] : X[1], X[2], inT1) +
     B('route', '#1e3a8a', '#eff6ff', '#1e3a8a', inRoute ? X[8] : X[3], X[4], inRoute) +
     B('del', '#dc2626', '#fef2f2', '#991b1b', X[5], X[6]) +
     `<button data-a="no" style="display:block;width:100%;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:12px;padding:9px;font-weight:800;cursor:pointer">${X[7]}</button></div>`;
@@ -1210,13 +1246,14 @@ function xMenu(code){
     const a = b && b.dataset.a;
     if (a === 't1k') sendTop1000(code, 1, true);
     else if (a === 'route') sendToRoute(code);
-    else if (a === 'del') hideItem(code, true);
+    else if (a === 'del') (T5P ? hideT5(code, 1) : hideItem(code, true));
   };
   document.body.appendChild(ov);
 }
 window.xMenu = xMenu;
 async function loadTop500(){
   kickAdd();
+  if (!LIST && !T1K) loadT5Hide().then(ch => { if (ch) { try { render(); } catch(e){} } });
   if (LIST === 'route') loadT1Add().then(ch => { if (ch) { try { render(); } catch(e){} } });   // 🏆 느린 상품 → TOP 1000 으로 보낸 기록 (이 매장)
   // 지점별 데이터 — top1000/<BRANCH>.json (2026-12-02 사장님: 벨라 POS 기준 그로서리 Top 1000 — scripts/build_top1000.py).
   //   점검 기록(inventory/top500/…)은 바코드 키 그대로 이어진다. 없으면 빈 상태 + 안내.
@@ -1555,6 +1592,7 @@ function renderCatBar(){
 }
 
 function render(){
+  if (!LIST && !T1K) TOP500 = TOP500.filter(p => p.base1k || !isT5Hidden(p.code));   // 🗑 TOP 5000 에서 뺀 상품
   if (LIST === 'route') TOP500 = TOP500.filter(p => !HIDE[hideKey(p.code)] && !isAdded(p.code) && !isT1Sent(p.code));   // 🏆 이 매장 TOP 1000 으로 보낸 상품도 뺀다   // ✕ 로 뺀 상품 · ⭐ TOP 5000 에 넣은 상품
   computeKpis();
   renderCatBar();
@@ -1600,7 +1638,9 @@ function render(){
     time3 = '<div class="time3">' + keys3.map(k => `<button class="${TS===k?'on':''}" onclick="pickTime('${k}')">${TIME_B[k].ic} ${escHtml(TIME_B[k][L0] || TIME_B[k].ko)} ${tc[k]}</button>`).join('') + '</div>';
     if (TS) list = list.filter(p => timeOf(p) === TS);
   }
-  if ($('vwBar')) $('vwBar').innerHTML = vwBar + time3;
+  const t5n = (!LIST && !T1K && isDJme()) ? Object.keys(T5HIDE).length : 0;
+  const t5r = t5n ? `<div style="text-align:right;margin:4px 2px 0"><a onclick="t5Restore()" style="cursor:pointer;color:#b91c1c;font-weight:800;font-size:.85em;text-decoration:underline">🗑 ${({ko:'TOP 5000 에서 뺀 상품',en:'Removed from TOP 5000',es:'Quitados del TOP 5000'})[L0]||''} ${t5n} — ${({ko:'되돌리기',en:'restore',es:'restaurar'})[L0]||''}</a></div>` : '';
+  if ($('vwBar')) $('vwBar').innerHTML = vwBar + time3 + t5r;
   if (!q && CATEGORY === 'all' && VW === 'time') {
     // ⏱ 2026-12-13 사장님 "1개월 내로 다 팔 수 있는 리스트, 3개월 내로…" — 이 매장이 한 박스를 다 파는 데 걸리는 시간으로 나눈다
     const tg = {}; list.forEach(p => { const k = timeOf(p); (tg[k] = tg[k] || []).push(p); });
@@ -1846,6 +1886,7 @@ function addBtnHtml(p){
   if (!LIST && !T1K && isDJme() && !p.base1k) return (isT1Sent(p.code)
       ? `<button class="rbtn done" onclick="sendTop1000('${c}',0)">🏆 ${({ko:'TOP 1000 에 있음 ✓ (누르면 빼기)',en:'In TOP 1000 ✓ (tap to remove)',es:'En TOP 1000 ✓'})[LANG]||'TOP 1000 에 있음 ✓'}</button>`
       : `<button class="rbtn" style="background:#b45309" onclick="sendTop1000('${c}',1)">🏆 ${({ko:'TOP 1000 으로 보내기',en:'Send to TOP 1000',es:'Enviar al TOP 1000'})[LANG]||'TOP 1000 으로 보내기'}</button>`)
+      + (HUBBC && HUBBC.has(hubDigits(p.code)) ? `<div class="t1in" style="color:#1e3a8a;background:#dbeafe;border-color:#93c5fd">🏬 ${({ko:'이미 Route to Las Olas',en:'Already in Route to Las Olas',es:'Ya en Route to Las Olas'})[LANG]||''}</div>` : '')
       + (p.add ? `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'} · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a></div>` : '');
   if (!LIST && p.add) return `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'}${canRouteNote() ? ` · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
   return '';
@@ -1856,8 +1897,9 @@ function hubDigits(x){ return String(x || '').replace(/\D/g, '').replace(/^0+/, 
 function hubKeyEnc(id){ return String(id).replace(/[.#$\[\]\/]|%(?![0-9A-Fa-f]{2})/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')); }
 async function loadHubItems(){
   try {
-    const r = await fetch(`${FB_DB}/shareOrders/_items.json?t=` + Date.now(), { cache:'no-store' });
-    const j = r.ok ? (await r.json()) || {} : {};
+    let r = null;
+    for (let i = 0; i < 10; i++){ r = await fetch(`${FB_DB}/shareOrders/_items.json?t=` + Date.now(), { cache:'no-store' }); if (r.ok) break; await new Promise(res => setTimeout(res, 700)); }   // 토큰 늦으면 401 → 다시
+    const j = r && r.ok ? (await r.json()) || {} : {};
     HUBBC = new Set(Object.values(j).filter(x => x && x.active !== false).map(x => hubDigits(x.barcode)).filter(Boolean));
   } catch(e){ HUBBC = new Set(); }
   try { render(); } catch(e){}
@@ -2023,7 +2065,7 @@ function renderRow(p){
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
   const by = s && s.kby && mk ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
   return `<div class="pcard mk-${mk||'none0'}">
-    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${LIST === 'route' && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}</div>
+    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${(LIST === 'route' || (!LIST && !T1K && !p.base1k)) && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
     <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
     <div class="mk3">
@@ -2497,7 +2539,7 @@ function init(){
   if (LIST && !isDJme()) { location.replace('./top500.html?top=1000'); return; }
   // 🔒 2026-12-14 사장님: "이 5000은 나만 보이게" — TOP 5000 재고도 DJ 한 사람만, 다른 사람은 TOP 1000 · 우리 매장으로
   if (!LIST && !T1K && !isDJme()) { location.replace('./top500.html?top=1000'); return; }   // 🔒 2026-12-14 사장님: 슬로우셀러 계열 목록(route·box3000·slow9500·over6m·reg·out) 전부 DJ 한 사람만
-  if (LIST === 'route') loadHubItems();
+  if (LIST === 'route' || (!LIST && !T1K && isDJme())) loadHubItems();   // 🏬 TOP 5000 에서도 '이미 Route' 표시
   // 🔄 401 silent fail 로 못 들어간 백업 데이터 자동 재시도 — 이번 fix 이후
   // 토큰이 정상이면 이전에 실패했던 사진/재고가 알아서 RTDB 에 들어감.
   try { await retryBackedUpWrites(); } catch(_){}
