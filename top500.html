@@ -1621,20 +1621,29 @@ function render(){
   if (!q && CATEGORY === 'all' && VW === 'ven') {
     if (!OMAP) { if (gb) gb.innerHTML = ''; $('list').innerHTML = '<div class="empty">⏳</div>'; return; }
     const vg = {};
-    list.forEach(p => { const vs = vendorsFor(p.code) || []; const v = vs.length ? vs[0].v : '_none'; (vg[v] = vg[v] || []).push(p); });
-    const vk = Object.keys(vg).filter(k => k !== '_none').sort((a, b) => vg[b].length - vg[a].length);
+    // 2026-12-14 사장님 "오더센터에 없다는 게 이해가 안돼" → 주문 센터와 연결 안 된 상품은 POS 거래처별로 ('pos:<거래처>'), 거래처도 없으면 '거래처 미확인'
+    list.forEach(p => { const vs = vendorsFor(p.code) || []; const pv = String(p.vendor || '').trim().toUpperCase(); const v = vs.length ? vs[0].v : pv ? 'pos:' + pv : '_none'; (vg[v] = vg[v] || []).push(p); });
+    const isPos = k => k.indexOf('pos:') === 0;
+    const vk = Object.keys(vg).filter(k => k !== '_none' && !isPos(k)).sort((a, b) => vg[b].length - vg[a].length)
+      .concat(Object.keys(vg).filter(isPos).sort((a, b) => vg[b].length - vg[a].length));
     if (vg._none) vk.push('_none');
-    const vnm = k => k === '_none' ? ({ko:'📍 오더센터 없음',en:'📍 Not in order center',es:'📍 Sin proveedor'})[L0] || '📍 오더센터 없음' : (OVN[k] || k);
+    const NC = ({ko:'주문 센터 연결 안 됨',en:'not linked in Order Center',es:'sin enlace en pedidos'})[L0] || '주문 센터 연결 안 됨';
+    const vnm = k => k === '_none' ? ({ko:'📍 거래처 미확인',en:'📍 Vendor unknown',es:'📍 Proveedor desconocido'})[L0] || '📍 거래처 미확인'
+                   : isPos(k) ? k.slice(4) + ' (' + NC + ')' : (OVN[k] || k);
+    const vic = k => k === '_none' ? '' : isPos(k) ? '🏢 ' : '🏬 ';
+    const vq = k => escHtml(String(k).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));   // 따옴표 있는 거래처 이름도 onclick 에서 안 깨지게
     let VS = VEN_SEL; try { VS = VS || localStorage.getItem('top1000.ven') || ''; } catch(_){}
     if (!vg[VS]) VS = vk[0];
     VEN_SEL = VS;
     if (gb) gb.innerHTML = vk.map(k => {
       const n = vg[k].filter(p => !mkOf(p.code)).length;
-      return `<button class="${VS===k?'on':''}" onclick="pickVen('${k}')">${k==='_none'?'':'🏬 '}${escHtml(vnm(k))} ${vg[k].length}${n ? `<b>⬜${n}</b>` : ''}</button>`;
+      return `<button class="${VS===k?'on':''}${isPos(k)?' posv':''}" onclick="pickVen('${vq(k)}')">${vic(k)}${escHtml(vnm(k))} ${vg[k].length}${n ? `<b>⬜${n}</b>` : ''}</button>`;
     }).join('');
     const g = vg[VS].slice().sort((a, b) => (a.rank||0) - (b.rank||0));
     const un = g.filter(p => !mkOf(p.code)).length;
-    $('list').innerHTML = `<div class="grp-hd">${VS==='_none'?'':'🏬 '}${escHtml(vnm(VS))} <span>${g.length} · ⬜ ${un}</span><span class="r">#${g[0].rank}~</span></div>` +
+    $('list').innerHTML = `<div class="grp-hd">${vic(VS)}${escHtml(vnm(VS))} <span>${g.length} · ⬜ ${un}</span><span class="r">#${g[0].rank}~</span></div>` +
+      (VS === '_none' ? `<div style="margin:-2px 4px 10px;color:#475569;font-size:.9em">${({ko:'POS 에 거래처가 비어 있는 상품 — 대부분 기사가 직접 넣는 음료·물, 계란, 매장에서 만드는 상품',en:'No vendor in POS — mostly direct-delivery drinks/water, eggs, items made in store',es:'Sin proveedor en POS'})[L0]||''}</div>`
+       : isPos(VS) ? `<div style="margin:-2px 4px 10px;color:#475569;font-size:.9em">${({ko:'POS 거래처는 '+escHtml(VS.slice(4))+' 인데 주문 센터 품목과 바코드가 아직 이어지지 않은 상품',en:'POS vendor is '+escHtml(VS.slice(4))+', but the barcode is not linked to an Order Center item yet',es:'Proveedor POS '+escHtml(VS.slice(4))+', sin enlace en pedidos'})[L0]||''}</div>` : '') +
       '<div class="pgrid">' + g.map(p => renderRow(p)).join('') + '</div>';
     return;
   }
