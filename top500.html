@@ -1115,12 +1115,12 @@ window.setLang = setLang;
 let ADD = {};
 const ADD_P = fetch(`${FB_DB}/inventory/top5000Add.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { ADD = j || {}; }).catch(() => {});
 const isAdded = code => !!ADD['c' + String(code).replace(/\D/g, '')];
-async function addTop5000(code, on){
+async function addTop5000(code, on, sure){
   if (!canRouteNote()) return;
   const p = TOP500.find(x => x.code === code) || {};
   const Q = on ? ({ ko:'이 상품을 TOP 5000 에 넣을까요? (전 지점)\n느린 상품 목록에서는 빠집니다.', en:'Add this item to the TOP 5000? (all stores)\nIt leaves the Slow Sellers list.', es:'¿Agregar al TOP 5000? (todas las tiendas)' }[LANG])
                : ({ ko:'TOP 5000 에서 뺄까요? (전 지점)\n원래 분류(느린 상품 등)로 돌아갑니다.', en:'Remove from the TOP 5000? (all stores)\nIt goes back to its original list.', es:'¿Quitar del TOP 5000? (todas las tiendas)' }[LANG]);
-  if (!confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
+  if (!sure && !confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
   const k = hideKey(code), val = on ? { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code), br: BRANCH } : null;
   try {
     const r = await fetch(`${FB_DB}/inventory/top5000Add/${encodeURIComponent(k)}.json`, on ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) } : { method:'DELETE' });
@@ -1132,6 +1132,32 @@ async function addTop5000(code, on){
   } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
 }
 window.addTop5000 = addTop5000;
+// ✕ 2026-12-14 사장님: "x 를 누르면 완전 삭제 아니면 TOP 5000 으로 이동 버튼"
+function xMenu(code){
+  if (!canRouteNote()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const X = ({ ko:['이 상품을 어떻게 할까요? (전 지점)','🗑 완전 삭제','느린 상품 목록에서 없앱니다','⭐ TOP 5000 으로 이동','매일 점검하는 TOP 5000 에 넣습니다','취소'],
+              en:['What to do with this item? (all stores)','🗑 Delete','Remove from the Slow Sellers list','⭐ Move to TOP 5000','Add to the daily-checked TOP 5000','Cancel'],
+              es:['¿Qué hacer con este producto? (todas las tiendas)','🗑 Eliminar','Quitar de la lista de lentos','⭐ Mover al TOP 5000','Agregar al TOP 5000 diario','Cancelar'] })[LANG];
+  const ov = document.createElement('div');
+  ov.id = 'xMenuOv';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `<div style="background:#fff;border-radius:16px;padding:18px;max-width:360px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+    <div style="font-weight:900;font-size:1.02em;margin-bottom:4px">${escHtml(p.name || code)}</div>
+    <div style="color:#475569;font-size:.88em;margin-bottom:12px">${X[0]}</div>
+    <button data-a="add" style="display:block;width:100%;border:2px solid #ca8a04;background:#fef9c3;color:#713f12;border-radius:12px;padding:11px;font-weight:900;font-size:1em;cursor:pointer;margin-bottom:8px">${X[3]}<div style="font-weight:600;font-size:.78em;margin-top:2px">${X[4]}</div></button>
+    <button data-a="del" style="display:block;width:100%;border:2px solid #dc2626;background:#fef2f2;color:#991b1b;border-radius:12px;padding:11px;font-weight:900;font-size:1em;cursor:pointer;margin-bottom:8px">${X[1]}<div style="font-weight:600;font-size:.78em;margin-top:2px">${X[2]}</div></button>
+    <button data-a="no" style="display:block;width:100%;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:12px;padding:9px;font-weight:800;cursor:pointer">${X[5]}</button></div>`;
+  ov.onclick = e => {
+    const b = e.target.closest('button'); if (e.target !== ov && !b) return;
+    ov.remove();
+    const a = b && b.dataset.a;
+    if (a === 'add') addTop5000(code, 1, true);
+    else if (a === 'del') hideItem(code, true);
+  };
+  document.body.appendChild(ov);
+}
+window.xMenu = xMenu;
 async function loadTop500(){
   await ADD_P;
   // 지점별 데이터 — top1000/<BRANCH>.json (2026-12-02 사장님: 벨라 POS 기준 그로서리 Top 1000 — scripts/build_top1000.py).
@@ -1702,11 +1728,11 @@ fetch(`${FB_DB}/inventory/top1000Route.json?t=` + Date.now(), { cache:'no-store'
 let HIDE = {};
 const hideKey = code => 'c' + String(code).replace(/\D/g, '');
 fetch(`${FB_DB}/inventory/routeHide.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { HIDE = j || {}; try { render(); } catch(e){} }).catch(() => {});
-async function hideItem(code){
+async function hideItem(code, sure){
   if (!canRouteNote()) return;
   const p = TOP500.find(x => x.code === code) || {};
   const Q = { ko:'이 상품을 목록에서 뺄까요? (전 지점)', en:'Remove this item from the list? (all stores)', es:'¿Quitar este producto de la lista? (todas las tiendas)' }[LANG] || '이 상품을 목록에서 뺄까요?';
-  if (!confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
+  if (!sure && !confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
   const k = hideKey(code), val = { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code), br: BRANCH };
   try {
     const r = await fetch(`${FB_DB}/inventory/routeHide/${encodeURIComponent(k)}.json`, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) });
@@ -1720,7 +1746,6 @@ window.hideItem = hideItem;
 //   DJ 만 보이는 [🏬 라우트로 보내기] → shareOrders/_items/<벤더__품번> (Route to Las Olas 경유 품목 · hollywood-route.html 의 makeHub 와 같은 모양)
 function addBtnHtml(p){
   const c = escHtml(p.code);
-  if (LIST === 'route' && canRouteNote()) return `<button class="add5k" onclick="addTop5000('${c}',1)">⭐ ${({ko:'TOP 5000 에 넣기',en:'Add to TOP 5000',es:'Agregar al TOP 5000'})[LANG]||'TOP 5000 에 넣기'}</button>`;
   if (!LIST && p.add) return `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'}${canRouteNote() ? ` · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
   return '';
 }
@@ -1897,7 +1922,7 @@ function renderRow(p){
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
   const by = s && s.kby && mk ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
   return `<div class="pcard mk-${mk||'none0'}">
-    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${LIST === 'route' && canRouteNote() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();hideItem('${codeEsc}')">✕</button>` : ''}</div>
+    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${LIST === 'route' && canRouteNote() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
     <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
     <div class="mk3">
