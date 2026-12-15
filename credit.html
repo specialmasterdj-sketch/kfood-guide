@@ -234,6 +234,9 @@ const L = {
   vAll:{ko:'전체 회사',en:'All vendors',es:'Todos'},
   vUnknown:{ko:'회사 미확인',en:'Vendor unknown',es:'Sin proveedor'},
   vGuess:{ko:'추정',en:'guess',es:'estimado'},
+  vMulti:{ko:'여러 회사 취급 — 매입 인보이스로 실제 공급처 1곳에만 요청',en:'Several vendors carry this — check the invoice, claim only the real supplier',es:'Varios proveedores — revise la factura, reclame solo al proveedor real'},
+  vDoneTo:{ko:'✅ 클레임 완료 → {v}',en:'✅ Already claimed → {v}',es:'✅ Ya reclamado → {v}'},
+  vDoneHd:{ko:'다른 회사에 이미 클레임됨',en:'Already claimed with another vendor',es:'Ya reclamado a otro proveedor'},
   vHint:{ko:'회사는 오더센터·POS 바코드로 찾았습니다 (추정 = 같은 제조사 상품 기준)',en:'Vendor from Order Center / POS barcodes (guess = same manufacturer)',es:'Proveedor según Order Center / POS (estimado = mismo fabricante)'},
   rcOther:{ko:'직접·다른 지점 요청 {n}건',en:'{n} direct / other-store claims',es:'{n} reclamos directos / de otra tienda'},
   cost:{ko:'단가 (원가 $) — 결제에서 차감할 금액',en:'Unit cost ($) — deducted at payment',es:'Costo unitario ($) — se descuenta al pagar'},
@@ -656,6 +659,16 @@ function vendorOf(x){
   for (const L of ['8','7']){ const i = VMAP.p && VMAP.p[L] && VMAP.p[L][e.slice(0, +L)]; if (i != null) return { v: VMAP.v[i], g:true }; }
   return null;
 }
+// 🏢 2026-12-14 사장님: 같은 상품을 여러 회사가 취급하면 모든 회사 목록에 넣는다(후보).
+//   클레임은 매입 인보이스로 확인한 실제 공급처 1곳에만 — 클레임되면 다른 회사 목록엔 "클레임 완료".
+let CANON = {};
+function cv(v){ const n = normN(v); if (!n) return ''; return CANON[n] || (CANON[n] = String(v).trim()); }
+function vendorList(x){
+  const vo = vendorOf(Object.assign({}, x, { c:null }));
+  const out = [], seen = new Set();
+  [vo && vo.v].concat((vo && vo.alt) || []).forEach(v => { const c = cv(v); if (c && !seen.has(c)){ seen.add(c); out.push(c); } });
+  return { vs: out, g: !!(vo && vo.g) };
+}
 async function loadRecon(){
   const br = BRANCH;
   TR = null; INV = {}; TR_BR = br; renderRecon();
@@ -722,8 +735,13 @@ function renderRecon(){
   h += '<div class="rc-sum">' + [1,2,3,4,5,6,7].map(k =>
     '<button class="s'+k+(RC_OPEN===k?' on':'')+'" onclick="rcOpen('+k+')"><b>'+n[k]+'</b><span>'+t('rc'+k)+'</span></button>').join('') + '</div>';
   const stList = items.filter(x => x.st === RC_OPEN);
-  stList.forEach(x => { const vo = vendorOf(x); x._v = vo ? vo.v : ''; x._g = !!(vo && vo.g); x._alt = (vo && vo.alt) || []; });
-  const vc = {}; stList.forEach(x => { vc[x._v] = (vc[x._v]||0) + 1; });
+  stList.forEach(x => {
+    if (x.c){ x._vs = [cv(x.c.vendor)]; x._g = false; }
+    else { const L = vendorList(x); x._vs = L.vs; x._g = L.g; }
+    x._v = x._vs[0] || '';
+  });
+  // 회사별 개수 — 한 상품이 여러 회사에 들어가므로 합계가 전체보다 많은 게 정상
+  const vc = {}; stList.forEach(x => { (x._vs.length ? x._vs : ['']).forEach(v => { vc[v] = (vc[v]||0) + 1; }); });
   const vkeys = Object.keys(vc).sort((a,b) => (a===''?1:0)-(b===''?1:0) || vc[b]-vc[a] || a.localeCompare(b));
   if (RC_VEN && !((RC_VEN === '?' ? '' : RC_VEN) in vc)) RC_VEN = '';
   if (vkeys.length > 1 || (vkeys.length === 1 && vkeys[0] !== '')){
@@ -731,13 +749,37 @@ function renderRecon(){
       vkeys.map(v => '<button class="'+(RC_VEN===(v||'?')?'on':'')+'" onclick="rcVen(\''+esc(v||'?').replace(/'/g,"\\'")+'\')">'+esc(v||t('vUnknown'))+' '+vc[v]+'</button>').join('') + '</div>' +
       '<div class="meta" style="font-size:.72em;margin-top:-4px">'+t('vHint')+'</div>';
   }
-  const list = stList.filter(x => !RC_VEN || (RC_VEN === '?' ? !x._v : x._v === RC_VEN))
-    .sort((a,b) => vkeys.indexOf(a._v) - vkeys.indexOf(b._v) || String(a.expiry||'').localeCompare(String(b.expiry||'')) || String(a.name).localeCompare(String(b.name)));
+  const inV = x => RC_VEN === '?' ? !x._vs.length : x._vs.indexOf(RC_VEN) >= 0;
+  const byExp = (a,b) => String(a.expiry||'').localeCompare(String(b.expiry||'')) || String(a.name).localeCompare(String(b.name));
+  let list;
+  if (!RC_VEN){
+    list = stList.slice().sort((a,b) => vkeys.indexOf(a._v) - vkeys.indexOf(b._v) || byExp(a,b));
+    list.forEach(x => { x._grp = x._v; });
+  } else {
+    list = stList.filter(inV).sort(byExp);
+    list.forEach(x => { x._grp = RC_VEN === '?' ? '' : RC_VEN; });
+    // 이 회사도 취급하지만 다른 회사에 이미 클레임된 상품 — 버튼 없이 "클레임 완료 → 회사"로 보여준다
+    if (RC_OPEN === 1 && RC_VEN !== '?'){
+      const done = items.filter(x => x.c && x.st !== 7 && normN(x.c.vendor) !== normN(RC_VEN))
+        .filter(x => vendorList(x).vs.indexOf(RC_VEN) >= 0)
+        .map(x => Object.assign({}, x, { _done: cv(x.c.vendor), _grp: '\u0000done', _vs: [] })).sort(byExp);
+      list = list.concat(done);
+    }
+  }
+  const gc = {}; list.forEach(x => { gc[x._grp] = (gc[x._grp]||0) + 1; });
   if (!list.length) h += '<div class="empty" style="padding:8px">'+t('rcNone')+'</div>';
   let lastV = null;
   h += list.slice(0, RC_LIM).map(x => {
     let gh = '';
-    if (x._v !== lastV){ lastV = x._v; gh = '<div class="vgrp">🏢 '+esc(x._v || t('vUnknown'))+'<span>'+vc[x._v]+'</span></div>'; }
+    if (x._grp !== lastV){ lastV = x._grp;
+      gh = x._grp === '\u0000done' ? '<div class="vgrp" style="background:#f0fdf4;color:#166534">✅ '+t('vDoneHd')+'<span>'+gc[x._grp]+'</span></div>'
+                                   : '<div class="vgrp">🏢 '+esc(x._grp || t('vUnknown'))+'<span>'+gc[x._grp]+'</span></div>'; }
+    if (x._done){
+      const _pd = photoOf(x);
+      return gh + '<div class="rc-row" style="opacity:.6">'+(_pd ? '<img loading="lazy" src="'+esc(_pd)+'" alt="">' : '<div class="ph0">📦</div>') +
+        '<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+(x.barcode ? ' · 🏷 '+esc(x.barcode) : '')+'</small>' +
+        '<div><span class="vtag" style="background:#dcfce7;color:#166534">'+esc(t('vDoneTo',{v:x._done}))+'</span></div></div><div class="rc-acts"></div></div>';
+    }
     const _pu = photoOf(x);
     const ph = _pu ? '<img loading="lazy" src="'+esc(_pu)+'" alt="" onclick="openLb(this.src)" style="cursor:zoom-in" onerror="this.outerHTML=\'<div class=ph0>📦</div>\'">' : '<div class="ph0">📦</div>';
     const q = (typeof x.discardQty === 'number' && x.discardQty >= 0) ? x.discardQty : (+x.qty||1);
@@ -753,7 +795,8 @@ function renderRecon(){
     const info = x.c ? ('🏢 '+esc(x.c.vendor)+' · '+statusChip(x.c)+(x.c.unit ? ' · '+usd(amtOf(x.c)) : '')+(x.c.origin ? ' · '+t('originTag',{b:esc(bname(x.c.origin.br))}) : '')) : (x.creditSkip ? '🚫 '+esc((x.creditSkip.why||'')+(x.creditSkip.by?' · '+x.creditSkip.by:'')) : '');
     return gh + '<div class="rc-row">'+ph+'<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+' · ×'+q +
       (x.status==='discarded' ? ' · ❌' : '') + (x.barcode ? ' · 🏷 '+esc(x.barcode) : '') + '</small>' +
-      (!x.c && x._v ? '<div><span class="vtag'+(x._g?' g':'')+'">🏢 '+esc(x._v)+(x._g?' ('+t('vGuess')+')':'')+(x._alt.length?' · '+esc(x._alt.join(', ')):'')+'</span></div>' : '') +
+      (!x.c && x._vs.length ? '<div><span class="vtag'+(x._g?' g':'')+'">🏢 '+esc(x._vs.join(' · '))+(x._g?' ('+t('vGuess')+')':'')+'</span></div>' +
+        (x._vs.length > 1 ? '<div style="font-size:.72em;color:#b45309;font-weight:700;margin-top:2px">⚠️ '+t('vMulti')+'</div>' : '') : '') +
       (info ? '<div style="font-size:.9em;margin-top:2px">'+info+'</div>' : '') + '</div><div class="rc-acts">'+acts+'</div></div>';
   }).join('');
   if (list.length > RC_LIM) h += '<button class="btn sm" style="width:100%;margin-top:6px" onclick="rcMore()">'+t('rcMore',{n:list.length-RC_LIM})+'</button>';
@@ -796,7 +839,7 @@ window.claimFromTr = async (id) => {
   document.getElementById('fQty').value = String(Math.max(1, q));
   document.getElementById('fMemo').value = '';
   const vo = vendorOf(Object.assign({}, p));
-  document.getElementById('fVendor').value = p.vendor || (vo ? vo.v : '');
+  document.getElementById('fVendor').value = p.vendor || ((RC_VEN && RC_VEN !== '?') ? RC_VEN : (vo ? vo.v : ''));
   document.getElementById('fCost').value = (+p.cost||0) ? String(+p.cost) : '';
   ['fSrcNo','fSrcD'].forEach(k => document.getElementById(k).value=''); refreshSrc();
   document.querySelector('main').scrollIntoView({ behavior:'smooth', block:'start' });
