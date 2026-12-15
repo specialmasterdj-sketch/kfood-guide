@@ -1179,6 +1179,45 @@ async function hideT5(code, on){
   } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
 }
 window.hideT5 = hideT5;
+// 🗑 2026-12-15 사장님 "여기서도 빼야 할게 있어" — Must-Stock Items 에서 빼기 (매장마다 따로 · DJ)
+//   inventory/top1000Hide/<지점>/c<바코드숫자> = { by, ts, name, code } · 추적·첫 화면 숫자도 같이 뺀다
+const ALC_TOP = 100;   // 🍶 매장마다 주류 판매 순위 100위까지만 Must-Stock 에 (top1000-track.html · tasks.html 과 같은 숫자)
+let MSHIDE = {};
+async function loadMsHide(n){
+  n = n || 0; if (!BRANCH) return false;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top1000Hide/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+    if (r.ok) { MSHIDE = (await r.json()) || {}; return true; }
+  } catch(e){}
+  if (n < 10) { await new Promise(res => setTimeout(res, 700)); return loadMsHide(n + 1); }
+  return false;
+}
+const isMsHidden = code => !!MSHIDE['c' + String(code).replace(/\D/g, '')];
+async function hideMs(code, on, sure){
+  if (!isDJme()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const k = 'c' + String(code).replace(/\D/g, '');
+  const BN = (document.querySelector('#branchSel option:checked') || {}).textContent || BRANCH;
+  if (on && p.t1sent) return sendTop1000(code, 0);   // 사장님이 넣은 상품은 '넣기' 를 취소
+  if (!sure && !confirm((p.name || (MSHIDE[k] || {}).name || code) + '\n\n' + (on ? ({ ko:`${BN} Must-Stock Items 에서 뺄까요? (나중에 되돌리기 가능)`, en:`Remove from ${BN} Must-Stock Items? (can undo)`, es:`¿Quitar de Must-Stock Items de ${BN}?` }[LANG]) : ({ ko:'되돌릴까요?', en:'Restore?', es:'¿Restaurar?' }[LANG])))) return;
+  const val = on ? { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code) } : null;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top1000Hide/${BRANCH}/${encodeURIComponent(k)}.json`, on ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) } : { method:'DELETE' });
+    if (!r.ok) throw new Error(r.status);
+    if (on) MSHIDE[k] = val; else delete MSHIDE[k];
+    await loadTop500(); render();
+    showToast(on ? ({ ko:'🗑 Must-Stock Items 에서 뺐습니다', en:'🗑 Removed', es:'🗑 Quitado' }[LANG]) : ({ ko:'↩ 되돌렸습니다', en:'↩ Restored', es:'↩ Restaurado' }[LANG]));
+  } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
+}
+window.hideMs = hideMs;
+function msRestore(){
+  const ks = Object.keys(MSHIDE); if (!ks.length) return;
+  const a = prompt(({ ko:'되돌릴 상품 번호를 고르세요', en:'Pick the number to restore', es:'Elija el número' }[LANG]) + '\n\n' + ks.map((k, i) => (i + 1) + ') ' + (MSHIDE[k].name || k)).join('\n'), '1');
+  if (a == null) return;
+  const k = ks[(parseInt(a, 10) || 0) - 1]; if (!k) return;
+  hideMs(MSHIDE[k].code || k, 0, true);
+}
+window.msRestore = msRestore;
 function t5Restore(){
   const ks = Object.keys(T5HIDE); if (!ks.length) return;
   const a = prompt(({ ko:'되돌릴 상품 번호를 고르세요', en:'Pick the number to restore', es:'Elija el número' }[LANG]) + '\n\n' + ks.map((k, i) => (i + 1) + ') ' + (T5HIDE[k].name || k)).join('\n'), '1');
@@ -1301,16 +1340,20 @@ async function loadTop500(){
             }
           }
         } catch(e){ console.warn('[top1000] sent items', e); }
-        // 🍶 2026-12-15 사장님 "주류도 넣어 — 반드시 분류는 알코올로": 옛 그로서리 Top 500 주류 탭 전부 (top1000/alcohol.json) — 이미 있는 바코드는 빼고, 판매 개수는 이 매장 것
+        // 🍶 2026-12-15 사장님 "주류도 넣어 — 반드시 분류는 알코올로" → "이게 다 인기 제품은 아니야"
+        //   top1000/alcohol.json 의 st = 이 매장 주류 판매 순위 (개수 아님). 이 매장 주류 순위 ALC_TOP 위까지만, 이미 있는 바코드는 빼고.
+        //   판매 개수는 모름 → qty 0, 주류 순위대로 맨 뒤에 (sbtls = -순위). 카드에는 '주류 판매 #순위' 로 보인다.
         try {
           const ra = await fetch('./top1000/alcohol.json?v=20261215', { cache:'no-store' });
           if (ra.ok) {
             const dg = c => String(c).replace(/\D/g, '').replace(/^0+/, '');
             const have = new Set((d.items || []).map(p => dg(p.code)));
-            ((await ra.json()).items || []).forEach(a => { const k = dg(a.code); if (!k || have.has(k)) return; have.add(k);
-              d.items.push({ code: a.code, name: a.name, dept: 'BEVERAGE', cat: 'ALCOHOL', vendor: '', qty: +((a.st || {})[BRANCH]) || 0, sbtls: 0, grp: 'alcohol', img: a.img || '', alc: 1 }); });
+            ((await ra.json()).items || []).forEach(a => { const k = dg(a.code), ar = +((a.st || {})[BRANCH]) || 0; if (!k || have.has(k) || !ar || ar > ALC_TOP) return; have.add(k);
+              d.items.push({ code: a.code, name: a.name, dept: 'BEVERAGE', cat: 'ALCOHOL', vendor: '', qty: 0, sbtls: -ar, arank: ar, grp: 'alcohol', img: a.img || '', alc: 1 }); });
           }
         } catch(e){ console.warn('[top1000] alcohol', e); }
+        await loadMsHide();
+        d.items = (d.items || []).filter(p => !isMsHidden(p.code));   // 🗑 사장님이 이 매장 Must-Stock 에서 뺀 상품
         d.items = (d.items || []).sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.sbtls || 0) - (a.sbtls || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
         // 제목에 개수: TOP 1000 + 사장님이 넣은 N = 총 M
         const nb = d.items.filter(p => p.base1k).length, ns = d.items.filter(p => p.t1sent).length, na = d.items.filter(p => p.alc).length;
@@ -1648,9 +1691,11 @@ function render(){
     time3 = '<div class="time3">' + keys3.map(k => `<button class="${TS===k?'on':''}" onclick="pickTime('${k}')">${TIME_B[k].ic} ${escHtml(TIME_B[k][L0] || TIME_B[k].ko)} ${tc[k]}</button>`).join('') + '</div>';
     if (TS) list = list.filter(p => timeOf(p) === TS);
   }
+  const msn = (!LIST && T1K && isDJme()) ? Object.keys(MSHIDE).length : 0;
+  const msr = msn ? `<div style="text-align:right;margin:4px 2px 0"><a onclick="msRestore()" style="cursor:pointer;color:#b91c1c;font-weight:800;font-size:.85em;text-decoration:underline">🗑 ${({ko:'Must-Stock 에서 뺀 상품',en:'Removed from Must-Stock',es:'Quitados'})[L0]||''} ${msn} — ${({ko:'되돌리기',en:'restore',es:'restaurar'})[L0]||''}</a></div>` : '';
   const t5n = (!LIST && !T1K && isDJme()) ? Object.keys(T5HIDE).length : 0;
   const t5r = t5n ? `<div style="text-align:right;margin:4px 2px 0"><a onclick="t5Restore()" style="cursor:pointer;color:#b91c1c;font-weight:800;font-size:.85em;text-decoration:underline">🗑 ${({ko:'TOP 5000 에서 뺀 상품',en:'Removed from TOP 5000',es:'Quitados del TOP 5000'})[L0]||''} ${t5n} — ${({ko:'되돌리기',en:'restore',es:'restaurar'})[L0]||''}</a></div>` : '';
-  if ($('vwBar')) $('vwBar').innerHTML = vwBar + time3 + t5r;
+  if ($('vwBar')) $('vwBar').innerHTML = vwBar + time3 + t5r + msr;
   if (!q && CATEGORY === 'all' && VW === 'time') {
     // ⏱ 2026-12-13 사장님 "1개월 내로 다 팔 수 있는 리스트, 3개월 내로…" — 이 매장이 한 박스를 다 파는 데 걸리는 시간으로 나눈다
     const tg = {}; list.forEach(p => { const k = timeOf(p); (tg[k] = tg[k] || []).push(p); });
@@ -2086,9 +2131,9 @@ function renderRow(p){
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
   const by = s && s.kby && mk ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
   return `<div class="pcard mk-${mk||'none0'}">
-    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${(LIST === 'route' || (!LIST && !T1K && !p.base1k)) && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}</div>
+    <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${(LIST === 'route' || (!LIST && !T1K && !p.base1k)) && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}${!LIST && T1K && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();hideMs('${codeEsc}',1)">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
-    <div class="pmeta">${escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
+    <div class="pmeta">${p.alc ? '🍶 ' + escHtml(({ko:'이 매장 주류 판매 #',en:'Store alcohol rank #',es:'Licor #'})[LANG] || '이 매장 주류 판매 #') + p.arank : escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
     <div class="mk3">
       <button class="mb have ${mk==='have'?'on':''}" onclick="setMark('${codeEsc}','have')">${K.have}</button>
       <button class="mb none ${mk==='none'?'on':''}" onclick="setMark('${codeEsc}','none')">${K.none}</button>

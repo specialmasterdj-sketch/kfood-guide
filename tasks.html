@@ -9332,22 +9332,25 @@ async function empLoadMustStock(br){
   const b = MS_BR[br]; if (!b) return { none:true };
   try {
     const get = async u => { for (let i = 0; i < 6; i++){ const r = await fetch(u, { cache:'no-store' }); if (r.ok) return r.json(); if (r.status !== 401) break; await new Promise(z => setTimeout(z, 700)); } throw new Error('load'); };
-    const [lst, add, st] = await Promise.all([
+    const [lst, add, st, hid] = await Promise.all([
       fetch('./top1000/' + b + '.json?v=20261214', { cache:'no-store' }).then(r => r.ok ? r.json() : { items: [] }),
       get(FB_DB_URL + '/inventory/top1000Add/' + b + '.json?t=' + Date.now()),
-      get(FB_DB_URL + '/inventory/top500/' + b + '.json?t=' + Date.now()) ]);
+      get(FB_DB_URL + '/inventory/top500/' + b + '.json?t=' + Date.now()),
+      get(FB_DB_URL + '/inventory/top1000Hide/' + b + '.json?t=' + Date.now()) ]);
     const codes = new Set((lst.items || []).map(p => p.code));
     Object.values(add || {}).forEach(v => { if (v && v.code) codes.add(String(v.code)); });
     // 🍶 2026-12-15 주류 (top1000/alcohol.json) — 이미 있는 바코드는 빼고
     try { const aj = await fetch('./top1000/alcohol.json?v=20261215').then(r => r.ok ? r.json() : null);
       const dg = c => String(c).replace(/\D/g, '').replace(/^0+/, ''); const hv = new Set([...codes].map(dg));
-      ((aj && aj.items) || []).forEach(a => { const k = dg(a.code); if (k && !hv.has(k)) { hv.add(k); codes.add(a.code); } }); } catch(_){}
+      ((aj && aj.items) || []).forEach(a => { const k = dg(a.code), ar = +((a.st || {})[b]) || 0; if (k && !hv.has(k) && ar && ar <= 100) { hv.add(k); codes.add(a.code); } }); } catch(_){}   // st = 주류 판매 순위 → 100위까지
+    const H = hid || {}; [...codes].forEach(c => { if (H['c' + String(c).replace(/\D/g, '')]) codes.delete(c); });   // 🗑 사장님이 뺀 상품
+    const base = (lst.items || []).filter(p => codes.has(p.code)).length;
     const S = st || {}, day = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' }), today = day(Date.now());
     let have = 0, none = 0, ord = 0;
     codes.forEach(c => { const v = S[c]; if (!v || !v.k || !v.kts) return;
       if (v.k === 'ord') { if (Date.now() - v.kts < 7 * 864e5) ord++; }
       else if (day(v.kts) === today) { if (v.k === 'have') have++; else if (v.k === 'none') none++; } });
-    return { total: codes.size, base: (lst.items || []).length, have, none, ord };
+    return { total: codes.size, base, have, none, ord };
   } catch(_){ return { err:true }; }
 }
 function empKeyProgHtml(){
