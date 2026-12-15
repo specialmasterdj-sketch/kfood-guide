@@ -9014,11 +9014,13 @@ const KEY_REPORTS = [
     dko:'야채·소고기·돼지·닭·수산·반찬·도시락 — 품목별 ✓/✗ 와 사유',
     den:'Produce, beef, pork, poultry, seafood, banchan, dosirak — ✓/✗ with reason per item',
     des:'Verduras, carnes, mariscos, banchan, dosirak — ✓/✗ con motivo' },
-  { ic:'🛒', url:'./key-grocery.html', bg:'#dbeafe', fg:'#1d4ed8',
-    ko:'그로서리 Top 500 진열 점검', en:'Grocery Top 500 Shelf Check', es:'Revisión Top 500 abarrotes',
-    dko:'지점별 판매 Top 500 (드라이·음료·냉장·냉동) + 주류 — 결품 사유와 입고 예정일',
-    den:'Each store Top 500 sellers (dry, drinks, chilled, frozen) + alcohol — out-of-stock reason and ETA',
-    des:'Top 500 de cada tienda + licores — motivo de falta y fecha de llegada' },
+  // 🏆 2026-12-14 사장님: "키 아이템의 그로서리 Top 500 대신 Must-Stock Items 로" (옛 TOP 1000 · 우리 매장)
+  //    옛 그로서리 Top 500 화면(key-grocery.html)은 지우지 않고 그대로 둔다 — 여기 링크만 바뀜
+  { ic:'🏆', url:'./top500.html?top=1000', nostore:true, bg:'#fef3c7', fg:'#b45309',
+    ko:'Must-Stock Items', en:'Must-Stock Items', es:'Must-Stock Items',
+    dko:'우리 매장 판매 TOP 1000 + 사장님이 넣은 상품 — 매일 ✅ 있음 / ❌ 없음 / 🛒 오더 진행 중',
+    den:'Our store\'s top 1,000 sellers + items the owner added — every day ✅ Have / ❌ Out / 🛒 Ordering',
+    des:'Los 1,000 más vendidos + productos agregados — cada día ✅ Hay / ❌ No hay / 🛒 Pedido' },
 ];
 const KEY_BR2 = { CORAL_SPRINGS:'coral', HOLLYWOOD:'hollywood', LASOLAS:'lasolas', LAS_OLAS:'lasolas', MIAMI:'miami', PEMBROKE_PINES:'pembroke', WEST_PALM:'wpb', WEST_PALM_BEACH:'wpb' };
 function empKeyPanel(){
@@ -9027,7 +9029,7 @@ function empKeyPanel(){
   const br = escHtml(localizeBranch(empViewBranch()) || '');
   return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">' +
     KEY_REPORTS.map(k =>
-      '<a href="' + k.url + (KEY_BR2[empViewBranch()] ? '?store=' + KEY_BR2[empViewBranch()] : '') + '" style="display:flex;gap:14px;align-items:flex-start;background:#fff;border:2px solid #e8eceb;border-radius:14px;padding:16px;text-decoration:none;color:#0f3d28;min-width:0">' +
+      '<a href="' + k.url + (!k.nostore && KEY_BR2[empViewBranch()] ? '?store=' + KEY_BR2[empViewBranch()] : '') + '" style="display:flex;gap:14px;align-items:flex-start;background:#fff;border:2px solid #e8eceb;border-radius:14px;padding:16px;text-decoration:none;color:#0f3d28;min-width:0">' +
         '<span style="width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none;background:' + k.bg + ';color:' + k.fg + '">' + k.ic + '</span>' +
         '<span style="display:flex;flex-direction:column;gap:4px;min-width:0">' +
           '<b style="font-size:16px;font-weight:900">' + escHtml(L(k)) + '</b>' +
@@ -9126,7 +9128,7 @@ function empStatCards(my){
                  sub: EMP_REF ? escHtml(localizeBranch(EMP_REF))
                       : (LANG==='en'?'from our store':LANG==='es'?'de la tienda':'우리 매장') };
   nums.expiry= { v: '', sub: LANG==='en'?'check dates':LANG==='es'?'revisar fechas':'날짜 확인하기' };
-  nums.key   = { v: KEY_REPORTS.length, sub: LANG==='en'?'Fresh · Grocery':LANG==='es'?'Frescos · Abarrotes':'신선 · 그로서리' };
+  nums.key   = { v: KEY_REPORTS.length, sub: LANG==='en'?'Fresh · Must-Stock':LANG==='es'?'Frescos · Must-Stock':'신선 · Must-Stock' };
   nums.meet  = { v: EMP_MEET == null ? '…' : EMP_MEET,
                  sub: EMP_MEET ? (LANG==='en'?'in the room now':LANG==='es'?'en la sala':'지금 참가 중')
                       : (LANG==='en'?'start a meeting':LANG==='es'?'iniciar reunión':'회의 열기') };
@@ -9316,11 +9318,33 @@ async function empLoadKeyProg(br){
     Promise.all(KEYP_FRESH.map(d => one('fresh', d[0]))),
     Promise.all(KEYP_GROC.map(z => one('grocery', z[0]))),
   ]);
+  const ms = await empLoadMustStock(br);
   __keypBusy = '';
-  EMP_KEYP[br] = { at: Date.now(), date, fresh: Object.fromEntries(f), groc: Object.fromEntries(g),
+  EMP_KEYP[br] = { at: Date.now(), date, fresh: Object.fromEntries(f), groc: Object.fromEntries(g), ms,
                    err: f.concat(g).every(x => x[1] === undefined) };
   const box = document.getElementById('empKeyProg');
   if (box && empViewBranch() === br) box.outerHTML = empKeyProgHtml();
+}
+// 🏆 Must-Stock Items 오늘 현황 — top500.html?top=1000 과 같은 기준
+//    목록 = top1000/<지점>.json + inventory/top1000Add/<지점> · 기록 = inventory/top500/<지점>/<코드>.k (have/none 은 오늘 누른 것, ord 는 7일)
+const MS_BR = { CORAL_SPRINGS:'CORAL_SPRINGS', HOLLYWOOD:'HOLLYWOOD', LASOLAS:'LASOLAS', LAS_OLAS:'LASOLAS', MIAMI:'MIAMI', PEMBROKE_PINES:'PEMBROKE_PINES' };
+async function empLoadMustStock(br){
+  const b = MS_BR[br]; if (!b) return { none:true };
+  try {
+    const get = async u => { for (let i = 0; i < 6; i++){ const r = await fetch(u, { cache:'no-store' }); if (r.ok) return r.json(); if (r.status !== 401) break; await new Promise(z => setTimeout(z, 700)); } throw new Error('load'); };
+    const [lst, add, st] = await Promise.all([
+      fetch('./top1000/' + b + '.json?v=20261214', { cache:'no-store' }).then(r => r.ok ? r.json() : { items: [] }),
+      get(FB_DB_URL + '/inventory/top1000Add/' + b + '.json?t=' + Date.now()),
+      get(FB_DB_URL + '/inventory/top500/' + b + '.json?t=' + Date.now()) ]);
+    const codes = new Set((lst.items || []).map(p => p.code));
+    Object.values(add || {}).forEach(v => { if (v && v.code) codes.add(String(v.code)); });
+    const S = st || {}, day = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' }), today = day(Date.now());
+    let have = 0, none = 0, ord = 0;
+    codes.forEach(c => { const v = S[c]; if (!v || !v.k || !v.kts) return;
+      if (v.k === 'ord') { if (Date.now() - v.kts < 7 * 864e5) ord++; }
+      else if (day(v.kts) === today) { if (v.k === 'have') have++; else if (v.k === 'none') none++; } });
+    return { total: codes.size, base: (lst.items || []).length, have, none, ord };
+  } catch(_){ return { err:true }; }
 }
 function empKeyProgHtml(){
   const br = empViewBranch(); const st = KEY_BR2[br];
@@ -9334,6 +9358,24 @@ function empKeyProgHtml(){
   if (!c) return h + '<div class="emp-note">' + T('불러오는 중…','Loading…','Cargando…') + '</div></div>';
   if (c.err) return h + '<div class="emp-note">' + T('점검 기록을 불러오지 못했습니다 — 잠시 후 다시 열어 주세요','Could not load the checks — try again shortly','No se pudieron cargar — intente de nuevo') + '</div></div>';
   const tm = ms => ms ? new Date(ms).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US', { hour:'numeric', minute:'2-digit' }) : '';
+  // 🏆 Must-Stock Items 칸 (옛 그로서리 Top 500 칸 자리)
+  const msBlock = m => {
+    const url = './top500.html?top=1000';
+    let b = '<div class="keyp-blk"><div class="keyp-top"><span class="keyp-ic">🏆</span><div class="keyp-tt"><b>Must-Stock Items</b>';
+    if (!m || m.err) return b + '<i>' + T('불러오지 못했습니다','Could not load','No se pudo cargar') + '</i></div><a class="keyp-go" href="' + url + '">' + T('열기','Open','Abrir') + ' ↗</a></div></div>';
+    if (m.none) return b + '<i>' + T('이 매장은 아직 판매 목록이 없습니다','No sales list for this store yet','Sin lista para esta tienda') + '</i></div></div></div>';
+    const chk = m.have + m.none + m.ord, pct = m.total ? Math.round(chk / m.total * 100) : 0;
+    b += '<i>' + T('오늘 확인','Checked today','Revisado hoy') + ' <em>' + chk + '/' + m.total + '</em> (' + pct + '%)' +
+      (m.total > m.base ? ' · ' + T('사장님 추가','owner added','agregados') + ' ' + (m.total - m.base) : '') + '</i></div>' +
+      '<a class="keyp-go" href="' + url + '">' + T('열기','Open','Abrir') + ' ↗</a></div>' +
+      '<div class="keyp-bar"><span style="width:' + pct + '%"></span></div>' +
+      '<div class="keyp-res">' + (m.none ? '<span class="r-x">❌ ' + T('없음','Out','No hay') + ' ' + m.none + '</span>' : '') +
+        (m.ord ? '<span class="r-w">🛒 ' + T('오더 진행 중','Ordering','Pedido') + ' ' + m.ord + '</span>' : '') +
+        (!chk ? '<span class="r-0">' + T('아직 시작 안 함','Not started yet','Sin empezar') + '</span>' : '') + '</div><div class="keyp-rows">';
+    [['✅ ' + T('있음','Have','Hay'), m.have], ['❌ ' + T('없음','Out','No hay'), m.none], ['🛒 ' + T('오더 진행 중','Ordering','Pedido'), m.ord], ['⬜ ' + T('오늘 미확인','Not checked','Sin revisar'), m.total - chk]]
+      .forEach(r => { b += '<a class="keyp-row ' + (r[1] ? 'ip' : 'ns') + '" href="' + url + '"><b>' + r[0] + '</b><span>' + r[1] + T('개',' items',' productos') + '</span><em></em><em></em></a>'; });
+    return b + '</div></div>';
+  };
   const block = (kind, icon, title, url, list, data) => {
     const sent = list.filter(d => data[d[0]] && data[d[0]].done).length;
     const started = list.filter(d => data[d[0]]).length;
@@ -9367,7 +9409,7 @@ function empKeyProgHtml(){
   };
   h += '<div class="keyp-grid">' +
     block('fresh', '🥬', T('신선 데일리 진열 점검','Fresh Daily Display Check','Revisión diaria de frescos'), './key-fresh.html', KEYP_FRESH, c.fresh) +
-    block('groc',  '🛒', T('그로서리 Top 500 진열 점검','Grocery Top 500 Shelf Check','Revisión Top 500 abarrotes'), './key-grocery.html', KEYP_GROC, c.groc) +
+    msBlock(c.ms) +
     '</div></div>';
   return h;
 }
