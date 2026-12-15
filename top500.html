@@ -1222,7 +1222,7 @@ function xMenu(code){
   if (!isDJme()) return;
   const p = TOP500.find(x => x.code === code) || {};
   const BN = (document.querySelector('#branchSel option:checked') || {}).textContent || BRANCH;
-  const inRoute = HUBBC && HUBBC.has(hubDigits(code));
+  const inRoute = inHub(code);
   const T5P = !LIST && !T1K;   // TOP 5000 화면에서 연 경우
   const X = ({ ko:['이 상품을 어떻게 할까요?',`① 🏆 ${BN} TOP 1000 으로 보내기`, T5P ? '이 매장 TOP 1000 에 넣습니다' : '이 매장 TOP 1000 에 넣고 느린 상품에서 뺍니다','② 🏬 Route to Las Olas 로 보내기','라스올라스 경유 품목으로 (박스 오더 대신 나눠 받기)','③ 🗑 완전 삭제', T5P ? 'TOP 5000 에서 뺍니다 (전 지점 · 나중에 되돌리기 가능)' : '느린 상품 목록에서 없앱니다 (전 지점)','취소','🏬 이미 Route 에 있음','🏆 이미 TOP 1000 에 있음'],
               en:['What to do with this item?',`① 🏆 Send to ${BN} TOP 1000`,'Add to this store\'s TOP 1000, leaves Slow Sellers','② 🏬 Send to Route to Las Olas','Get a share via Las Olas instead of a case','③ 🗑 Delete', T5P ? 'Remove from the TOP 5000 (all stores · can undo)' : 'Remove from the Slow Sellers list (all stores)','Cancel','🏬 Already in Route','🏆 Already in TOP 1000'],
@@ -1886,13 +1886,23 @@ function addBtnHtml(p){
   if (!LIST && !T1K && isDJme() && !p.base1k) return (isT1Sent(p.code)
       ? `<button class="rbtn done" onclick="sendTop1000('${c}',0)">🏆 ${({ko:'TOP 1000 에 있음 ✓ (누르면 빼기)',en:'In TOP 1000 ✓ (tap to remove)',es:'En TOP 1000 ✓'})[LANG]||'TOP 1000 에 있음 ✓'}</button>`
       : `<button class="rbtn" style="background:#b45309" onclick="sendTop1000('${c}',1)">🏆 ${({ko:'TOP 1000 으로 보내기',en:'Send to TOP 1000',es:'Enviar al TOP 1000'})[LANG]||'TOP 1000 으로 보내기'}</button>`)
-      + (HUBBC && HUBBC.has(hubDigits(p.code)) ? `<div class="t1in" style="color:#1e3a8a;background:#dbeafe;border-color:#93c5fd">🏬 ${({ko:'이미 Route to Las Olas',en:'Already in Route to Las Olas',es:'Ya en Route to Las Olas'})[LANG]||''}</div>` : '')
+      + (inHub(p.code) ? `<div class="t1in" style="color:#1e3a8a;background:#dbeafe;border-color:#93c5fd">🏬 ${({ko:'이미 Route to Las Olas',en:'Already in Route to Las Olas',es:'Ya en Route to Las Olas'})[LANG]||''}</div>` : '')
       + (p.add ? `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'} · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a></div>` : '');
   if (!LIST && p.add) return `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'}${canRouteNote() ? ` · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
   return '';
 }
 function isDJme(){ return !!ME && String(ME.name || '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase() === 'DJ'; }
 let HUBBC = null;   // 이미 경유 품목인 바코드(앞 0 뗀 숫자)
+// 🏬 Route 품목 바코드는 끝 확인숫자까지 있고 POS 코드는 빠진 경우가 많다 → 끝자리 하나 차이도 같은 상품으로 본다 (2026-12-14)
+function inHub(code){
+  if (!HUBBC) return false;
+  const d = hubDigits(code); if (!d) return false;
+  if (HUBBC.has(d)) return true;
+  if (d.length < 10) return false;   // 짧은 코드는 끝자리 비교로 잘못 맞을 수 있어 그대로만
+  if (HUBBC.has(d.slice(0, -1))) return true;
+  if (!HUBBC._x || HUBBC._n !== HUBBC.size){ HUBBC._x = new Set([...HUBBC].filter(h => h.length >= 11).map(h => h.slice(0, -1))); HUBBC._n = HUBBC.size; }
+  return HUBBC._x.has(d);
+}
 function hubDigits(x){ return String(x || '').replace(/\D/g, '').replace(/^0+/, ''); }
 function hubKeyEnc(id){ return String(id).replace(/[.#$\[\]\/]|%(?![0-9A-Fa-f]{2})/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')); }
 async function loadHubItems(){
@@ -1912,7 +1922,7 @@ const RTL = {
 function routeBtnHtml(p){
   if (LIST !== 'route' || !isDJme()) return '';
   const L = RTL[LANG] || RTL.ko;
-  if (HUBBC && HUBBC.has(hubDigits(p.code))) return `<button class="rbtn done" onclick="event.stopPropagation()">${L.done}</button>`;
+  if (inHub(p.code)) return `<button class="rbtn done" onclick="event.stopPropagation()">${L.done}</button>`;
   return `<button class="rbtn" onclick="event.stopPropagation();sendToRoute('${escHtml(p.code)}')">${L.btn}</button>`;
 }
 async function sendToRoute(code){
