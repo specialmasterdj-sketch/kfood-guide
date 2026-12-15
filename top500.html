@@ -13,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./nav-sidebar.js?v=40-slow" defer></script>
+<script src="./nav-sidebar.js?v=41-t1k" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
 <!-- ZXing — iOS Safari 용 바코드 스캔. Android 는 native BarcodeDetector 사용. -->
@@ -658,6 +658,7 @@ function T(){ return I18N[LANG] || I18N.ko; }
 //   🐢 slow9500 = 천천히 팔림 9500  : 나머지 9,476개 (S 한 지점 전용 · C1 상위 지점만 · C2 정리 검토)
 //   데이터 box3000/<지점>.json · slow9500/<지점>.json · 점검 기록은 inventory/<목록>/ 에 따로 (Top 1000 추적과 섞이지 않게)
 const LIST = (function(){ try { const l = new URLSearchParams(location.search).get('list'); return ['box3000', 'slow9500', 'over6m', 'reg', 'out', 'route'].includes(l) ? l : ''; } catch(_){ return ''; } })();
+const T1K = (function(){ try { return new URLSearchParams(location.search).get('top') === '1000'; } catch(_){ return false; } })();
 const LIST_DIR = LIST || 'top1000';
 const MERGED = ['over6m', 'reg', 'out', 'route'].includes(LIST);   // 두 목록(3000+9500)을 합쳐 이 매장 기준으로 거른다
 const INV = LIST || 'top500';
@@ -700,6 +701,11 @@ const TIER_TXT = {
   S:  { ko:'한 매장에서만 팔림',        en:'Sells in one store only',      es:'Se vende en una sola tienda' },
   C1: { ko:'잘 팔리는 매장만 들여놓기', en:'Stock only in stores that sell it', es:'Solo en tiendas que lo venden' },
   C2: { ko:'그만 들여올지 검토',        en:'Think about stopping this item', es:'Pensar en dejar de pedirlo' } };
+if (T1K) for (const L of ['ko', 'en', 'es']) if (I18N[L]) {
+  I18N[L].pageTitle = { ko:'🏆 TOP 1000 · 우리 매장', en:'🏆 TOP 1000 · This Store', es:'🏆 TOP 1000 · Esta Tienda' }[L];
+  I18N[L].pageSub = { ko:'우리 매장에서 가장 많이 팔린 1,000개 (벨라 POS 1/1~11/4 판매 개수 순) + 사장님이 TOP 5000 에서 보낸 상품 — 판매 순으로 정렬',
+                      en:'This store\'s 1,000 best sellers (Vela POS Jan 1–Nov 4, by units sold) + items the owner sent from the TOP 5000 — sorted by sales',
+                      es:'Los 1,000 más vendidos de esta tienda (Vela POS 1/1–11/4) + productos enviados por el dueño — ordenados por ventas' }[L]; }
 if (LIST) for (const L of ['ko', 'en', 'es']) { const x = LIST_TXT[LIST][L]; if (I18N[L]) { I18N[L].pageTitle = x[0]; I18N[L].pageSub = x[1];
   I18N[L].statCover = (b, n) => L === 'ko' ? `📍 ${b} · ${n}개 · 4개 매장 판매 많은 순` : L === 'es' ? `📍 ${b} · ${n} productos · más vendidos en 4 tiendas` : `📍 ${b} · ${n} items · best sellers first (4 stores)`; } }
 
@@ -1113,6 +1119,39 @@ window.setLang = setLang;
 //   inventory/top5000Add/c<바코드숫자> = { by, ts, name, code, br } · 전 지점 공통 · 쓰기 = DJ · 김병호 전무 (오더처 메모와 같은 권한)
 //   TOP 5000 을 만드는 모든 화면(top500 · top1000-track · top5000-board · hollywood-route)이 같은 목록을 읽는다
 let ADD = {};
+// 🏆 2026-12-14 사장님: "각 매장에서 TOP 1000 을 그대로 두고, 내가 TOP 5000 에서 클릭해서 TOP 1000 으로 보낼께 · 넌 올바르게 정렬해"
+//   top500.html?top=1000 = 이 매장 진짜 TOP 1000 (벨라 POS 1/1~11/4 판매 개수 순) + 사장님이 보낸 상품 — 전부 이 매장 판매 개수 순으로 다시 정렬
+//   보낸 기록 inventory/top1000Add/<지점>/c<바코드숫자> = { by, ts, name, code } · 매장마다 따로 · 쓰기 = DJ
+let T1ADD = {};
+async function loadT1Add(n){
+  n = n || 0;
+  if (!BRANCH) return false;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top1000Add/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
+    if (r.ok) { const j = (await r.json()) || {}; const ch = Object.keys(j).sort().join() !== Object.keys(T1ADD).sort().join(); T1ADD = j; return ch; }
+  } catch(e){}
+  if (n < 10) { await new Promise(res => setTimeout(res, 700)); return loadT1Add(n + 1); }
+  return false;
+}
+const isT1Sent = code => !!T1ADD['c' + String(code).replace(/\D/g, '')];
+async function sendTop1000(code, on){
+  if (!isDJme()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const BN = (document.querySelector('#branchSel option:checked') || {}).textContent || BRANCH;
+  const Q = on ? ({ ko:`이 상품을 ${BN} TOP 1000 에 넣을까요?`, en:`Send this item to the ${BN} TOP 1000?`, es:`¿Enviar al TOP 1000 de ${BN}?` }[LANG])
+               : ({ ko:`${BN} TOP 1000 에서 뺄까요?`, en:`Remove from the ${BN} TOP 1000?`, es:`¿Quitar del TOP 1000 de ${BN}?` }[LANG]);
+  if (!confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
+  const k = 'c' + String(code).replace(/\D/g, ''), val = on ? { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code) } : null;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top1000Add/${BRANCH}/${encodeURIComponent(k)}.json`, on ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) } : { method:'DELETE' });
+    if (!r.ok) throw new Error(r.status);
+    if (on) T1ADD[k] = val; else delete T1ADD[k];
+    if (T1K) await loadTop500();   // 다시 판매 순 정렬 + 제목 개수 갱신
+    render();
+    showToast(on ? ({ ko:'🏆 TOP 1000 에 넣었습니다', en:'🏆 Sent to the TOP 1000', es:'🏆 Enviado al TOP 1000' }[LANG]) : ({ ko:'TOP 1000 에서 뺐습니다', en:'Removed from the TOP 1000', es:'Quitado del TOP 1000' }[LANG]));
+  } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
+}
+window.sendTop1000 = sendTop1000;
 //   (페이지 맨 처음에 읽으면 로그인 토큰이 붙기 전이라 401 — 목록을 읽을 때마다 새로 읽는다)
 //   로그인 토큰이 늦게 붙으면 401 → 0.7초 간격으로 다시 읽고, 목록이 바뀌었으면 TOP 5000 을 다시 만든다
 async function loadAdd(n){
@@ -1199,7 +1238,34 @@ async function loadTop500(){
       const r = await fetch(`./${LIST_DIR}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       d = await r.json();
-      if (!LIST) {
+      (d.items || []).forEach(p => { p.base1k = 1; });
+      if (!LIST && T1K) {
+        // 🏆 진짜 TOP 1000 + 사장님이 보낸 상품 → 이 매장 판매 개수 순으로 다시 줄 세우기
+        await loadT1Add();
+        try {
+          const have = new Set((d.items || []).map(p => p.code));
+          const want = Object.values(T1ADD).map(x => 'c' + String(x.code || '').replace(/\D/g, ''));
+          if (want.length) {
+            const rs = await Promise.all(['box3000', 'slow9500'].map(x => fetch(`./${x}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' })));
+            const ds = await Promise.all(rs.map(x => x.ok ? x.json() : { items: [] }));
+            const pool = {}; ds[0].items.concat(ds[1].items).forEach(p => { pool['c' + String(p.code).replace(/\D/g, '')] = p; });
+            const seen = new Set();
+            for (const k of want) {
+              const p = pool[k]; if (!p || have.has(p.code) || seen.has(k)) continue;
+              seen.add(k); d.items.push(Object.assign({}, p, { t1sent: 1 }));
+            }
+          }
+        } catch(e){ console.warn('[top1000] sent items', e); }
+        d.items = (d.items || []).sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.sbtls || 0) - (a.sbtls || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
+        // 제목에 개수: TOP 1000 + 사장님이 넣은 N = 총 M
+        const nb = d.items.filter(p => p.base1k).length, ns = d.items.filter(p => p.t1sent).length;
+        for (const L of ['ko', 'en', 'es']) if (I18N[L]) I18N[L].pageTitle = ns
+          ? { ko:`🏆 TOP ${nb.toLocaleString()} + 사장님 추가 ${ns} = ${(nb + ns).toLocaleString()}`, en:`🏆 TOP ${nb} + ${ns} added = ${nb + ns}`, es:`🏆 TOP ${nb} + ${ns} agregados = ${nb + ns}` }[L]
+          : { ko:`🏆 TOP ${nb.toLocaleString()} · 우리 매장`, en:`🏆 TOP ${nb} · This Store`, es:`🏆 TOP ${nb} · Esta Tienda` }[L];
+        try { applyI18N(); } catch(e){}
+      }
+      else if (!LIST) {
+        loadT1Add().then(ch => { if (ch) { try { render(); } catch(e){} } });
         // 🏆 2026-12-13 사장님 "TOP 5000 — Top 1000 에 ①②를 흡수해서 자연스럽게, 오늘부터 이걸 기본으로 매일 체크"
         //   = Top 1000 + 이 매장에서 한 박스가 6개월(26주) 안에 다 팔리는 상품 + 팔리지만 박스 개수 모르는 상품. 점검 기록은 그대로 inventory/top500.
         try {
@@ -1757,6 +1823,11 @@ window.hideItem = hideItem;
 //   DJ 만 보이는 [🏬 라우트로 보내기] → shareOrders/_items/<벤더__품번> (Route to Las Olas 경유 품목 · hollywood-route.html 의 makeHub 와 같은 모양)
 function addBtnHtml(p){
   const c = escHtml(p.code);
+  if (T1K && p.t1sent) return `<div class="add5k-tag">🏆 ${({ko:'사장님이 TOP 1000 에 넣음',en:'Sent to TOP 1000 by owner',es:'Enviado al TOP 1000'})[LANG]||'사장님이 TOP 1000 에 넣음'}${isDJme() ? ` · <a onclick="sendTop1000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
+  if (!LIST && !T1K && isDJme() && !p.base1k) return (isT1Sent(p.code)
+      ? `<button class="rbtn done" onclick="sendTop1000('${c}',0)">🏆 ${({ko:'TOP 1000 에 있음 ✓ (누르면 빼기)',en:'In TOP 1000 ✓ (tap to remove)',es:'En TOP 1000 ✓'})[LANG]||'TOP 1000 에 있음 ✓'}</button>`
+      : `<button class="rbtn" style="background:#b45309" onclick="sendTop1000('${c}',1)">🏆 ${({ko:'TOP 1000 으로 보내기',en:'Send to TOP 1000',es:'Enviar al TOP 1000'})[LANG]||'TOP 1000 으로 보내기'}</button>`)
+      + (p.add ? `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'} · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a></div>` : '');
   if (!LIST && p.add) return `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'}${canRouteNote() ? ` · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
   return '';
 }

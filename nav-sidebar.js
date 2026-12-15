@@ -89,6 +89,7 @@
     { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
+    { ic: '🏆', lbl: { ko:'TOP 1000 · 우리 매장', en:'TOP 1000 · This Store', es:'TOP 1000 · Esta Tienda' }, href: './top500.html?top=1000', highlight: true },   // 2026-12-14 사장님: 매장별 진짜 TOP 1000 + 내가 TOP 5000 에서 보낸 상품
     { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true },
     // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
     // 2026-12-13 사장님 최종: 세 개의 큰 테마 (매장마다 다름)
@@ -305,7 +306,9 @@
       const hrefFile = (it.href || '').split('/').pop().split('?')[0].toLowerCase();
       const hrefList = ((it.href || '').split('?')[1] || '').match(/(?:^|&)list=([^&]+)/);
       const hereList = (location.search.match(/[?&]list=([^&]+)/) || [])[1] || '';
-      const isActive = hrefFile && here === hrefFile && (hrefList ? hrefList[1] : '') === hereList;   // top500.html?list=… 세 메뉴 구분
+      const hrefTop = (((it.href || '').split('?')[1] || '').match(/(?:^|&)top=([^&]+)/) || [])[1] || '';
+      const hereTop = (location.search.match(/[?&]top=([^&]+)/) || [])[1] || '';
+      const isActive = hrefFile && here === hrefFile && (hrefList ? hrefList[1] : '') === hereList && hrefTop === hereTop;   // top500.html?list=… 세 메뉴 구분
       const tgt = it.target ? ` target="${it.target}"` : '';
       const hl = it.highlight ? ' style="font-weight:800;color:#1a5c3a"' : '';
       const cls = [];
