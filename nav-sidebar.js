@@ -95,9 +95,9 @@
     // 2026-12-13 사장님: "세 부류로만 정리해서 이름을 확 눈에 띄게" — ①②③ 번호 + 짧은 이름
     // 2026-12-13 사장님: ①② 는 TOP 5000 재고에 흡수 (메뉴에서 뺌 · 주소는 남김)
     // 2026-12-13 사장님 "이름이 이상해 · 숫자는 왜?" → 번호 빼고 쉬운 이름
-    { ic: '🐢', lbl: { ko:'느린 상품 · 라스올라스에서 받기', en:'Slow Sellers · Get from Las Olas', es:'Productos Lentos · Recibir de Las Olas' }, href: './top500.html?list=route', highlight: true, dj: true },   // 2026-12-13 사장님: 나만 보면 됨 + 여기서 라우트로 보내기
     { ic: '📊', lbl: { ko:'TOP 5000 추적', en:'TOP 5000 Tracker', es:'TOP 5000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-06 사장님: 점검했는지 → 오더했는지 → 진열·재고 크로스체크 + 담당 주간 서명
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
+    { ic: '🐢', lbl: { ko:'느린 상품 · 라스올라스에서 받기', en:'Slow Sellers · Get from Las Olas', es:'Productos Lentos · Recibir de Las Olas' }, href: './top500.html?list=route', highlight: true, dj: true },   // 2026-12-13 사장님: 나만 보면 됨 + 여기서 라우트로 보내기   // 2026-12-14 사장님: 주문 센터 밑으로
     // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Las Olas" — 지점별 경유 요청 모음·진행 추적·✅ Received
     { ic: '🏬', lbl: { ko:'Route to Las Olas', en:'Route to Las Olas', es:'Route to Las Olas' }, href: './hollywood-route.html', highlight: true },
     // 📅 2026-12-06 사장님: "이 란으로 엑스파이어리 트래커도 밑으로 모아줘 — 한번에 업무할 수 있도록" (Route to Las Olas ⛔ 오더 금지와 한 묶음)
