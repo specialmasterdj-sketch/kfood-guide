@@ -1114,7 +1114,17 @@ window.setLang = setLang;
 //   TOP 5000 을 만드는 모든 화면(top500 · top1000-track · top5000-board · hollywood-route)이 같은 목록을 읽는다
 let ADD = {};
 //   (페이지 맨 처음에 읽으면 로그인 토큰이 붙기 전이라 401 — 목록을 읽을 때마다 새로 읽는다)
-const loadAdd = () => fetch(`${FB_DB}/inventory/top5000Add.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j || !Object.keys(ADD).length) ADD = j || {}; }).catch(() => {});
+//   로그인 토큰이 늦게 붙으면 401 → 0.7초 간격으로 다시 읽고, 목록이 바뀌었으면 TOP 5000 을 다시 만든다
+async function loadAdd(n){
+  n = n || 0;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top5000Add.json?t=` + Date.now(), { cache:'no-store' });
+    if (r.ok) { const j = (await r.json()) || {}; const ch = Object.keys(j).sort().join() !== Object.keys(ADD).sort().join(); ADD = j; return ch; }
+  } catch(e){}
+  if (n < 10) { await new Promise(res => setTimeout(res, 700)); return loadAdd(n + 1); }
+  return false;
+}
+function kickAdd(){ loadAdd().then(ch => { if (ch && BRANCH) loadTop500().then(() => { try { render(); } catch(e){} }); }); }
 const isAdded = code => !!ADD['c' + String(code).replace(/\D/g, '')];
 async function addTop5000(code, on, sure){
   if (!canRouteNote()) return;
@@ -1160,7 +1170,7 @@ function xMenu(code){
 }
 window.xMenu = xMenu;
 async function loadTop500(){
-  await loadAdd();
+  kickAdd();
   // 지점별 데이터 — top1000/<BRANCH>.json (2026-12-02 사장님: 벨라 POS 기준 그로서리 Top 1000 — scripts/build_top1000.py).
   //   점검 기록(inventory/top500/…)은 바코드 키 그대로 이어진다. 없으면 빈 상태 + 안내.
   TOP500 = []; SALES_INDEX = {};
