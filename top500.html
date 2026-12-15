@@ -26,6 +26,8 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .topbar{background:linear-gradient(135deg,#1a5c3a,#2e7d32);color:#fff;padding:18px 20px;border-radius:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .topbar h1{font-size:1.3em;font-weight:900;letter-spacing:-.01em}
 .topbar .sub{font-size:.82em;opacity:.88;margin-top:2px}
+.add5k{display:block;width:100%;margin-top:6px;border:2px solid #ca8a04;background:#fef9c3;color:#713f12;border-radius:10px;padding:7px 6px;font-weight:900;font-size:.88em;cursor:pointer}
+.add5k-tag{margin-top:6px;font-size:.8em;font-weight:800;color:#854d0e;background:#fef9c3;border-radius:8px;padding:4px 8px}.add5k-tag a{color:#b91c1c;text-decoration:underline;cursor:pointer}
 .topbar .sub2{display:inline-block;margin-top:7px;background:#fef08a;color:#713f12;font-weight:900;font-size:.9em;padding:4px 12px;border-radius:9px}
 .time3{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}.time3 button{flex:1 1 0;min-width:150px;border:2px solid #1a5c3a;background:#fff;color:#1a5c3a;border-radius:12px;padding:8px 10px;font-weight:900;font-size:.92em;cursor:pointer}.time3 button.on{background:#1a5c3a;color:#fff}
 .topbar .head-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -1107,7 +1109,31 @@ function setLang(L){
 }
 window.setLang = setLang;
 
+// ⭐ 2026-12-14 사장님: "유명 제품이 1년 넘게 안 팔리는 것으로 분류돼 있다 — 내가 바로 TOP 5000 에 넣을 수 있게. 나와 김병호 전무만"
+//   inventory/top5000Add/c<바코드숫자> = { by, ts, name, code, br } · 전 지점 공통 · 쓰기 = DJ · 김병호 전무 (오더처 메모와 같은 권한)
+//   TOP 5000 을 만드는 모든 화면(top500 · top1000-track · top5000-board · hollywood-route)이 같은 목록을 읽는다
+let ADD = {};
+const ADD_P = fetch(`${FB_DB}/inventory/top5000Add.json?t=` + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.json() : null).then(j => { ADD = j || {}; }).catch(() => {});
+const isAdded = code => !!ADD['c' + String(code).replace(/\D/g, '')];
+async function addTop5000(code, on){
+  if (!canRouteNote()) return;
+  const p = TOP500.find(x => x.code === code) || {};
+  const Q = on ? ({ ko:'이 상품을 TOP 5000 에 넣을까요? (전 지점)\n느린 상품 목록에서는 빠집니다.', en:'Add this item to the TOP 5000? (all stores)\nIt leaves the Slow Sellers list.', es:'¿Agregar al TOP 5000? (todas las tiendas)' }[LANG])
+               : ({ ko:'TOP 5000 에서 뺄까요? (전 지점)\n원래 분류(느린 상품 등)로 돌아갑니다.', en:'Remove from the TOP 5000? (all stores)\nIt goes back to its original list.', es:'¿Quitar del TOP 5000? (todas las tiendas)' }[LANG]);
+  if (!confirm((p.name ? p.name + '\n\n' : '') + Q)) return;
+  const k = hideKey(code), val = on ? { by: ME.name || '', ts: Date.now(), name: p.name || '', code: String(code), br: BRANCH } : null;
+  try {
+    const r = await fetch(`${FB_DB}/inventory/top5000Add/${encodeURIComponent(k)}.json`, on ? { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(val) } : { method:'DELETE' });
+    if (!r.ok) throw new Error(r.status);
+    if (on) ADD[k] = val; else delete ADD[k];
+    if (!on && !LIST) TOP500 = TOP500.filter(x => !(x.add && x.code === code));
+    render();
+    showToast(on ? ({ ko:'⭐ TOP 5000 에 넣었습니다 (전 지점)', en:'⭐ Added to the TOP 5000 (all stores)', es:'⭐ Agregado al TOP 5000' }[LANG]) : ({ ko:'TOP 5000 에서 뺐습니다', en:'Removed from the TOP 5000', es:'Quitado del TOP 5000' }[LANG]));
+  } catch(e){ showToast((RNL[LANG] || RNL.ko).fail); }
+}
+window.addTop5000 = addTop5000;
 async function loadTop500(){
+  await ADD_P;
   // 지점별 데이터 — top1000/<BRANCH>.json (2026-12-02 사장님: 벨라 POS 기준 그로서리 Top 1000 — scripts/build_top1000.py).
   //   점검 기록(inventory/top500/…)은 바코드 키 그대로 이어진다. 없으면 빈 상태 + 안내.
   TOP500 = []; SALES_INDEX = {};
@@ -1144,7 +1170,7 @@ async function loadTop500(){
           if (rs.every(x => x.ok)) {
             const ds = await Promise.all(rs.map(x => x.json()));
             const have = new Set((d.items || []).map(p => p.code));
-            const ex = ds[0].items.concat(ds[1].items).filter(p => !have.has(p.code) && p.qty && (!p.pk || p.wkc == null || p.wkc <= 26))
+            const ex = ds[0].items.concat(ds[1].items).filter(p => !have.has(p.code) && ((p.qty && (!p.pk || p.wkc == null || p.wkc <= 26)) || (isAdded(p.code) && (p.add = 1))))
               .sort((a, b) => (b.qty || 0) - (a.qty || 0));
             const n0 = (d.items || []).length, q0 = (d.items || []).reduce((s, p) => s + (p.qty || 0), 0), r0 = (d.items || []).reduce((s, p) => s + (p.sbtls || 0), 0);
             if (d.coverageQty && q0) d.coverageQty *= 1 + ex.reduce((s, p) => s + (p.qty || 0), 0) / q0;
@@ -1418,7 +1444,7 @@ function renderCatBar(){
 }
 
 function render(){
-  if (LIST === 'route') TOP500 = TOP500.filter(p => !HIDE[hideKey(p.code)]);   // ✕ 로 뺀 상품
+  if (LIST === 'route') TOP500 = TOP500.filter(p => !HIDE[hideKey(p.code)] && !isAdded(p.code));   // ✕ 로 뺀 상품 · ⭐ TOP 5000 에 넣은 상품
   computeKpis();
   renderCatBar();
   const q = String(QUERY||'').trim().toLowerCase();
@@ -1692,6 +1718,12 @@ async function hideItem(code){
 window.hideItem = hideItem;
 // 🏬 2026-12-13 사장님 "느린 상품에서 언제든 라우트 라스올라스로 보낼 수 있는 기능 — 나만 보면 돼"
 //   DJ 만 보이는 [🏬 라우트로 보내기] → shareOrders/_items/<벤더__품번> (Route to Las Olas 경유 품목 · hollywood-route.html 의 makeHub 와 같은 모양)
+function addBtnHtml(p){
+  const c = escHtml(p.code);
+  if (LIST === 'route' && canRouteNote()) return `<button class="add5k" onclick="addTop5000('${c}',1)">⭐ ${({ko:'TOP 5000 에 넣기',en:'Add to TOP 5000',es:'Agregar al TOP 5000'})[LANG]||'TOP 5000 에 넣기'}</button>`;
+  if (!LIST && p.add) return `<div class="add5k-tag">⭐ ${({ko:'직접 넣은 상품',en:'Added by hand',es:'Agregado a mano'})[LANG]||'직접 넣은 상품'}${canRouteNote() ? ` · <a onclick="addTop5000('${c}',0)">${({ko:'빼기',en:'remove',es:'quitar'})[LANG]||'빼기'}</a>` : ''}</div>`;
+  return '';
+}
 function isDJme(){ return !!ME && String(ME.name || '').replace(/\./g, '').replace(/\s+/g, '').toUpperCase() === 'DJ'; }
 let HUBBC = null;   // 이미 경유 품목인 바코드(앞 0 뗀 숫자)
 function hubDigits(x){ return String(x || '').replace(/\D/g, '').replace(/^0+/, ''); }
@@ -1874,7 +1906,7 @@ function renderRow(p){
       <button class="mb ord ${mk==='ord'?'on':''}" onclick="setMark('${codeEsc}','ord')">${K.ord}</button>
     </div>${by}
     ${vendorLinks(p, mk==='none'?'crit':'')}
-    ${routeBtnHtml(p)}
+    ${routeBtnHtml(p)}${addBtnHtml(p)}
   </div>`;
 }
 
