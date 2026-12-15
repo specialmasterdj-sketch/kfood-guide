@@ -90,13 +90,13 @@
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
     { ic: '🏆', lbl: { ko:'TOP 1000 · 우리 매장', en:'TOP 1000 · This Store', es:'TOP 1000 · Esta Tienda' }, href: './top500.html?top=1000', highlight: true },   // 2026-12-14 사장님: 매장별 진짜 TOP 1000 + 내가 TOP 5000 에서 보낸 상품
-    { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true },
+    { ic: '📊', lbl: { ko:'TOP 1000 추적', en:'TOP 1000 Tracker', es:'TOP 1000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-14 사장님: TOP 5000 은 나만 → 추적은 TOP 1000 (우리 매장 TOP 1000 + 내가 보낸 상품) 기준, TOP 1000 바로 밑
+    { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true, dj: true },   // 🔒 2026-12-14 사장님: "이 5000은 나만 보이게"
     // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
     // 2026-12-13 사장님 최종: 세 개의 큰 테마 (매장마다 다름)
     // 2026-12-13 사장님: "세 부류로만 정리해서 이름을 확 눈에 띄게" — ①②③ 번호 + 짧은 이름
     // 2026-12-13 사장님: ①② 는 TOP 5000 재고에 흡수 (메뉴에서 뺌 · 주소는 남김)
     // 2026-12-13 사장님 "이름이 이상해 · 숫자는 왜?" → 번호 빼고 쉬운 이름
-    { ic: '📊', lbl: { ko:'TOP 5000 추적', en:'TOP 5000 Tracker', es:'TOP 5000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-06 사장님: 점검했는지 → 오더했는지 → 진열·재고 크로스체크 + 담당 주간 서명
     { ic: '🏪', lbl: { ko:'주문 센터',     en:'Order Center',  es:'Centro de Pedidos' }, href: './vendor-order-center.html' },
     { ic: '🐢', lbl: { ko:'느린 상품 · 라스올라스에서 받기', en:'Slow Sellers · Get from Las Olas', es:'Productos Lentos · Recibir de Las Olas' }, href: './top500.html?list=route', highlight: true, dj: true },   // 2026-12-13 사장님: 나만 보면 됨 + 여기서 라우트로 보내기   // 2026-12-14 사장님: 주문 센터 밑으로
     // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Las Olas" — 지점별 경유 요청 모음·진행 추적·✅ Received
