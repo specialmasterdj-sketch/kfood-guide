@@ -90,7 +90,7 @@
 
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
     { ic: '🏆', lbl: { ko:'TOP 1000 · 우리 매장', en:'TOP 1000 · This Store', es:'TOP 1000 · Esta Tienda' }, href: './top500.html?top=1000', highlight: true },   // 2026-12-14 사장님: 매장별 진짜 TOP 1000 + 내가 TOP 5000 에서 보낸 상품
-    { ic: '📊', lbl: { ko:'TOP 1000 추적', en:'TOP 1000 Tracker', es:'TOP 1000 Control' }, href: './top1000-track.html', highlight: true },   // 2026-12-14 사장님: TOP 5000 은 나만 → 추적은 TOP 1000 (우리 매장 TOP 1000 + 내가 보낸 상품) 기준, TOP 1000 바로 밑
+    { ic: '📊', lbl: { ko:'TOP 1000 추적', en:'TOP 1000 Tracker', es:'TOP 1000 Control' }, href: './top1000-track.html', highlight: true, own: true },   // 🔒 2026-12-14 사장님: 직원 매장 운영 = TOP 1000·주문센터·Route·유통기한·크레딧·상품 조회·인보이스 만   // 2026-12-14 사장님: TOP 5000 은 나만 → 추적은 TOP 1000 (우리 매장 TOP 1000 + 내가 보낸 상품) 기준, TOP 1000 바로 밑
     { ic: '🏆', lbl: { ko:'TOP 5000 재고',  en:'TOP 5000 Stock', es:'TOP 5000 Inventario' }, href: './top500.html', highlight: true, dj: true },   // 🔒 2026-12-14 사장님: "이 5000은 나만 보이게"
     // 2026-12-13 사장님: "탑 1000 밑으로 무조건 — 리스트 형식은 탑 1000 과 동일" — 같은 화면(top500.html?list=…)
     // 2026-12-13 사장님 최종: 세 개의 큰 테마 (매장마다 다름)
@@ -113,7 +113,7 @@
     // 🗑️ 2026-09-18 사장님 지시: 일일 평가(kimchi-opening-control) 폐기 — 실사용 0,
     //    부서별 일일 보고는 메인 앱(tasks/채팅)으로 통일.
     { ic: '📄', lbl: { ko:'인보이스',       en:'Invoices',       es:'Facturas' },         href: './invoice-to-excel.html' },
-    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true },
+    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만)
 
     { sec: { ko:'고객 멤버십', en:'Customer Rewards', es:'Lealtad' } },
     { ic: '💎', lbl: { ko:'멤버십 앱',     en:'Rewards App',  es:'App de Lealtad' },     href: 'https://specialmasterdj-sketch.github.io/kimchi-rewards/login.html', target: '_blank' },
