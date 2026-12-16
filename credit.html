@@ -273,6 +273,13 @@ const L = {
   rcNone:{ko:'이 단계에 상품이 없습니다',en:'Nothing at this step',es:'Nada en este paso'},
   rcClaim:{ko:'🧾 크레딧 요청',en:'🧾 Claim credit',es:'🧾 Reclamar'},
   rcSkip:{ko:'대상 아님',en:'Not creditable',es:'No aplica'},
+  // 📷 언제 찍어 올린 상품인지 — 벤더에게 요청할 때 "한 달 전 것인지 지난주 것인지" 알아야 한다 (2026-12-16)
+  rcAdded:{ko:'📷 등록 {d} ({a})',en:'📷 Added {d} ({a})',es:'📷 Registrado {d} ({a})'},
+  rcDisc:{ko:'폐기 {d}',en:'discarded {d}',es:'desechado {d}'},
+  agoToday:{ko:'오늘',en:'today',es:'hoy'},
+  agoDays:{ko:'{n}일 전',en:'{n}d ago',es:'hace {n} d'},
+  agoWeeks:{ko:'{n}주 전',en:'{n}w ago',es:'hace {n} sem'},
+  agoMonths:{ko:'{n}개월 전',en:'{n}mo ago',es:'hace {n} m'},
   rcUnskip:{ko:'↩ 되돌리기',en:'↩ Undo',es:'↩ Deshacer'},
   rcSkipAsk:{ko:'이 상품은 벤더 크레딧 대상이 아닌가요?\n사유를 적어주세요 (예: 자체 제조, 직접 구매):',en:'This item gets no vendor credit?\nReason (e.g. made in-house, bought retail):',es:'¿Este artículo no tiene crédito?\nMotivo:'},
   rcMore:{ko:'더 보기 ({n}개 남음)',en:'Show more ({n} left)',es:'Ver más ({n})'},
@@ -289,6 +296,13 @@ const L = {
 let LANG = (function(){ try { return localStorage.getItem('kimchi_lang') || 'ko'; } catch(e){ return 'ko'; } })();
 if (['ko','en','es'].indexOf(LANG) < 0) LANG = 'ko';
 function t(k, v){ const o = L[k]; let s = o ? (o[LANG] || o.ko) : k; if (v) for (const x in v) s = s.split('{'+x+'}').join(v[x]); return s; }
+// 📷 등록일(addedAt)·폐기일(discardedAt) 한 줄 — 없으면 빈 문자열
+function kmYmd(ms){ const d = new Date(ms); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function kmAgo(ms, now){ const n = Math.floor(((now||Date.now()) - ms) / 86400000);
+  if (n <= 0) return t('agoToday'); if (n < 14) return t('agoDays',{n:n}); if (n < 60) return t('agoWeeks',{n:Math.floor(n/7)}); return t('agoMonths',{n:Math.floor(n/30)}); }
+function kmWhenLine(x){ if (!x || !x.addedAt) return '';
+  return '<div style="font-size:.74em;color:#475569;font-weight:700;margin-top:2px">'+esc(t('rcAdded',{d:kmYmd(x.addedAt), a:kmAgo(x.addedAt)})) +
+    (x.addedBy ? ' · '+esc(x.addedBy) : '') + (x.discardedAt ? ' · '+esc(t('rcDisc',{d:kmYmd(x.discardedAt)})) : '') + '</div>'; }
 function esc(x){ return String(x==null?'':x).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function isBoss(){ const m = me(); return m.branch==='*' || ['OWNER','EXECUTIVE'].includes(m.role); }
 function me(){ try { return window.__currentUser || JSON.parse(localStorage.getItem('chat.me')||'{}'); } catch(e){ return {}; } }
@@ -796,6 +810,7 @@ function renderRecon(){
     const info = x.c ? ('🏢 '+esc(x.c.vendor)+' · '+statusChip(x.c)+(x.c.unit ? ' · '+usd(amtOf(x.c)) : '')+(x.c.origin ? ' · '+t('originTag',{b:esc(bname(x.c.origin.br))}) : '')) : (x.creditSkip ? '🚫 '+esc((x.creditSkip.why||'')+(x.creditSkip.by?' · '+x.creditSkip.by:'')) : '');
     return gh + '<div class="rc-row">'+ph+'<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+' · ×'+q +
       (x.status==='discarded' ? ' · ❌' : '') + (x.barcode ? ' · 🏷 '+esc(x.barcode) : '') + '</small>' +
+      kmWhenLine(x) +
       (!x.c && x._vs.length ? '<div><span class="vtag'+(x._g?' g':'')+'">🏢 '+esc(x._vs.join(' · '))+(x._g?' ('+t('vGuess')+')':'')+'</span></div>' +
         (x._vs.length > 1 ? '<div style="font-size:.72em;color:#b45309;font-weight:700;margin-top:2px">⚠️ '+t('vMulti')+'</div>' : '') : '') +
       (info ? '<div style="font-size:.9em;margin-top:2px">'+info+'</div>' : '') + '</div><div class="rc-acts">'+acts+'</div></div>';

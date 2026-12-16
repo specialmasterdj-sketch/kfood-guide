@@ -2,7 +2,7 @@
 // Strategy: network-first for HTML/JS/CSS so the user always gets the latest
 // deploy when online; cache-fallback lets the app open when offline. Static
 // assets (icons, manifest) are cache-first since they never change in-place.
-const CACHE = 'kmtools-v1310';   // 🔴 벤더 오더 센타: 직접 고른 게 아니면 항상 로그인 지점 (2026-12-15)
+const CACHE = 'kmtools-v1311';   // 📷 벤더 크레딧: 요청 대상 줄에 등록일(언제 찍어 올렸는지)·폐기일 표시
 // 버전 고정(불변) 크로스오리진 의존성 전용 — 앱 버전 바뀌어도 지우지 않음.
 // firebasejs 10.14.1 / pretendard@v1.3.9 처럼 URL 에 버전이 박힌 파일만 담는다.
 const CDN_CACHE = 'kmtools-cdn-v1';
