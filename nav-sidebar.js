@@ -113,7 +113,7 @@
     // 🗑️ 2026-09-18 사장님 지시: 일일 평가(kimchi-opening-control) 폐기 — 실사용 0,
     //    부서별 일일 보고는 메인 앱(tasks/채팅)으로 통일.
     { ic: '📄', lbl: { ko:'인보이스',       en:'Invoices',       es:'Facturas' },         href: './invoice-to-excel.html' },
-    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만)
+    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true, ownPlus: ['DANIELBANOS'] },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만) · 2026-12-16 사장님: 다니엘 바노스(HR)는 다시 보이게
 
     { sec: { ko:'고객 멤버십', en:'Customer Rewards', es:'Lealtad' } },
     { ic: '💎', lbl: { ko:'멤버십 앱',     en:'Rewards App',  es:'App de Lealtad' },     href: 'https://specialmasterdj-sketch.github.io/kimchi-rewards/login.html', target: '_blank' },
@@ -283,7 +283,7 @@
       if (it.sec) return true;
       if (it.payroll && !payrollOk) return false;
       if (it.mgr && !mgr) return false;
-      if (it.own && !isOwnerExec()) return false;   // 🔒 오너·전무 전용 (2026-07-14)
+      if (it.own && !isOwnerExec() && !(it.ownPlus && it.ownPlus.includes(_normName((_loadMe()||{}).name)))) return false;   // 🔒 오너·전무 전용 (2026-07-14) + 이름 예외(ownPlus)
       if (it.dj && !isDJ()) return false;   // 🔒 DJ 전용 (2026-12-13)
       return true;
     });
