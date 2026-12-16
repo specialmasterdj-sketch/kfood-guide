@@ -281,6 +281,10 @@ const L = {
   agoWeeks:{ko:'{n}주 전',en:'{n}w ago',es:'hace {n} sem'},
   agoMonths:{ko:'{n}개월 전',en:'{n}mo ago',es:'hace {n} m'},
   rcUnskip:{ko:'↩ 되돌리기',en:'↩ Undo',es:'↩ Deshacer'},
+  // ✅ 이미 요청해서 크레딧을 받은 상품 — 한 번 눌러 ① 목록에서 빼고, 기록(누가·언제·회사)은 ⑥ 에 남긴다 (2026-12-16)
+  rcGot:{ko:'✅ 받음',en:'✅ Received',es:'✅ Recibido'},
+  rcGotTag:{ko:'✅ 크레딧 받음',en:'✅ Credit received',es:'✅ Crédito recibido'},
+  rcGotToast:{ko:'받음으로 옮겼습니다 — ⑥ 에서 볼 수 있습니다',en:'Moved to received — see ⑥',es:'Movido a recibido — ver ⑥'},
   rcSkipAsk:{ko:'이 상품은 벤더 크레딧 대상이 아닌가요?\n사유를 적어주세요 (예: 자체 제조, 직접 구매):',en:'This item gets no vendor credit?\nReason (e.g. made in-house, bought retail):',es:'¿Este artículo no tiene crédito?\nMotivo:'},
   rcMore:{ko:'더 보기 ({n}개 남음)',en:'Show more ({n} left)',es:'Ver más ({n})'},
   rcOrphan:{ko:'트래커 밖에서 직접 기록한 크레딧 {n}건 (목록 아래)',en:'{n} credits recorded outside the tracker (list below)',es:'{n} créditos fuera del rastreador'},
@@ -714,7 +718,7 @@ function creditFor(id, p){
 }
 function trStage(id, p){
   const c = creditFor(id, p);
-  if (!c) return { st: p.creditSkip ? 7 : 1, c:null };
+  if (!c) return { st: p.creditGot ? 6 : (p.creditSkip ? 7 : 1), c:null };
   return { st: crStage(c), c };
 }
 // 크레딧 한 건의 단계 — 결제 차감이 끝이다
@@ -800,6 +804,7 @@ function renderRecon(){
     const q = (typeof x.discardQty === 'number' && x.discardQty >= 0) ? x.discardQty : (+x.qty||1);
     let acts = '';
     if (x.st === 1) acts = '<button class="btn sm r" onclick="claimFromTr(\''+x.id+'\')">'+t('rcClaim')+'</button>' +
+                           '<button class="btn sm g" onclick="trGot(\''+x.id+'\',1)">'+t('rcGot')+'</button>' +
                            '<button class="btn sm" onclick="trSkip(\''+x.id+'\',1)">'+t('rcSkip')+'</button>';
     else if (x.st === 2) acts = (!x.c.src ? '<button class="btn sm r" onclick="linkSrc(\''+x.c.id+'\')">'+t('srcBtn')+'</button>' : '') +
                                 (x.c.needQty ? '<button class="btn sm r" onclick="confirmQty(\''+x.c.id+'\')">'+t('qtyBtn')+'</button>' : '');
@@ -807,7 +812,8 @@ function renderRecon(){
     else if (x.st === 4) acts = (!x.c.invNo ? '<button class="btn sm" style="border-color:#7c3aed;color:#5b21b6" onclick="linkInvoice(\''+x.c.id+'\')">'+t('linkInv')+'</button>' : '') +
                                 (isBoss() ? '<button class="btn sm g" onclick="hqOk(\''+x.c.id+'\')">'+t('hqBtn')+'</button>' : '');
     else if (x.st === 7 && !x.c) acts = '<button class="btn sm" onclick="trSkip(\''+x.id+'\',0)">'+t('rcUnskip')+'</button>';
-    const info = x.c ? ('🏢 '+esc(x.c.vendor)+' · '+statusChip(x.c)+(x.c.unit ? ' · '+usd(amtOf(x.c)) : '')+(x.c.origin ? ' · '+t('originTag',{b:esc(bname(x.c.origin.br))}) : '')) : (x.creditSkip ? '🚫 '+esc((x.creditSkip.why||'')+(x.creditSkip.by?' · '+x.creditSkip.by:'')) : '');
+    else if (x.st === 6 && !x.c && x.creditGot) acts = '<button class="btn sm" onclick="trGot(\''+x.id+'\',0)">'+t('rcUnskip')+'</button>';
+    const info = x.c ? ('🏢 '+esc(x.c.vendor)+' · '+statusChip(x.c)+(x.c.unit ? ' · '+usd(amtOf(x.c)) : '')+(x.c.origin ? ' · '+t('originTag',{b:esc(bname(x.c.origin.br))}) : '')) : (x.creditGot ? esc(t('rcGotTag')+(x.creditGot.vendor?' · '+x.creditGot.vendor:'')+(x.creditGot.by?' · '+x.creditGot.by:'')+(x.creditGot.ts?' · '+kmYmd(x.creditGot.ts):'')) : (x.creditSkip ? '🚫 '+esc((x.creditSkip.why||'')+(x.creditSkip.by?' · '+x.creditSkip.by:'')) : ''));
     return gh + '<div class="rc-row">'+ph+'<div class="tx"><b>'+esc(x.name)+'</b><small>📅 '+esc(x.expiry||'')+' · ×'+q +
       (x.status==='discarded' ? ' · ❌' : '') + (x.barcode ? ' · 🏷 '+esc(x.barcode) : '') + '</small>' +
       kmWhenLine(x) +
@@ -832,6 +838,21 @@ window.trSkip = async (id, on) => {
     await window.__fb.update(window.__fb.ref(window.__fb.db, 'expiry/'+BRANCH+'/products/'+id), { creditSkip: val });
     if (TR && TR[id]) TR[id].creditSkip = val || undefined;
     renderRecon();
+  } catch(e){ alert('저장 실패: ' + (e.message||e)); }
+};
+// ✅ 받음 — 이미 벤더에게 요청해서 크레딧을 받은 상품. 상품 기록은 지우지 않고 표시만 남긴다(creditGot).
+//    ① 목록에서 빠지고 ⑥ 에 "크레딧 받음 · 회사 · 누가 · 날짜"로 남는다. ⑥ 에서 되돌릴 수 있다.
+window.trGot = async (id, on) => {
+  let val = null;
+  if (on){
+    let vendor = ''; try { vendor = (vendorList(Object.assign({ id }, TR[id])).vs || []).join(' · '); } catch(e){}
+    val = { by: me().name || '', ts: Date.now(), vendor };
+  }
+  try {
+    await window.__fb.update(window.__fb.ref(window.__fb.db, 'expiry/'+BRANCH+'/products/'+id), { creditGot: val });
+    if (TR && TR[id]) TR[id].creditGot = val || undefined;
+    renderRecon();
+    if (on) toast(t('rcGotToast'));
   } catch(e){ alert('저장 실패: ' + (e.message||e)); }
 };
 // 트래커 상품 → 크레딧 입력칸 미리 채우기 (사진·이름·바코드·유통기한·수량, 벤더는 바코드로 찾기)
