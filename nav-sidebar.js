@@ -97,7 +97,10 @@
     //    그 앱이 뒤로가기를 가로채 복귀 불가였음. 외부 앱은 반드시 새 창(_blank).
     // 🗑️ 2026-09-18 사장님 지시: 일일 평가(kimchi-opening-control) 폐기 — 실사용 0,
     //    부서별 일일 보고는 메인 앱(tasks/채팅)으로 통일.
-    { ic: '📄', lbl: { ko:'인보이스',       en:'Invoices',       es:'Facturas' },         href: './invoice-to-excel.html' },
+    // 🧾 2026-12-17: 이 자리의 '인보이스'는 엑셀 변환 앱(invoice-to-excel.html)으로 가고 있었다. 매장에서 접수 앱인 줄 알고
+    //    여기에 인보이스 사진을 올려(라스올라스 12/11·12/12·12/16) 본사 접수에 안 들어왔다. → 이 자리를 '인보이스 접수'로 바꾼다.
+    //    변환 앱은 지우지 않고 메뉴에서만 숨김 (주소로는 열림: ./invoice-to-excel.html)
+    { ic: '🧾', lbl: { ko:'인보이스 접수',  en:'Invoice Intake', es:'Recepción de Facturas' }, href: './invoice-upload.html' },
     { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true, ownPlus: ['DANIELBANOS','KWANGHONOH','노광호','HAN','ANAPALACIO','HKIM'] },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만) · 2026-12-16 사장님: 라스올라스 스토어 매니저 다니엘 바노스 + 돕는 노광호 부장은 보이게 · 2026-12-17: 마이애미 HAN·Ana Palacio, 할리우드 h.kim 도 지출 기록하도록 보이게
 
     { sec: { ko:'커뮤니케이션', en:'Communication', es:'Comunicación' } },
