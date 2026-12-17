@@ -36,7 +36,10 @@
       '#kmBackBar{display:flex;gap:8px;align-items:center;min-height:50px;box-sizing:border-box;padding:4px 12px;background:#fff;border-bottom:1px solid #e8eceb;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif;position:relative;z-index:5}' +
       '#kmBackBar .km-home-wrap{flex-direction:row!important;gap:6px!important;align-items:center}' +
-      '@media(max-width:760px){body.km-bb-nav{padding-top:0!important}body.km-bb-nav #kmBackBar{padding-left:60px}}' +
+      '@media(max-width:760px){body.km-bb-nav{padding-top:0!important}body.km-bb-nav #kmBackBar{padding-left:60px}' +
+      // 폰은 자리가 좁다 — '←' 만 남기고, 오른쪽에 떠 있는 KO/EN/ES 는 조금 작게 해서 '🏠 첫 화면' 을 가리지 않게
+      '#kmBackBtn .t{display:none}#kmBackBar button#kmBackBtn{padding:5px 11px}' +
+      'body.km-bb-nav .km-navlang{transform:scale(.86);transform-origin:right top}}' +
       '#kmBackBar button{display:inline-flex;align-items:center;gap:4px;border:1px solid #d1d5db;background:#fff;color:#1a5c3a;' +
       'border-radius:16px;padding:5px 12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.2}' +
       '#kmBackBar button:hover{border-color:#1a5c3a}' +
@@ -45,7 +48,7 @@
     document.head.appendChild(css);
     var bar = document.createElement('div');
     bar.id = 'kmBackBar';
-    bar.innerHTML = '<button type="button" id="kmBackBtn" aria-label="' + L[0] + '">← ' + L[0] + '</button>' +
+    bar.innerHTML = '<button type="button" id="kmBackBtn" aria-label="' + L[0] + '">← <span class="t">' + L[0] + '</span></button>' +
                     '<img class="brand-logo" id="kmBarLogo" src="./pwa-assets/kimchi-text-logo.png?v=2" alt="KIMCHI MART">';
     document.body.insertBefore(bar, document.body.firstChild);
     // 왼쪽 메뉴(nav-sidebar.js)가 있는 화면 표시 — 폰에서 ☰ 자리와 위쪽 빈칸 처리용

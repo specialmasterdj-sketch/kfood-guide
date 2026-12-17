@@ -276,7 +276,7 @@
   //   자기 윗줄이 따로 있는 첫 화면(tasks)·채팅(chat)과 홈(hub·apps)은 뺀다.
   if (!/^(tasks|chat|hub|apps|auth|index)\.html$/.test(here) && !document.querySelector('script[src*="km-back-button.js"]')) {
     const kbb = document.createElement('script');
-    kbb.src = './km-back-button.js?v=6';
+    kbb.src = './km-back-button.js?v=7';
     document.head.appendChild(kbb);
   }
 
