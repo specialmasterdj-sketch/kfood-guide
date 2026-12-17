@@ -2,7 +2,7 @@
 // Strategy: network-first for HTML/JS/CSS so the user always gets the latest
 // deploy when online; cache-fallback lets the app open when offline. Static
 // assets (icons, manifest) are cache-first since they never change in-place.
-const CACHE = 'kmtools-v1321';   // 🏠 홈 단추 글씨 통일: '홈으로' → '첫 화면' (사이드바와 같게)
+const CACHE = 'kmtools-v1322';   // 🏠 첫 화면 단추: 내 업무에선 새로고침 없이 맨 위로 (흔들림 수정) · 윗줄 KIMCHI 로고
 // 버전 고정(불변) 크로스오리진 의존성 전용 — 앱 버전 바뀌어도 지우지 않음.
 // firebasejs 10.14.1 / pretendard@v1.3.9 처럼 URL 에 버전이 박힌 파일만 담는다.
 const CDN_CACHE = 'kmtools-cdn-v1';

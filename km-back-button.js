@@ -46,7 +46,7 @@
     // 로고를 눌러 앱 모음으로 가는 일과 그 밑의 '홈으로' 글자는 km-home-logo.js 가 붙인다.
     if (!document.querySelector('script[src*="km-home-logo.js"]')){
       var js = document.createElement('script');
-      js.src = './km-home-logo.js?v=7';
+      js.src = './km-home-logo.js?v=8';
       document.head.appendChild(js);
     }
   }

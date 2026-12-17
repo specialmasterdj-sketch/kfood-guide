@@ -85,6 +85,14 @@
     var a = document.createElement('a');
     a.className = 'km-home-wrap';
     a.href = './tasks.html';
+    // 🩹 2026-12-17 사장님 "누르면 에러나고 화면이 흔들려" — 이미 첫 화면(tasks.html)이면 다시 불러오지 않고
+    //   맨 위로 올리고 '내 업무' 로만 돌린다 (통째 새로고침이 흔들림·로그인 재확인의 원인)
+    a.addEventListener('click', function(ev){
+      if (page !== 'tasks.html') return;
+      ev.preventDefault();
+      try { if (typeof window.switchTab === 'function') window.switchTab('emp'); } catch(_){}
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch(_){ window.scrollTo(0, 0); }
+    });
 
     parent.insertBefore(a, el);        // 로고가 있던 자리에 그대로 둔다
     a.appendChild(el);
