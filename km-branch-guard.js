@@ -194,6 +194,9 @@
     //   다음에 또 다른 지점을 보면 그대로 다시 떴다 — 그래서 매일 떴다.
     //   ⚠ 전 지점 권한자는 애초에 '틀린 매장' 이란 게 없다. 필요하면 #branch 로 직접 열 수 있다.
     if (String(server || '').trim() === '*') return;
+    // 👑 2026-12-17 사장님 "오너는 오너야" — 등록이 '*' 가 아니어도 오너·전무 직급이면 띠를 띄우지 않는다
+    //   (DJ 화면: hub=LASOLAS · me=MIAMI · 등록 없음 → 'Wrong store selected' 가 떴다)
+    try { var __mo = meObj(); if (__mo && /OWNER|EXECUTIVE|오너|사장|대표|전무/i.test(String(__mo.role || ''))) return; } catch(e){}
 
     var s = state();
     var cs = canon(server), ch = canon(s.hub), cm = canon(s.me), ck = canon(s.km);
