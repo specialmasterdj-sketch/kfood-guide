@@ -37,6 +37,30 @@ function openAccountCard(m){
   var brOpts = BRANCHES.filter(function(b){ return b.id !== 'WEST_PALM'; }).map(function(b){
     return '<option value="' + b.id + '"' + (m && m.branch === b.id ? ' selected' : '') + '>' + esc(b[L] || b.en) + '</option>'; }).join('');
   var brName = (BRANCHES.find(function(b){ return m && b.id === m.branch; }) || {})[L] || (m && m.branch) || '';
+  // 👑 2026-12-17 사장님 "그냥 오너는 오너야" — 오너·임원에게는 로그인 카드 대신 '보는 매장' 버튼만. 누르면 바로 바뀜.
+  if (roam) {
+    var btns = BRANCHES.map(function(b){
+      var on = m && m.branch === b.id;
+      return '<button data-br="' + b.id + '" style="display:block;width:100%;margin-top:8px;padding:13px;border-radius:12px;font-size:16px;font-weight:800;font-family:inherit;cursor:pointer;' +
+        (on ? 'background:#0f3d28;color:#fff;border:0' : 'background:#fff;color:#0f3d28;border:1.5px solid #cbd5e1') + '">' + (on ? '✓ ' : '') + esc(b[L] || b.en) + '</button>';
+    }).join('');
+    ov.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:340px;width:100%;padding:18px 18px 16px;font-family:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25)">' +
+      '<div style="font-size:15px;font-weight:900;color:#0f3d28">📍 ' + T('보는 매장', 'Store to view', 'Tienda a ver') + '</div>' + btns + '</div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
+    ov.querySelectorAll('button[data-br]').forEach(function(bt){
+      bt.onclick = function(){
+        var v = bt.getAttribute('data-br');
+        if (m && v !== m.branch){
+          var me2 = loadMe() || {}; me2.branch = v;
+          try { localStorage.setItem('chat.me', JSON.stringify(me2)); localStorage.setItem('hub.branch', v); localStorage.setItem('km_branch', v); } catch(_){}
+          try { window.dispatchEvent(new Event('km-identity-changed')); } catch(_){}
+        }
+        ov.remove();
+      };
+    });
+    return;
+  }
   ov.innerHTML =
     '<div style="background:#fff;border-radius:16px;max-width:360px;width:100%;padding:22px 20px;font-family:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25)">' +
       '<div style="font-size:12px;font-weight:800;color:#64748b;margin-bottom:6px">🔐 ' + T('로그인한 계정', 'Signed in as', 'Sesión iniciada como') + '</div>' +
