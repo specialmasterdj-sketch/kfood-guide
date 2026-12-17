@@ -73,21 +73,6 @@
     // 별도 앱으로 분리 운영 — 매니저는 직접 URL 북마크로 접근.
     // (./payroll.html?type=cash · ./payroll.html?type=cpa)
 
-    { sec: { ko:'커뮤니케이션', en:'Communication', es:'Comunicación' } },
-    { ic: '📹', lbl: { ko:'화상 회의',     en:'Video meeting',  es:'Reunión por video' }, href: './meet.html', highlight: true },
-    { ic: '💬', lbl: { ko:'일일 업무 보고', en:'Daily Work Report', es:'Reporte diario' },              href: './chat.html', primary: true, badge: 'chat' },
-    { ic: '📨', lbl: { ko:'HR 건의',      en:'HR Inquiry',     es:'Consulta RH' },        href: './chat.html?room=hr_inquiries' },
-    // 🚨 2026-11-20 사장님: 긴급 상황일 때만 — 모든 직원이 HQ 매니저 마이클(사장님 비서실장)에게 문자 — 누르면 폰 문자앱이 열림
-    { ic: '🚨', lbl: { ko:'긴급 시에만: 마이클 문자', en:'Emergency only: Text Michael', es:'Solo emergencias: Texto a Michael' }, href: 'sms:+17869331688', highlight: true },
-    { ic: '📢', lbl: { ko:'공지 / Updates', en:'Announcements', es:'Anuncios' },         href: './updates.html', badge: 'updates' },
-    // 🗑️ 2026-10-25 사장님 '없애줘': 온도 관리(Temp tracker) 메뉴 제거 — temp.html·기록은 보존
-    { ic: '📦', lbl: { ko:'입고 스캔',       en:'Receiving scan', es:'Escaneo entrada' }, href: './receiving-scan.html', highlight: true },
-    { ic: '👥', lbl: { ko:'직원 승인',       en:'Approvals',      es:'Aprobaciones' },    href: './approve.html', mgr: true },
-    { ic: '📇', lbl: { ko:'직원 디렉토리',   en:'Staff Directory', es:'Directorio' },      href: './hub.html#directory', mgr: true },
-    { ic: '🏆', lbl: { ko:'활동 순위',       en:'Leaderboard',    es:'Clasificación' },   href: './leaderboard.html', own: true },
-    // 📊 2026-10-24 사장님: 지점별 일일 보고 했는지 한눈에 — 수퍼바이저 이상 (페이지 자체도 게이트)
-    { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
-
     { sec: { ko:'매장 운영', en:'Operations', es:'Operaciones' } },
     { ic: '🏆', lbl: { ko:'Must-Stock Items', en:'Must-Stock Items', es:'Must-Stock Items' }, href: './top500.html?top=1000', highlight: true },   // 2026-12-14 사장님: 매장별 진짜 TOP 1000 + 내가 TOP 5000 에서 보낸 상품
     { ic: '📊', lbl: { ko:'Must-Stock Items 추적', en:'Must-Stock Items Tracker', es:'Control Must-Stock Items' }, href: './top1000-track.html', highlight: true, own: true },   // 🔒 2026-12-14 사장님: 직원 매장 운영 = TOP 1000·주문센터·Route·유통기한·크레딧·상품 조회·인보이스 만   // 2026-12-14 사장님: TOP 5000 은 나만 → 추적은 TOP 1000 (우리 매장 TOP 1000 + 내가 보낸 상품) 기준, TOP 1000 바로 밑
@@ -114,6 +99,21 @@
     //    부서별 일일 보고는 메인 앱(tasks/채팅)으로 통일.
     { ic: '📄', lbl: { ko:'인보이스',       en:'Invoices',       es:'Facturas' },         href: './invoice-to-excel.html' },
     { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true, ownPlus: ['DANIELBANOS','KWANGHONOH','노광호','HAN','ANAPALACIO','HKIM'] },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만) · 2026-12-16 사장님: 라스올라스 스토어 매니저 다니엘 바노스 + 돕는 노광호 부장은 보이게 · 2026-12-17: 마이애미 HAN·Ana Palacio, 할리우드 h.kim 도 지출 기록하도록 보이게
+
+    { sec: { ko:'커뮤니케이션', en:'Communication', es:'Comunicación' } },
+    { ic: '📹', lbl: { ko:'화상 회의',     en:'Video meeting',  es:'Reunión por video' }, href: './meet.html', highlight: true },
+    { ic: '💬', lbl: { ko:'일일 업무 보고', en:'Daily Work Report', es:'Reporte diario' },              href: './chat.html', primary: true, badge: 'chat' },
+    { ic: '📨', lbl: { ko:'HR 건의',      en:'HR Inquiry',     es:'Consulta RH' },        href: './chat.html?room=hr_inquiries' },
+    // 🚨 2026-11-20 사장님: 긴급 상황일 때만 — 모든 직원이 HQ 매니저 마이클(사장님 비서실장)에게 문자 — 누르면 폰 문자앱이 열림
+    { ic: '🚨', lbl: { ko:'긴급 시에만: 마이클 문자', en:'Emergency only: Text Michael', es:'Solo emergencias: Texto a Michael' }, href: 'sms:+17869331688', highlight: true },
+    { ic: '📢', lbl: { ko:'공지 / Updates', en:'Announcements', es:'Anuncios' },         href: './updates.html', badge: 'updates' },
+    // 🗑️ 2026-10-25 사장님 '없애줘': 온도 관리(Temp tracker) 메뉴 제거 — temp.html·기록은 보존
+    { ic: '📦', lbl: { ko:'입고 스캔',       en:'Receiving scan', es:'Escaneo entrada' }, href: './receiving-scan.html', highlight: true },
+    { ic: '👥', lbl: { ko:'직원 승인',       en:'Approvals',      es:'Aprobaciones' },    href: './approve.html', mgr: true },
+    { ic: '📇', lbl: { ko:'직원 디렉토리',   en:'Staff Directory', es:'Directorio' },      href: './hub.html#directory', mgr: true },
+    { ic: '🏆', lbl: { ko:'활동 순위',       en:'Leaderboard',    es:'Clasificación' },   href: './leaderboard.html', own: true },
+    // 📊 2026-10-24 사장님: 지점별 일일 보고 했는지 한눈에 — 수퍼바이저 이상 (페이지 자체도 게이트)
+    { ic: '📊', lbl: { ko:'일일 보고 현황',  en:'Report Status',  es:'Estado de Reportes' }, href: './report-board.html', mgr: true },
 
     { sec: { ko:'고객 멤버십', en:'Customer Rewards', es:'Lealtad' } },
     { ic: '💎', lbl: { ko:'멤버십 앱',     en:'Rewards App',  es:'App de Lealtad' },     href: 'https://specialmasterdj-sketch.github.io/kimchi-rewards/login.html', target: '_blank' },
