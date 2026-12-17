@@ -75,7 +75,7 @@
 
     { sec: { ko:'커뮤니케이션', en:'Communication', es:'Comunicación' } },
     { ic: '📹', lbl: { ko:'화상 회의',     en:'Video meeting',  es:'Reunión por video' }, href: './meet.html', highlight: true },
-    { ic: '💬', lbl: { ko:'채팅',         en:'Chat',           es:'Chat' },              href: './chat.html', primary: true, badge: 'chat' },
+    { ic: '💬', lbl: { ko:'일일 업무 보고', en:'Daily Work Report', es:'Reporte diario' },              href: './chat.html', primary: true, badge: 'chat' },
     { ic: '📨', lbl: { ko:'HR 건의',      en:'HR Inquiry',     es:'Consulta RH' },        href: './chat.html?room=hr_inquiries' },
     // 🚨 2026-11-20 사장님: 긴급 상황일 때만 — 모든 직원이 HQ 매니저 마이클(사장님 비서실장)에게 문자 — 누르면 폰 문자앱이 열림
     { ic: '🚨', lbl: { ko:'긴급 시에만: 마이클 문자', en:'Emergency only: Text Michael', es:'Solo emergencias: Texto a Michael' }, href: 'sms:+17869331688', highlight: true },
