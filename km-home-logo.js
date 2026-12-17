@@ -22,7 +22,7 @@
   var page = (location.pathname.split('/').pop() || '').toLowerCase();
   if (/^(apps|auth)\.html$/.test(page)) return;      // 앱 모음 자신과 로그인 화면은 뺀다
 
-  var WORD = { ko:'홈으로',             en:'Home',                  es:'Inicio' };
+  var WORD = { ko:'첫 화면',            en:'Home',                  es:'Inicio' };
   var TIP  = { ko:'첫 화면(내 업무)으로 갑니다', en:'Go to the main screen (My Tasks)', es:'Ir a la pantalla principal (Mis tareas)' };
 
   // 앱마다 언어를 담아 두는 칸 이름이 조금씩 다르다 — 쓰이는 것을 차례로 본다.
