@@ -271,6 +271,15 @@
 
   const here = location.pathname.split('/').pop().toLowerCase() || 'index.html';
 
+  // 📏 2026-12-17 사장님 "화면마다 윗부분이 다 달라 들쭉날쭉, 폰에서 위아래 빈칸" →
+  //   왼쪽 메뉴가 있는 모든 화면에 같은 맨 윗줄(← 뒤로 · KIMCHI 🏠 첫 화면, km-back-button.js)을 붙인다.
+  //   자기 윗줄이 따로 있는 첫 화면(tasks)·채팅(chat)과 홈(hub·apps)은 뺀다.
+  if (!/^(tasks|chat|hub|apps|auth|index)\.html$/.test(here) && !document.querySelector('script[src*="km-back-button.js"]')) {
+    const kbb = document.createElement('script');
+    kbb.src = './km-back-button.js?v=6';
+    document.head.appendChild(kbb);
+  }
+
   const aside = document.createElement('aside');
   aside.className = 'km-navside';
 
