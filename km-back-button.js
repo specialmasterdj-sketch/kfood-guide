@@ -29,8 +29,14 @@
     if (!document.body || document.getElementById('kmBackBar')) return;
     var css = document.createElement('style');
     css.textContent =
-      '#kmBackBar{display:flex;gap:6px;align-items:center;padding:6px 10px;background:#f8faf9;border-bottom:1px solid #e5e7eb;' +
+      // 📏 2026-12-17 사장님 "화면마다 윗부분이 다 달라 들쭉날쭉, 폰에서 위아래 빈칸" → 모든 화면 맨 윗줄을
+      //   첫 화면(tasks.html .topbar)과 같은 규격으로: 흰 바탕 · 높이 50px · 로고와 '🏠 첫 화면'은 가로 한 줄.
+      //   폰(≤760px)에서 왼쪽 메뉴(☰)가 있는 화면은 ☰ 가 이 줄 왼쪽에 들어오도록 58px 비우고,
+      //   nav-sidebar 가 주던 위쪽 빈칸(60px)은 없앤다 (줄이 두 번 쌓이던 원인).
+      '#kmBackBar{display:flex;gap:8px;align-items:center;min-height:50px;box-sizing:border-box;padding:4px 12px;background:#fff;border-bottom:1px solid #e8eceb;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif;position:relative;z-index:5}' +
+      '#kmBackBar .km-home-wrap{flex-direction:row!important;gap:6px!important;align-items:center}' +
+      '@media(max-width:760px){body.km-bb-nav{padding-top:0!important}body.km-bb-nav #kmBackBar{padding-left:60px}}' +
       '#kmBackBar button{display:inline-flex;align-items:center;gap:4px;border:1px solid #d1d5db;background:#fff;color:#1a5c3a;' +
       'border-radius:16px;padding:5px 12px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;line-height:1.2}' +
       '#kmBackBar button:hover{border-color:#1a5c3a}' +
@@ -42,6 +48,16 @@
     bar.innerHTML = '<button type="button" id="kmBackBtn" aria-label="' + L[0] + '">← ' + L[0] + '</button>' +
                     '<img class="brand-logo" id="kmBarLogo" src="./pwa-assets/kimchi-text-logo.png?v=2" alt="KIMCHI MART">';
     document.body.insertBefore(bar, document.body.firstChild);
+    // 왼쪽 메뉴(nav-sidebar.js)가 있는 화면 표시 — 폰에서 ☰ 자리와 위쪽 빈칸 처리용
+    if (document.querySelector('script[src*="nav-sidebar.js"]')) document.body.classList.add('km-bb-nav');
+    // 화면마다 body 안쪽 여백(padding)이 달라 줄이 둥둥 떠 보이던 것 → 그 여백만큼 당겨 화면 맨 위·양옆에 딱 붙인다
+    //   (margin 은 건드리지 않는다 — PC 왼쪽 메뉴 200px 자리는 body margin 이라 그대로 둔다)
+    try {
+      var cs = getComputedStyle(document.body);
+      var pt = parseFloat(cs.paddingTop) || 0, pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+      if (pt || pl || pr) bar.style.margin = (-pt) + 'px ' + (-pr) + 'px 0 ' + (-pl) + 'px';
+      if (pt) bar.style.marginBottom = Math.min(pt, 12) + 'px';
+    } catch(_){}
     document.getElementById('kmBackBtn').onclick = goBack;
     // 로고를 눌러 앱 모음으로 가는 일과 그 밑의 '홈으로' 글자는 km-home-logo.js 가 붙인다.
     if (!document.querySelector('script[src*="km-home-logo.js"]')){
