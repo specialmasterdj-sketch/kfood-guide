@@ -4903,7 +4903,10 @@ function _isLeadershipName(nm){
 //   부사수퍼바이저/사무직이 task 자작·발송하던 문제 차단). 인원 부족 지점은 rank 예외 대신
 //   특정 수퍼바이저급 직원을 이름 허용목록(TASK_ASSIGN_ALLOW_BY_BRANCH)에 추가해 처리.
 //   (rank 기준: OWNER 100 / MANAGER 90 / ASST MGR 80 / SENIOR SUP 70 / SUPERVISOR 60 / VICE SUP 50)
-const ASSIGN_RANK_MIN_DEFAULT = 60;
+// ✅ 2026-12-17 사장님 지시: "일반 직원을 제외한 모든 바이스 수퍼바이저급 이상은 평직원·파트타이머에게 업무 지시를 내릴 수 있게"
+//   → 최소 직급 50(VICE SUPERVISOR)으로 내림 · 코럴 스프링스 3명 잠금(TASK_ASSIGN_ONLY_BY_BRANCH)도 풀어 전 지점 같은 규칙
+//   → 받는 사람은 자기보다 낮은 직급만 (오너·임원·HR 지정인은 제한 없음) — loadAssignEmployees
+const ASSIGN_RANK_MIN_DEFAULT = 50;
 const ASSIGN_RANK_MIN_BY_BRANCH = {};   // 전 지점 60(수퍼바이저)+ 통일 (Coral 50 예외 제거)
 function assignRankMin(branch){
   const v = ASSIGN_RANK_MIN_BY_BRANCH[branch];
@@ -4941,7 +4944,7 @@ function _assignAllowByBranchName(){
 //   ※ 풀네임 정확일치만 (2026-06-15 사장님 지시 — 부분일치는 동명이인 오허용 위험).
 //   명단 직원 교체 시 이 목록만 수정하면 됨. 목록 없는 지점은 기존 rank 규칙 그대로.
 const TASK_ASSIGN_ONLY_BY_BRANCH = {
-  'CORAL_SPRINGS': ['kwangho noh', 'micaela vargas', 'brandon amaguana'],
+  // 'CORAL_SPRINGS': ['kwangho noh', 'micaela vargas', 'brandon amaguana'],   // 2026-12-17 사장님 지시로 잠금 해제 (바이스 수퍼바이저 이상 전원)
 };
 // 🎭 2026-07-11 전무님 지시: HR MANAGER 페르소나 — 상징 직책(스케줄의 0h HR MANAGER 항목).
 //   오너/임원 + 아래 지정 인물은 ①전 지점 발송 가능(코럴 잠금 포함 통과) ②"🎭 HR 모드"
@@ -13912,6 +13915,12 @@ async function loadAssignEmployees(branchId){
           headers: { 'Content-Type': 'application/json' }
         }).then(() => console.log('[force-sr-sup] Firebase 정정 완료:', branchId))
           .catch(e => console.warn('[force-sr-sup] Firebase PUT 실패 — UI 만 정정', e));
+      }
+      // ✅ 2026-12-17 사장님: 업무는 아랫사람(평직원·파트타이머 등 자기보다 낮은 직급)에게만 — 오너·임원·HR 지정인은 제한 없음
+      if (!(isOwner() || isHrPersonaEligible())) {
+        const _myRank = _roleRank(me && me.role);
+        const _myN = String((me && me.name) || '').toLowerCase().trim();
+        _emps = _emps.filter(e => e && (_roleRank(e.role) < _myRank || String(e.name || '').toLowerCase().trim() === _myN));
       }
       const grouped = {};
       _emps.forEach(e => { (grouped[e.role||'기타'] = grouped[e.role||'기타'] || []).push(e); });
