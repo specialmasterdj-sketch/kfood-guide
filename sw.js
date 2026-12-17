@@ -2,7 +2,7 @@
 // Strategy: network-first for HTML/JS/CSS so the user always gets the latest
 // deploy when online; cache-fallback lets the app open when offline. Static
 // assets (icons, manifest) are cache-first since they never change in-place.
-const CACHE = 'kmtools-v1323';   // 📱 폰 윗줄 언어 단추 되살림 (상품조회 🔎·이름 동그라미로 자리 만듦)
+const CACHE = 'kmtools-v1324';   // 💸 지점 지출 메뉴: 마이애미 HAN·Ana Palacio, 할리우드 h.kim 보이게 · nav v51
 // 버전 고정(불변) 크로스오리진 의존성 전용 — 앱 버전 바뀌어도 지우지 않음.
 // firebasejs 10.14.1 / pretendard@v1.3.9 처럼 URL 에 버전이 박힌 파일만 담는다.
 const CDN_CACHE = 'kmtools-cdn-v1';

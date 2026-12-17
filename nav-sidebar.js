@@ -113,7 +113,7 @@
     // 🗑️ 2026-09-18 사장님 지시: 일일 평가(kimchi-opening-control) 폐기 — 실사용 0,
     //    부서별 일일 보고는 메인 앱(tasks/채팅)으로 통일.
     { ic: '📄', lbl: { ko:'인보이스',       en:'Invoices',       es:'Facturas' },         href: './invoice-to-excel.html' },
-    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true, ownPlus: ['DANIELBANOS','KWANGHONOH','노광호'] },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만) · 2026-12-16 사장님: 라스올라스 스토어 매니저 다니엘 바노스 + 돕는 노광호 부장은 보이게
+    { ic: '💸', lbl: { ko:'지점 지출',      en:'Branch Expenses', es:'Gastos de Sucursal' }, href: './expense-log.html', mgr: true, own: true, ownPlus: ['DANIELBANOS','KWANGHONOH','노광호','HAN','ANAPALACIO','HKIM'] },   // 🔒 2026-12-14 사장님: 직원 메뉴에서 뺌 (오너·전무만) · 2026-12-16 사장님: 라스올라스 스토어 매니저 다니엘 바노스 + 돕는 노광호 부장은 보이게 · 2026-12-17: 마이애미 HAN·Ana Palacio, 할리우드 h.kim 도 지출 기록하도록 보이게
 
     { sec: { ko:'고객 멤버십', en:'Customer Rewards', es:'Lealtad' } },
     { ic: '💎', lbl: { ko:'멤버십 앱',     en:'Rewards App',  es:'App de Lealtad' },     href: 'https://specialmasterdj-sketch.github.io/kimchi-rewards/login.html', target: '_blank' },
