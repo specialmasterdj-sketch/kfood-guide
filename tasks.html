@@ -9854,6 +9854,11 @@ function renderTaskCard(t){
     }
   }
   else actions = `<button class="btn warn" onclick="startTask('${t.id}','${t.branchId}')">${labels.start[LANG]}</button> <button class="btn sec" onclick="openDoneModal('${t.id}','${t.branchId}')">${labels.quick[LANG]}</button>`;
+  // ↪ 2026-12-17 사장님: 상사에게 받은 업무를 부하 직원에게 또 다른 업무로 내려줄 수 있게 (업무를 줄 수 있는 사람만, 아직 안 끝난 업무)
+  if (status !== 'completed' && typeof canAssignTask === 'function' && canAssignTask()) {
+    const _dl = LANG==='en' ? '↪ Pass to my team' : LANG==='es' ? '↪ Pasar a mi equipo' : '↪ 부하 직원에게 맡기기';
+    actions += ` <button class="btn" style="background:#5b21b6;color:#fff" onclick="delegateTask('${t.id}','${t.branchId}')">${_dl}</button>`;
+  }
   // 🔗 외부 앱 연결 — task 에 appLink 가 있으면 클릭으로 해당 앱으로 이동.
   // renderTaskCard 안에서는 파라미터 t 가 task 객체라서 i18n t() 함수가 가려짐 →
   // 라벨은 인라인 fallback 으로 처리.
@@ -13788,6 +13793,21 @@ function getAssignPoints(){
 }
 window.getAssignPoints = getAssignPoints;
 
+// ↪ 2026-12-17 사장님: 받은 업무 → 부하 직원에게 새 업무로. 업무 이름·내용을 미리 채워 '새 지시' 창을 연다.
+//   원래 업무는 그대로 내 업무로 남는다 (부하 직원이 끝내면 내가 확인하고 완료). 받는 사람 목록은 나보다 낮은 직급만.
+async function delegateTask(id, branchId){
+  const t = (TASKS || []).find(x => x && x.id === id) || {};
+  await openAssignModal();
+  if (!document.getElementById('aName')) return;
+  try { const bs = document.getElementById('aBranchSel'); if (bs && branchId && [...bs.options].some(o => o.value === branchId)) { bs.value = branchId; bs.dispatchEvent(new Event('change')); } } catch(_){}
+  document.getElementById('aName').value = String(t.name || '');
+  const fromWho = t.from || '';
+  const head = LANG==='en' ? '↪ Passed on from ' : LANG==='es' ? '↪ Encargado por ' : '↪ 받은 업무 (지시: ';
+  const tail = LANG==='en' || LANG==='es' ? '' : ')';
+  const n = document.getElementById('aNote');
+  if (n) n.value = head + fromWho + tail + ' → ' + (me && me.name || '') + (t.note ? '\n' + t.note : '');
+  if (typeof t.points === 'number' && t.points >= 1 && t.points <= 5) { try { setAssignPoints(t.points); } catch(_){} }
+}
 async function openAssignModal(presetCat){
   if (!me || !canAssignTask()) {
     let _dmsg = LANG==='en' ? '⛔ Only Senior Supervisors and above (Managers) can issue task assignments.'
