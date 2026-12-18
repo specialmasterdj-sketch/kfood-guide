@@ -8925,7 +8925,17 @@ function renderEmp(){
   //   어제 만든 첫 화면(매장 사진·본사 알림·칸들)이 통째로 안 보였다.
   //   → 업무가 없어도 첫 화면은 그대로 그리고, 빈 안내는 '오늘 나의 업무' 칸 안으로 옮겼다.
   window.__empLastMy = my;           // 숫자 칸만 다시 그릴 때 쓴다 (empRerenderSoon)
-  list.innerHTML = empHeroHtml() + empTopBanners(my) + empStatCards(my) + empPanel(my);
+  // 🩹 2026-12-17 사장님 "컴퓨터 앱 화면이 계속 깜빡여, 불안정해 보여"
+  //   원인: 1분마다(+숫자 칸 불러올 때마다) 업무 목록 전체를 innerHTML 로 통째 다시 그림 → 사진 200여 장이 한꺼번에 다시 그려져 깜빡임.
+  //   → 화면을 4토막(인사·공지·칸·업무목록)으로 나눠, 글자가 실제로 바뀐 토막만 다시 그린다. 바뀐 게 없으면 손대지 않는다.
+  const __parts = [empHeroHtml(), empTopBanners(my), empStatCards(my), empPanel(my)];
+  const __wraps = list.__epLast ? list.querySelectorAll(':scope > [data-ep]') : [];
+  if (__wraps.length === 4){
+    for (let i = 0; i < 4; i++){ if (list.__epLast[i] !== __parts[i]){ __wraps[i].innerHTML = __parts[i]; list.__epLast[i] = __parts[i]; } }
+  } else {
+    list.innerHTML = __parts.map((h, i) => '<div data-ep="' + i + '" style="display:contents">' + h + '</div>').join('');
+    list.__epLast = __parts.slice();
+  }
   try { applyMgrHugePhotos(list); } catch(_){}   // 🚀 base64 사진은 보일 때만 .src 채움
   try { loadNoticeBanner(); } catch(_){}         // 📢 공지는 늦게 와도 그 자리에 채운다
   // 🔢 카드 숫자 미리 채우기 — 한 번만, 조용히. (누르기 전에도 숫자가 보여야 눌러볼 마음이 생긴다)
@@ -8981,7 +8991,7 @@ function empRerenderSoon(){
     try {
       const L = document.getElementById('empList');
       const box = L && L.querySelector('.emp-cards');
-      if (box && window.__empLastMy && /^(my|key|hq)$/.test(EMP_VIEW)) { box.outerHTML = empStatCards(window.__empLastMy); return; }
+      if (box && window.__empLastMy && /^(my|key|hq)$/.test(EMP_VIEW)) { { const __c = empStatCards(window.__empLastMy); box.outerHTML = __c; if (L.__epLast) L.__epLast[2] = __c; } return; }
     } catch(_){}
     try { renderEmp(); } catch(_){}
   }, 150);
