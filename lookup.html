@@ -1186,6 +1186,14 @@ function updateBadge(date, count) {
 let barcodeIndex = {};
 let codeIndex = {};
 let nameIndex = [];
+// 🔢 2026-12-18 "이앱 풀바코드로 조회하게해줘 앞으로는 풀바코드로 갈거니까"
+//   POS 에는 같은 상품이 '끝자리 빠진 옛 코드' 줄과 '풀바코드' 줄로 둘 다 들어 있다. 예전 조회는 찍은 번호의
+//   끝자리를 떼거나 붙여 가며 둘을 한데 찾아서, 풀바코드를 찍어도 옛 줄(옛 가격)이 먼저 나오거나 두 개가 나왔다.
+//   → 찍은 번호와 **글자 그대로 같은** 줄(앞의 0 만 무시)을 먼저 찾는다. 있으면 그것만 보여 준다.
+//     없을 때만 예전처럼 끝자리를 떼고 붙여 찾고, 그때는 "옛 코드로 찾았다"고 알려 준다.
+let exactIndex = {};
+let __LAST_MATCH_KIND = '';   // 'exact' = 찍은 번호 그대로 · 'short' = 끝자리 뗀/붙인 옛 코드 · 'text' = 이름 검색
+function exactKey(raw){ const d = String(raw == null ? '' : raw).replace(/\D/g, ''); return d ? (d.replace(/^0+/, '') || '0') : ''; }
 
 // Compute EAN/UPC check digit so we can match a 12-digit POS value against
 // a 13-digit scanned barcode (or vice-versa).
@@ -1235,6 +1243,8 @@ function buildIndexes() {
   barcodeIndex = {};
   codeIndex = {};
   nameIndex = [];
+  exactIndex = {};
+  const pushExact = (raw, product) => { const k = exactKey(raw); if (!k) return; (exactIndex[k] || (exactIndex[k] = [])).includes(product) || exactIndex[k].push(product); };
   const pushAll = (index, raw, product) => {
     for (const k of barcodeKeys(raw)){
       if (!index[k]) index[k] = [];
@@ -1246,6 +1256,8 @@ function buildIndexes() {
     const code = (p.CODE || '').trim();
     if (fb)   pushAll(barcodeIndex, fb, p);
     if (code) pushAll(codeIndex,    code, p);
+    if (fb)   pushExact(fb, p);
+    if (code) pushExact(code, p);
     nameIndex.push(p);
   });
 }
@@ -1392,6 +1404,14 @@ function findProducts(query) {
   query = query.trim();
   if (!query) return [];
 
+  __LAST_MATCH_KIND = '';
+  // 0. 🔢 풀바코드 우선 — 숫자만 넣었으면, 그 번호와 그대로 같은 줄(앞의 0 만 무시)을 먼저 본다.
+  //    풀바코드 줄이 있으면 그것만 돌려준다. 끝자리 빠진 옛 줄은 섞지 않는다.
+  if (/^\d+$/.test(query)){
+    const hit = exactIndex[exactKey(query)];
+    if (hit && hit.length){ __LAST_MATCH_KIND = 'exact'; return hit; }
+  }
+
   const stripped = query.replace(/^0+/, '') || query;
 
   // 모든 변형 생성: 앞의 0 제거/추가 + 마지막 자리(체크디짓) 제거 포함
@@ -1417,8 +1437,8 @@ function findProducts(query) {
 
   // 1-a. 정확 일치 (인덱스 먼저 — 빠른 경로)
   for (const v of variants) {
-    if (barcodeIndex[v]) return barcodeIndex[v];
-    if (codeIndex[v])    return codeIndex[v];
+    if (barcodeIndex[v]){ __LAST_MATCH_KIND = 'short'; return barcodeIndex[v]; }
+    if (codeIndex[v])   { __LAST_MATCH_KIND = 'short'; return codeIndex[v]; }
   }
 
   // 1-b. 인덱스 미스 시 선형 스캔 (매우 보수적인 보험)
@@ -1444,7 +1464,7 @@ function findProducts(query) {
       if (fbStr && (fbStr === qStr || fbStr === qNoCheck.replace(/^0+/, ''))) return true;
       return false;
     });
-    if (scanMatch.length) return scanMatch.slice(0, 20);
+    if (scanMatch.length){ __LAST_MATCH_KIND = 'short'; return scanMatch.slice(0, 20); }
   }
 
   // 2. 텍스트 검색 — 이름(영/한), 카테고리, 공급사, 아이템번호, 벤더코드, 바코드, PID 모두 포함
@@ -1609,6 +1629,18 @@ function showResults(results, query) {
     showMultipleResults(results, query);
     status.innerHTML = `<span style="color:#555">📋 ${results.length}개 결과 발견</span>`;
   }
+  // 🔢 풀바코드(12·13자리)를 넣었는데 그 번호 그대로인 줄이 없어 옛 코드로 찾았을 때 — 알려 준다
+  try {
+    const qd = String(query || '').trim();
+    if (__LAST_MATCH_KIND === 'short' && /^\d{12,13}$/.test(qd)){
+      const old = results.map(p => String(p.CODE || p.FULL_BARCODE || '')).filter(Boolean).slice(0, 3).join(', ');
+      const L = LANG;
+      const msg = L === 'en' ? `No full-barcode row for <b>${qd}</b> in the POS list — found by the old short code <b>${old}</b>.`
+                : L === 'es' ? `No hay fila de código completo para <b>${qd}</b> — encontrado por el código corto antiguo <b>${old}</b>.`
+                : `POS 목록에 풀바코드 <b>${qd}</b> 줄이 없어, 끝자리 빠진 옛 코드 <b>${old}</b> 로 찾았습니다.`;
+      area.insertAdjacentHTML('afterbegin', `<div id="short-match-note" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1.5px solid #fdba74;color:#9a3412;font-size:13px;font-weight:700;line-height:1.45">⚠️ ${msg}</div>`);
+    }
+  } catch(_){}
 }
 
 function getStockClass(stock) {
