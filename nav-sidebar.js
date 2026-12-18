@@ -17,6 +17,9 @@
 
   function _loadMe(){ try { return JSON.parse(localStorage.getItem('chat.me') || 'null'); } catch(e){ return null; }}
   function _normName(n){ return String(n||'').toUpperCase().replace(/\([^)]*\)/g,'').replace(/\./g,'').replace(/\s+/g,''); }
+  // 🔓 2026-12-17 사장님: Steve Hong·노광호·Daniel Banos·H.Kim·Sun Kim 은 왼쪽 메뉴 기능 전부 사용 (특히 지점 지출 보고). TOP 5000 은 DJ 전용 그대로.
+  const _VIP_NAMES = ['STEVEHONG','KWANGHONOH','노광호','DANIELBANOS','JOSEDANIELBANOS','HKIM','HEEJAEKIM','SUNKIM'];
+  function _isVip(){ const me = _loadMe(); return !!me && _VIP_NAMES.includes(_normName(me.name)); }
   function _isExecName(name){ const n = _normName(name); return n === 'BHK' || n === 'DJ' || n === 'SUNKIM'; }
 
   function isManager(){
@@ -294,8 +297,8 @@
     const visible = LINKS.filter(it => {
       if (it.sec) return true;
       if (it.payroll && !payrollOk) return false;
-      if (it.mgr && !mgr) return false;
-      if (it.own && !isOwnerExec() && !(it.ownPlus && it.ownPlus.includes(_normName((_loadMe()||{}).name)))) return false;   // 🔒 오너·전무 전용 (2026-07-14) + 이름 예외(ownPlus)
+      if (it.mgr && !mgr && !_isVip()) return false;
+      if (it.own && !isOwnerExec() && !_isVip() && !(it.ownPlus && it.ownPlus.includes(_normName((_loadMe()||{}).name)))) return false;   // 🔒 오너·전무 전용 (2026-07-14) + 이름 예외(ownPlus)
       if (it.dj && !isDJ()) return false;   // 🔒 DJ 전용 (2026-12-13)
       return true;
     });
