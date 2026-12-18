@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_12_unread_sync';   // 🔔 방마다 안 읽은 글 수 표시 + 읽으면 사라짐 (폰에서 안 붙던 것 수정)
+    var BUST = 'chat_2026_12_18_room_counts';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -145,7 +145,7 @@ a{color:inherit;text-decoration:none}
 .room-item .info{flex:1;min-width:0}
 .room-item .nm{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;font-size:.95em;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#1f2937;letter-spacing:-.01em}
 .room-item .last{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;font-size:.78em;font-weight:500;color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.room-item .un{background:#dc2626;color:#fff;border-radius:10px;font-size:.72em;padding:1px 7px;font-weight:700;margin-left:auto}
+.room-item .un{background:#dc2626;color:#fff;border-radius:12px;font-size:.82em;line-height:24px;min-width:24px;height:24px;padding:0 7px;box-sizing:border-box;text-align:center;font-weight:800;margin-left:auto;flex-shrink:0}
 @media(max-width:760px){
   .room-item{padding:12px 14px}
   .room-item .nm{font-size:1.05em;font-weight:700}
@@ -2124,26 +2124,7 @@ function renderRooms(){
     try { return STRICT_OWNER_NAMES.map(_normName).includes(_normName(String(n || ''))); } catch(_){ return false; }
   }
   window._isOwnerSender = _isOwnerSender;
-  // 🔔 2026-08-30 사장님 지시 — 오너 전용: 1:1·매니저룸에 새 메시지가 오면
-  //   방 목록 맨 위에 고정 스트립으로 표시 (누르면 그 방으로 이동).
-  //   브라우저 알림 권한이 꺼져 있으면 '알림 켜기' 버튼도 함께 노출.
-  let ownerStrip = '';
-  try {
-    if (typeof isStrictOwner === 'function' && isStrictOwner()) {
-      const hot = items.filter(([id, r]) => r && r.unread > 0 && ((id === 'managers' || id === 'managing') || (id.indexOf('dm__') === 0 && isMyDmRoom(id, r))));
-      const needPerm = ('Notification' in window) && Notification.permission === 'default';
-      if (hot.length || needPerm) {
-        const chips = hot.map(([id, r]) =>
-          `<button type="button" onclick="openRoom('${id}')" style="background:#fff;border:1.5px solid #fca5a5;color:#b91c1c;border-radius:14px;padding:4px 12px;font-size:.8em;font-weight:800;cursor:pointer;font-family:inherit">${escapeHtml(roomLocalName(id, r))}</button>`
-        ).join('');
-        const permBtn = needPerm
-          ? `<button type="button" onclick="requestNotifPermission();renderRooms()" style="background:#fff7ed;border:1.5px solid #fdba74;color:#c2410c;border-radius:14px;padding:4px 12px;font-size:.8em;font-weight:800;cursor:pointer;font-family:inherit">🔔 ${({ko:'알림 켜기',en:'Enable alerts',es:'Activar avisos'}[LANG]||'알림 켜기')}</button>`
-          : '';
-        const lbl = hot.length ? `<span style="font-size:.8em;font-weight:800;color:#b91c1c">🔔 ${({ko:'새 메시지',en:'New messages',es:'Nuevos'}[LANG]||'새 메시지')}</span>` : '';
-        ownerStrip = `<div id="ownerAlertStrip" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;background:#fef2f2;border-bottom:2px solid #fecaca">${lbl}${chips}${permBtn}</div>`;
-      }
-    }
-  } catch(_){}
+  // 🔔 2026-12-18 사장님 지시 — 맨 위 '새 메시지' 이름 목록은 없앰. 새 글은 각 방의 빨간 숫자로만 표시.
   // 👑 2026-08-30 사장님 지시 — 사장님이 보낸 1:1 은 받는 직원/매니저 목록 맨 위에
   //   "Owner's Message" 금색 스트립으로 강조 (즉시 반응 유도). 읽으면 사라짐.
   let ownerMsgStrip = '';
@@ -2158,7 +2139,7 @@ function renderRooms(){
       }
     }
   } catch(_){}
-  let html = ownerStrip + ownerMsgStrip + otherItems.map(renderRoomItem).join('');
+  let html = ownerMsgStrip + otherItems.map(renderRoomItem).join('');
   if (hubItems.length > 0) {
     const hubLabel = ({ko:'🏪 지점 Work Hub', en:'🏪 Store Work Hub', es:'🏪 Hub de Tienda'}[LANG] || '🏪 지점 Work Hub');
     html += `<div class="rooms-section-hd" style="background:#f0fdf4;color:#15803d;border-top-color:#16a34a;border-bottom-color:#bbf7d0">${hubLabel}</div>` + hubItems.map(renderRoomItem).join('');
@@ -2180,27 +2161,25 @@ function renderRooms(){
   }
   list.innerHTML = html;
 }
-function ensureDefaultRooms(){
-  if (!window.__fb) return;
-  const { db, ref, set, update } = window.__fb;
+// 🛡 2026-12-18 — 예전엔 로그인 확인 전(목록을 못 받은 상태)에도 '방이 없다'고 보고 기본 방을 set() 으로
+//   덮어써서, 누가 채팅을 열 때마다 방의 lastTs·lastMsg 가 지워졌다 (그래서 새 글 숫자가 안 붙음).
+//   → 서버 목록을 실제로 받았을 때(serverRooms)만, 정말 없는 방만, 합치기(update)로 만든다.
+function ensureDefaultRooms(serverRooms){
+  const known = serverRooms && Object.keys(serverRooms).length > 0 ? serverRooms : null;
   for (const r of DEFAULT_ROOMS) {
-    if (!ROOMS[r.id]) {
-      const koName = typeof r.name === 'object' ? r.name.ko : r.name;
-      const koDesc = typeof r.desc === 'object' ? r.desc.ko : r.desc;
-      ROOMS[r.id] = { name: koName, desc: koDesc, managersOnly: !!r.managersOnly, executiveOnly: !!r.executiveOnly };
-      const payload = { name: koName, desc: koDesc, created: Date.now() };
-      if (r.managersOnly) payload.managersOnly = true;
-      if (r.executiveOnly) payload.executiveOnly = true;
-      set(ref(db, 'chat/rooms/' + r.id), payload).catch(()=>{});
-    } else {
-      if (r.managersOnly && !ROOMS[r.id].managersOnly) {
-        ROOMS[r.id].managersOnly = true;
-        try { update(ref(db, 'chat/rooms/' + r.id), { managersOnly:true }); } catch(_){}
-      }
-      if (r.executiveOnly && !ROOMS[r.id].executiveOnly) {
-        ROOMS[r.id].executiveOnly = true;
-        try { update(ref(db, 'chat/rooms/' + r.id), { executiveOnly:true }); } catch(_){}
-      }
+    const koName = typeof r.name === 'object' ? r.name.ko : r.name;
+    const koDesc = typeof r.desc === 'object' ? r.desc.ko : r.desc;
+    if (!ROOMS[r.id]) ROOMS[r.id] = { name: koName, desc: koDesc };
+    if (r.managersOnly) ROOMS[r.id].managersOnly = true;
+    if (r.executiveOnly) ROOMS[r.id].executiveOnly = true;
+    if (!known || !window.__fb) continue;
+    const sv = known[r.id], patch = {};
+    if (!sv) { patch.name = koName; patch.desc = koDesc; patch.created = Date.now(); }
+    if (r.managersOnly && !(sv && sv.managersOnly)) patch.managersOnly = true;
+    if (r.executiveOnly && !(sv && sv.executiveOnly)) patch.executiveOnly = true;
+    if (Object.keys(patch).length) {
+      const { db, ref, update } = window.__fb;
+      try { update(ref(db, 'chat/rooms/' + r.id), patch).catch(()=>{}); } catch(_){}
     }
   }
   renderRooms();
@@ -5886,10 +5865,11 @@ function shouldAutoRestoreRoom(){ return ACTIVE_ROOM && !isMobileWidth(); }
 
 function loadRoomsRest(){
   fetch(`${FB_DB_URL}/chat/rooms.json`).then(r => r.json()).then(d => {
-    if (d) {
+    const ok = d && typeof d === 'object' && typeof d.error !== 'string';   // 로그인 전이면 {error:'Permission denied'}
+    if (ok) {
       Object.entries(d).forEach(([id, r]) => { ROOMS[id] = Object.assign(ROOMS[id]||{}, r); });
     }
-    ensureDefaultRooms();
+    ensureDefaultRooms(ok ? d : null);
     renderRooms();
     if (shouldAutoRestoreRoom() && !__unsubMsgs) openRoom(ACTIVE_ROOM);
   }).catch(() => {
@@ -6078,6 +6058,28 @@ function _kmPumpUnread(){
       .finally(() => { __unreadBusy--; _kmPumpUnread(); });
   }
 }
+// 🩹 lastTs 가 지워진 방 — 실제 글에서 마지막 글 시각을 찾아 이 화면에서만 채운다 (서버엔 안 씀).
+//   키가 'm'+시각 인 일반 글과, 'meet_' 같은 자동 글(키 순서가 더 뒤)을 따로 본다.
+const __healTried = {};
+async function kmHealRoomTs(id){
+  if (__healTried[id]) return;
+  __healTried[id] = 1;
+  const base = `${FB_DB_URL}/chat/messages/${encodeURIComponent(id)}.json?orderBy="$key"&limitToLast=`;
+  try {
+    const parts = await Promise.all([base + '1&endAt="m9"', base + '3'].map(u => fetch(u).then(x => {
+      if (!x.ok) throw new Error('HTTP ' + x.status);
+      return x.json();
+    })));
+    let top = null;
+    for (const d of parts) for (const m of Object.values(d || {})) {
+      if (m && typeof m === 'object' && (m.ts || 0) > ((top && top.ts) || 0)) top = m;
+    }
+    const r = ROOMS[id];
+    if (!top || !r || r.lastTs) return;
+    r.lastTs = top.ts; r.lastSender = top.sender || '';
+    refreshUnreadCounts();
+  } catch(_) { setTimeout(() => { delete __healTried[id]; }, 5000); }   // 로그인 전 실패 — 다음 갱신 때 다시
+}
 let __unreadFetching = false;
 async function refreshUnreadCounts(){
   if (__unreadFetching) return;
@@ -6104,6 +6106,7 @@ async function refreshUnreadCounts(){
       if (kmRoomOnScreen(id, st)) { r.unread = 0; return; }
       const last = lv[id] || 0;
       const roomLastTs = r.lastTs || 0;
+      if (!roomLastTs && !id.startsWith('dm__') && _kmCanFetchRoomMsgs(id, r)) kmHealRoomTs(id);
       if (!(roomLastTs > last)) { r.unread = 0; return; }
       const key = roomLastTs + ':' + last;
       const c = __unreadCache[id];
@@ -6147,7 +6150,7 @@ function subscribeRooms(){
     const d = snap.val() || {};
     Object.entries(d).forEach(([id, r]) => { ROOMS[id] = Object.assign(ROOMS[id]||{}, r); });
     cleanupDeprecatedRooms();
-    ensureDefaultRooms();
+    ensureDefaultRooms(d);
     checkRoomNotifications(d);
     renderRooms();
     // 안 읽은 카운트 갱신 (방 lastTs 변경 → 새 메시지 가능성)
