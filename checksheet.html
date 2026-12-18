@@ -206,6 +206,12 @@ const L={
  hInfo:{ko:'알려 드리는 것',en:'What we know',es:'Lo que sabemos'},
  hAns:{ko:'여기에 적어 주세요',en:'Write here',es:'Escriba aquí'},
  saved:{ko:'적었습니다',en:'Saved',es:'Guardado'},
+ scanBtn:{ko:'📷 스캔',en:'📷 Scan',es:'📷 Escanear'},
+ scanHint:{ko:'상품 바코드를 화면 가운데에 맞추세요',en:'Hold the product barcode in the middle of the screen',es:'Ponga el código de barras del producto en el centro de la pantalla'},
+ scanOn:{ko:'📡 인식 중…',en:'📡 Reading…',es:'📡 Leyendo…'},
+ scanLoad:{ko:'📥 인식기 불러오는 중…',en:'📥 Loading scanner…',es:'📥 Cargando escáner…'},
+ scanCam:{ko:'⚠️ 카메라를 열 수 없습니다. 숫자를 직접 적어 주세요.',en:'⚠️ Cannot open the camera. Please type the number.',es:'⚠️ No se pudo abrir la cámara. Escriba el número.'},
+ scanCancel:{ko:'취소',en:'Cancel',es:'Cancelar'},
  need:{ko:'자료를 붙여 넣어 주세요',en:'Please paste the data',es:'Pegue los datos'},
  bad:{ko:'자료 모양이 맞지 않습니다 — HQ가 준 .json 그대로 넣어 주세요',
       en:'The data does not look right — paste the .json from HQ as it is',
@@ -384,8 +390,14 @@ function body(id,b){
         +'<td><b>'+esc(r.name||'')+'</b>'+(r.code?'<div class="bc">'+esc(r.code)+'</div>':'')+'</td>'
         +'<td><div class="inf">'+(r.info||[]).map(p=>'<b>'+esc(tx(p[0]))+'</b> '+esc(tx(p[1]))).join('<br>')+'</div></td>'
         +'<td>'+(r.ask||[]).map((q,qi)=>'<div style="margin-bottom:6px"><div class="ansq">'+esc(tx(q))+'</div>'
-            +'<input class="ans" value="'+esc(got['q'+qi]||'')+'" '
-            +'onchange="saveAns(\''+id+'\',\''+key+'\',\'q'+qi+'\',this.value)"></div>').join('')
+            +'<div style="display:flex;gap:6px;align-items:stretch">'
+            +'<input class="ans" data-ak="'+esc(id+'|'+key+'|q'+qi)+'" value="'+esc(got['q'+qi]||'')+'" '
+            +(isBcAsk(q)?'inputmode="numeric" ':'')
+            +'onchange="saveAns(\''+id+'\',\''+key+'\',\'q'+qi+'\',this.value)">'
+            /* 📷 2026-12-18 사장님: "숫자 쓰다가 틀릴 수도 있으니 스캔 기능도 넣어줘" — 바코드를 묻는 칸에만 */
+            +(isBcAsk(q)?'<button type="button" class="btn sm" style="white-space:nowrap;flex:0 0 auto" '
+              +'onclick="scanAns(\''+id+'\',\''+key+'\',\'q'+qi+'\')">'+esc(t('scanBtn'))+'</button>':'')
+            +'</div></div>').join('')
           +(got._by?'<div class="who">— '+esc(got._by)+'</div>':'')+'</td></tr>';
     });
     h+='</table></div>';
@@ -393,6 +405,64 @@ function body(id,b){
   return h;
 }
 function openB(id){ OPEN=OPEN===id?null:id; render(); }
+
+/* 📷 바코드 스캔 — expiry.html 과 같은 방식: 기기에 BarcodeDetector 가 있으면 그것을, 없으면(아이폰) ZXing 을 쓴다.
+   읽은 숫자는 그 칸에 넣고 바로 저장한다. 숫자만 받는다 (QR 등 글자가 섞인 것은 무시). */
+function isBcAsk(q){ if(q&&q.scan) return true; const s=(typeof q==='string')?q:((q&&(q.ko||''))+' '+(q&&(q.en||''))); return /바코드|barcode/i.test(s); }
+let SCAN={on:false,stream:null,reader:null};
+function closeScan(){
+  SCAN.on=false;
+  try{ if(SCAN.reader){ SCAN.reader.reset(); } }catch(e){}
+  try{ if(SCAN.stream){ SCAN.stream.getTracks().forEach(x=>x.stop()); } }catch(e){}
+  SCAN.reader=null; SCAN.stream=null;
+  const m=document.getElementById('scanModal'); if(m) m.style.display='none';
+}
+async function scanAns(id,key,q){
+  let m=document.getElementById('scanModal');
+  if(!m){
+    m=document.createElement('div'); m.id='scanModal';
+    m.style.cssText='position:fixed;inset:0;background:#000;z-index:900;display:none;flex-direction:column;align-items:center;justify-content:center;padding:20px';
+    m.innerHTML='<video id="scanVideo" style="width:100%;max-width:480px;max-height:60vh;border-radius:14px;object-fit:cover" autoplay playsinline muted></video>'
+      +'<div id="scanHint" style="color:#fff;margin-top:18px;font-weight:600;text-align:center"></div>'
+      +'<div id="scanStat" style="color:#22c55e;margin-top:8px;font-size:.9em;font-weight:600;text-align:center"></div>'
+      +'<button id="scanX" type="button" onclick="closeScan()" style="margin-top:18px;background:#fff;color:#1a5c3a;border:0;border-radius:24px;padding:10px 28px;font-weight:700;cursor:pointer"></button>';
+    document.body.appendChild(m);
+  }
+  const video=document.getElementById('scanVideo'), stat=document.getElementById('scanStat');
+  document.getElementById('scanHint').textContent=t('scanHint'); document.getElementById('scanX').textContent=t('scanCancel');
+  stat.textContent=''; m.style.display='flex';
+  const done=(raw)=>{
+    const v=String(raw||'').replace(/\s+/g,''); if(!/^\d{6,14}$/.test(v)) return false;
+    closeScan();
+    const el=document.querySelector('[data-ak="'+id+'|'+key+'|'+q+'"]'); if(el) el.value=v;
+    saveAns(id,key,q,v); return true;
+  };
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw new Error('no camera');
+    try{ SCAN.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}}); }
+    catch(e0){ SCAN.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); }
+    video.srcObject=SCAN.stream; await video.play();
+  }catch(e){ stat.textContent=t('scanCam'); setTimeout(closeScan,2200); return; }
+  SCAN.on=true;
+  if('BarcodeDetector' in window){
+    let det; try{ det=new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','itf']}); }catch(e){ det=new window.BarcodeDetector(); }
+    stat.textContent=t('scanOn');
+    const tick=async()=>{ if(!SCAN.on) return;
+      try{ const c=await det.detect(video); if(c&&c.length){ for(const x of c){ if(done(x.rawValue)) return; } } }catch(e){}
+      setTimeout(tick,250); };
+    tick(); return;
+  }
+  stat.textContent=t('scanLoad');
+  try{
+    if(!window.ZXing){ await new Promise((res,rej)=>{ const sc=document.createElement('script'); sc.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
+    if(!SCAN.on) return;
+    const Z=window.ZXing, hints=new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.ITF]);
+    hints.set(Z.DecodeHintType.TRY_HARDER,true);
+    SCAN.reader=new Z.BrowserMultiFormatReader(hints,120); stat.textContent=t('scanOn');
+    SCAN.reader.decodeFromVideoElementContinuously(video,(r)=>{ if(r&&SCAN.on) done(r.text); });
+  }catch(e){ stat.textContent=t('scanCam'); setTimeout(closeScan,2200); }
+}
 
 async function saveAns(id,key,q,val){
   const b=DATA[id]; if(!b) return;
