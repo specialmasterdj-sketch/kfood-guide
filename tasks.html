@@ -115,6 +115,8 @@ button{font-family:inherit;cursor:pointer}
 .topbar h1{font-size:1.1em;font-weight:900;color:#0f172a;letter-spacing:-.02em}
 .tb-lookup{display:inline-flex;align-items:center;gap:6px;background:#f0fdf4;color:#1a5c3a;border:1.5px solid #bbf7d0;border-radius:999px;padding:7px 14px;font-weight:800;font-size:.92em;text-decoration:none;white-space:nowrap}
 .tb-lookup:hover{background:#dcfce7}
+@keyframes kmShake{0%,100%{transform:none}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+.km-shake{animation:kmShake .6s ease 2}
 .topbar .spacer{flex:1}
 .me-pill{
   background:#f0fdf4;color:#1a5c3a;border:1px solid #bbf7d0;
@@ -9644,34 +9646,59 @@ function empTopBanners(list){
 }
 
 // 📢 공지 — 안 읽은 것 세어 띠로. 읽음 표시는 공지 앱(updates.html)이 한다.
-let __noticeDone = false;
-async function loadNoticeBanner(){
-  if (__noticeDone) return;
+// 📢 2026-12-17 사장님 "누구든 다 읽고 나면 공지 란을 작게 없애줘, 새 공지가 나오면 다시 눈에 띄게"
+//   · 안 읽은 공지가 있으면 → 눈에 띄는 노란 띠 (새로 생기면 살짝 흔들어 알림)
+//   · 다 읽으면 → 띠 자체가 사라짐 (공지는 왼쪽 메뉴 '공지 / Updates' 에 그대로 있음)
+//   · 2분마다 + 화면으로 돌아올 때 다시 확인 (예전엔 한 번만 보고 끝이라 읽어도 안 사라지고, 새 공지도 안 떴다)
+//   · 띠를 누르면 그 공지들을 바로 '읽음' 으로 기록
+let __noticeHtml = '', __noticeAt = 0, __noticeBusy = false, __noticeIds = [], __noticeSeen = null;
+function __noticePaint(){
   const bar = document.getElementById('empNoticeBar');
-  if (!bar || !me || !me.name) return;
-  __noticeDone = true;
+  if (bar && bar.innerHTML !== __noticeHtml) bar.innerHTML = __noticeHtml;
+}
+async function loadNoticeBanner(force){
+  __noticePaint();                                   // 다시 그려진 화면에도 지금 상태를 바로 채운다
+  if (!me || !me.name || __noticeBusy) return;
+  if (!force && Date.now() - __noticeAt < 120000) return;
+  __noticeBusy = true; __noticeAt = Date.now();
   try {
     const ups = await fetch(FB_DB_URL + '/updates.json', { cache:'no-store' }).then(r => r.json()) || {};
+    const reads = await fetch(FB_DB_URL + '/updateReads.json?shallow=false', { cache:'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})) || {};
     const myKey = String(me.name).replace(/[.#$\[\]\/]/g, '_');
-    const mine = Object.entries(ups).filter(([, u]) => {
+    const unread = Object.entries(ups).filter(([id, u]) => {
       if (!u) return false;
       const aud = String(u.audience || 'all');
-      return aud === 'all' || aud === me.branch;
-    });
-    let unread = [];
-    for (const [id, u] of mine){
-      let reads = null;
-      try { reads = await fetch(FB_DB_URL + '/updateReads/' + id + '.json', { cache:'no-store' }).then(r => r.json()); } catch(_){}
-      const got = reads && (reads[myKey] || reads[me.name]);
-      if (!got) unread.push(u);
-    }
-    if (!unread.length) return;
+      if (!(aud === 'all' || aud === me.branch)) return false;
+      const r = reads[id];
+      return !(r && (r[myKey] || r[me.name]));
+    }).map(([id, u]) => Object.assign({ _id: id }, u));
     unread.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const head = String(unread[0].title || unread[0].body || '').replace(/[#*_>]/g, '').split('\n').filter(Boolean)[0] || '';
-    bar.innerHTML = '<a class="nrow notice" href="./updates.html"><span class="i">📢</span><span class="t"><b>' +
-      hqT('안 읽은 공지 ' + unread.length + '건', unread.length + ' unread notice' + (unread.length > 1 ? 's' : ''), unread.length + ' aviso(s) sin leer') +
-      '</b><u>' + escHtml(head.slice(0, 70)) + '</u></span><span class="g">' + hqT('읽기 ›', 'Read ›', 'Leer ›') + '</span></a>';
+    __noticeIds = unread.map(u => u._id);
+    if (!unread.length){ __noticeHtml = ''; }
+    else {
+      const head = String(unread[0].title || unread[0].body || '').replace(/[#*_>]/g, '').split('\n').filter(Boolean)[0] || '';
+      const fresh = __noticeSeen !== null && unread.some(u => __noticeSeen.indexOf(u._id) < 0);   // 보는 중에 새 공지가 생겼다
+      __noticeHtml = '<a class="nrow notice' + (fresh ? ' km-shake' : '') + '" href="./updates.html" onclick="noticeMarkRead()"><span class="i">📢</span><span class="t"><b>' +
+        hqT('안 읽은 공지 ' + unread.length + '건', unread.length + ' unread notice' + (unread.length > 1 ? 's' : ''), unread.length + ' aviso(s) sin leer') +
+        '</b><u>' + escHtml(head.slice(0, 70)) + '</u></span><span class="g">' + hqT('읽기 ›', 'Read ›', 'Leer ›') + '</span></a>';
+    }
+    __noticeSeen = __noticeIds.slice();
   } catch(e){ console.warn('[notice]', e); }
+  __noticeBusy = false;
+  __noticePaint();
+}
+window.noticeMarkRead = function(){
+  try {
+    const key = String(me.name).replace(/[.#$\[\]\/]/g, '_');
+    const payload = JSON.stringify({ name: me.name, branch: me.branch || '', ts: Date.now() });
+    __noticeIds.forEach(id => { try { fetch(FB_DB_URL + '/updateReads/' + id + '/' + key + '.json', { method:'PUT', body: payload, keepalive:true }); } catch(_){} });
+    __noticeHtml = ''; __noticeIds = []; __noticeAt = Date.now(); __noticePaint();
+  } catch(_){}
+};
+if (!window.__noticeT){
+  window.__noticeT = setInterval(function(){ if (document.visibilityState === 'visible') loadNoticeBanner(true); }, 120000);
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') loadNoticeBanner(true); });
+  window.addEventListener('pageshow', function(){ loadNoticeBanner(true); });
 }
 // 🔧 2026-05-21 전무님 신고: 직원이 업무지시 안 보임 → 시작/완료 못함.
 // 원인 #1: 매니저가 발사한 이름과 직원 me.name 이 대소문자·공백·구두점 차이로 매칭 실패.
