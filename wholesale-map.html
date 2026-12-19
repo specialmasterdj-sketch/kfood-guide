@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>도매 영업 지도 — KIMCHI MART</title>
+<meta name="theme-color" content="#1a5c3a">
+<link rel="manifest" href="./manifest.json">
+<script>
+// 🗺 2026-12-19 사장님: 브로워드·마이애미데이드 지도에서 식당을 골라 → 스티브 홍 매니저가 찾아가 K2 멤버십을 주고 도매 거래를 딴다.
+// 🔐 스티브 홍 + 오너 3명 로그인 계정에만 열린다. 주문 금액·미수금(wholesale.html)은 그대로 3명 전용.
+document.documentElement.style.visibility='hidden';
+window.__wsAuth=new Promise(function(r){ window.__wsAuthDone=r; });
+</script>
+<script type="module" src="./fb-auth-fetch.js?v=7"></script>
+<script type="module" src="./auth-gate.js?v=10"></script>
+<script type="module">
+import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+const EMAILS=['specialmasterdj@gmail.com','kdaisy81@yahoo.com','byhoki64@gmail.com'];
+const PHONES=['+19544945025','+13059264744','+15613290722'];
+const SALES=['1JqgRUAluJU1lgiAg3Zmf2I3HWD2'];   // Steve Hong (Pembroke Pines)
+const cfg={ apiKey:"AIzaSyBwL0Wa1Q8aFhZp5hsn9gTw5aZwXUdAVy4", authDomain:"kimchi-mart-order.firebaseapp.com", databaseURL:"https://kimchi-mart-order-default-rtdb.firebaseio.com", projectId:"kimchi-mart-order", storageBucket:"kimchi-mart-order.firebasestorage.app" };
+let done=false;
+function finish(u){
+  if(done) return; done=true;
+  const em=String((u&&u.email)||'').toLowerCase().trim(), ph=String((u&&u.phoneNumber)||'').trim();
+  const own=(!!em&&EMAILS.includes(em))||(!!ph&&PHONES.includes(ph));
+  window.__wsAuthDone(own?'owner':(u&&SALES.includes(u.uid))?'sales':'');
+}
+onAuthStateChanged(getAuth(getApps().length?getApp():initializeApp(cfg)), finish);
+setTimeout(()=>finish(null),10000);
+</script>
+<script src="./km-back-button.js?v=7"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<style>
+:root{--line:#e5e7eb;--sub:#64748b;--brand:#1a5c3a}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f6f8f7;color:#0f172a;font-size:15px;padding-bottom:70px}
+.wrap{max-width:1000px;margin:0 auto;padding:10px}
+.top{background:linear-gradient(135deg,#1a5c3a,#15803d);color:#fff;padding:11px 14px;border-radius:14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.top h1{font-size:1.1em;font-weight:900}
+.lang{display:flex;gap:4px}
+.lang button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:800;font-family:inherit;cursor:pointer}
+.lang button.on{background:#fff;color:var(--brand)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.btn{background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.88em;font-weight:800;cursor:pointer;font-family:inherit;color:#0f172a;text-decoration:none;text-align:center}
+.btn.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.go{background:#1565C0;border-color:#1565C0;color:#fff}
+.btn:disabled{opacity:.5}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:4px;-webkit-overflow-scrolling:touch}
+.chips button{flex:none;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 13px;font-size:.86em;font-weight:800;font-family:inherit;cursor:pointer;color:#0f172a}
+.chips button.on{background:#b91c1c;border-color:#b91c1c;color:#fff}
+input,select,textarea{width:100%;border:1.5px solid var(--line);border-radius:9px;padding:10px;font-size:16px;font-family:inherit;background:#fff;color:#0f172a;min-width:0}
+.r2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+#map{height:46vh;min-height:300px;border-radius:14px;border:1px solid var(--line);z-index:1}
+.mapbar{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.cnt{font-size:.84em;color:var(--sub);font-weight:700;margin:6px 2px}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.sum div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;min-width:0}
+.sum b{display:block;font-size:1.15em;font-weight:900;color:#0f3d28}.sum span{font-size:.72em;color:var(--sub);font-weight:700}
+.row{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:7px;cursor:pointer;font-family:inherit;font-size:1em;color:inherit}
+.dot{width:13px;height:13px;border-radius:50%;flex:none}
+.row b{display:block;font-weight:900;overflow-wrap:anywhere}.row span.s{display:block;font-size:.84em;color:var(--sub);margin-top:2px;overflow-wrap:anywhere}
+.row .x{flex:1;min-width:0}.row .d{font-size:.8em;color:var(--sub);white-space:nowrap;text-align:right;font-weight:700}
+.dlg{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100000;overflow:auto;padding:12px;display:none}.dlg.on{display:block}
+.box{background:#fff;border-radius:14px;max-width:620px;margin:0 auto;padding:15px}
+.box h2{font-size:1.15em;overflow-wrap:anywhere}.sub{font-size:.88em;color:var(--sub);line-height:1.55;margin-top:3px;overflow-wrap:anywhere}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:11px 0}
+.f{margin-bottom:10px}.f label{display:block;font-size:.8em;font-weight:800;color:#334155;margin-bottom:4px}
+.sts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.sts button{padding:10px 4px;font-size:.82em}
+.k2{display:flex;gap:10px;align-items:center;background:#fef3c7;border-radius:10px;padding:11px;font-weight:900;margin-bottom:10px}.k2 input{width:22px;height:22px;flex:none}
+.log{border-top:1px solid var(--line);margin-top:12px;padding-top:8px;font-size:.86em;line-height:1.5}.log div{padding:5px 0;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}
+.err{background:#fee2e2;color:#991b1b;border-radius:10px;padding:11px;margin:8px 0;font-weight:700}
+.empty{text-align:center;color:var(--sub);padding:30px 14px;line-height:1.7}
+.km{background:#1a5c3a;color:#fff;border:2px solid #fff;border-radius:50%;width:26px!important;height:26px!important;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+.leaflet-tooltip.nm{background:#fff;border:0;border-radius:6px;padding:2px 6px;font-size:11px;font-weight:800;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.src{font-size:.74em;color:#94a3b8;margin-top:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1 id="ttl"></h1><div class="lang" id="lang"></div></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="err"></div>
+  <input id="q" type="search" oninput="onQ()">
+  <div style="height:8px"></div>
+  <div class="chips" id="chips"></div>
+  <div id="map"></div>
+  <div class="mapbar" id="mbar"></div>
+  <div class="r2"><select id="cty" onchange="draw()"></select><select id="stf" onchange="draw()"></select></div>
+  <div class="sum" id="sum"></div>
+  <div class="cnt" id="cnt"></div>
+  <div id="list"></div>
+  <div class="src" id="src"></div>
+</div>
+<div class="dlg" id="dlg"><div class="box" id="box"></div></div>
+<script>
+const BUST='wholesale_map_2026_12_19';
+const DB='https://kimchi-mart-order-default-rtdb.firebaseio.com/inventory';
+const L10={
+ ttl:['🗺 도매 영업 지도','🗺 Wholesale Sales Map','🗺 Mapa de ventas'], tMap:['지도·영업','Map','Mapa'], tOrd:['주문·수금','Orders','Pedidos'], tCus:['거래처','Customers','Clientes'],
+ q:['가게 이름 · 도시 · 주소 (예: sushi, pho, boba)','Name, city, address (e.g. sushi, pho, boba)','Nombre, ciudad, dirección (ej.: sushi, pho, boba)'],
+ A:['아시안 전체','Asian food','Comida asiática'], s:['스시·일식','Sushi · Japanese','Sushi · Japonesa'], p:['포·베트남','Pho · Vietnamese','Pho · Vietnamita'], b:['보바','Boba','Boba'], c:['중식','Chinese','China'], k:['한식','Korean','Coreana'], t:['태국','Thai','Tailandesa'], R:['그 외 모든 식당','Other restaurants','Otros restaurantes'],
+ both:['두 카운티 전체','Both counties','Ambos condados'], any:['모든 상태','Any status','Todos'],
+ NEW:['미방문','Not visited','Sin visitar'], PLAN:['방문 예정','Planned','Planeado'], VISIT:['방문함','Visited','Visitado'], HOT:['관심 있음','Interested','Interesado'], WON:['거래 성사','Deal won','Trato cerrado'], NO:['거절','Declined','Rechazado'],
+ me:['📍 내 위치','📍 My location','📍 Mi ubicación'], add:['＋ 없는 가게 추가','＋ Add a store','＋ Agregar tienda'], all:['전체 지도','Whole map','Mapa completo'],
+ sV:['방문한 곳','Visited','Visitados'], sK:['K2 전달','K2 given','K2 entregado'], sH:['관심 있음','Interested','Interesados'], sW:['거래 성사','Deals','Tratos'],
+ cnt:['{n}곳 · 지도 가운데에서 가까운 순서','{n} places · nearest to the map center first','{n} lugares · más cercanos al centro primero'], more:['더 보기','Show more','Ver más'], none:['맞는 가게가 없습니다.','No matching places.','No hay lugares.'],
+ call:['📞 전화','📞 Call','📞 Llamar'], gm:['🔎 구글 정보·평점·영업시간','🔎 Google info · rating · hours','🔎 Google: info y horario'], dir:['🚗 길찾기','🚗 Directions','🚗 Cómo llegar'], web:['🌐 홈페이지','🌐 Website','🌐 Sitio web'],
+ st:['진행 상태','Status','Estado'], k2:['K2 멤버십을 드렸음','K2 membership given','Membresía K2 entregada'], k2n:['K2에 등록할 전화번호','Phone number for the K2 membership','Teléfono para la membresía K2'], person:['만난 사람 (이름·직책)','Person met (name, title)','Persona (nombre, cargo)'], want:['관심 품목 · 지금 거래처','Products wanted · current supplier','Productos · proveedor actual'], next:['다음 방문일','Next visit','Próxima visita'], memo:['이번 방문 메모','Note for this visit','Nota de esta visita'], log:['방문 기록','Visit history','Historial'],
+ save:['저장','Save','Guardar'], close:['닫기','Close','Cerrar'], saving:['저장 중…','Saving…','Guardando…'], kind:['음식 종류','Food type','Tipo de comida'], name:['가게 이름','Store name','Nombre'], phone:['전화','Phone','Teléfono'], addr:['주소','Address','Dirección'], addH:['지도 가운데 위치에 추가됩니다.','It is added at the center of the map.','Se agrega en el centro del mapa.'], needN:['가게 이름을 적어 주세요.','Enter the store name.','Escriba el nombre.'],
+ fail:['저장되지 않았습니다. 인터넷을 확인하고 다시 눌러 주세요.','Not saved. Check the connection and try again.','No se guardó. Revise la conexión e intente otra vez.'], lfail:['자료를 불러오지 못했습니다. 화면을 새로 열어 주세요.','Could not load the data. Please reopen this page.','No se pudo cargar. Abra la página otra vez.'], mfail:['지도를 불러오지 못했습니다. 아래 목록은 쓸 수 있습니다.','The map did not load. The list below still works.','El mapa no cargó. La lista sí funciona.'], gfail:['위치를 알 수 없습니다. 폰의 위치 사용을 허용해 주세요.','Location is unavailable. Please allow location access.','Ubicación no disponible. Permita el acceso.'], loading:['불러오는 중…','Loading…','Cargando…'],
+ wonH:['저장하면 도매 거래처 목록에도 올라갑니다.','Saving also adds it to the wholesale customer list.','Al guardar también se agrega a la lista de clientes.'],
+ src:['가게 자료: Overture Maps Foundation (2026-12-16 공개판). 폐업·이전·빠진 곳이 있을 수 있으니 가기 전에 전화나 구글 정보로 확인하세요.','Place data: Overture Maps Foundation (2026-12-16 release). Some places may have closed, moved or be missing, so check by phone or Google before you go.','Datos: Overture Maps Foundation (versión 2026-12-16). Algunos lugares pueden haber cerrado o faltar; confirme antes de ir.'],
+ lock:['🔒 도매 영업 지도 — 접근 제한','🔒 Wholesale map — restricted','🔒 Mapa — acceso limitado'], lock2:['스티브 홍 매니저와 오너 계정으로만 열립니다.','Only Steve Hong and the owner accounts can open this page.','Solo Steve Hong y las cuentas de los dueños.'], home:['홈으로','Home','Inicio']
+};
+let LANG='ko'; try{ const v=localStorage.getItem('kimchi_lang'); if(['ko','en','es'].includes(v)) LANG=v; }catch(e){}
+const t=k=>(L10[k]||[k,k,k])[{ko:0,en:1,es:2}[LANG]];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STS=['NEW','PLAN','VISIT','HOT','WON','NO'], COL={NEW:'#dc2626',PLAN:'#2563eb',VISIT:'#64748b',HOT:'#f59e0b',WON:'#16a34a',NO:'#111827'};
+const STORES=[['Pembroke Pines',26.00659,-80.2967],['Hollywood',26.03311,-80.15091],['Miami',25.62755,-80.34117],['Coral Springs',26.26379,-80.2493],['Las Olas',26.1282,-80.15026]];
+/*CALC-START*/
+const CATS=['A','s','p','b','c','k','t','R'];
+const conv=r=>({id:r[0],n:r[1],la:r[2],ln:r[3],f:r[4],ph:r[5],ad:r[6],ci:r[7],zip:r[8],w:r[9],co:r[10],ty:r[11]});
+// 검색어가 대표 분류(asian food, sushi, pho, boba …)면 그 분류로 바꿔 준다
+function wordCat(q){ if(/^\s*(restaurants?|식당)\s*$/i.test(q)) return 'R'; q=q.trim().toLowerCase().replace(/\s+/g,' ').replace(/ ?(restaurants?|foods?|shops?|near me)$/,'').trim();
+  return ({'asian':'A','아시안':'A','sushi':'s','japanese':'s','스시':'s','초밥':'s','일식':'s','pho':'p','vietnamese':'p','쌀국수':'p','베트남':'p','boba':'b','bubble tea':'b','milk tea':'b','보바':'b','버블티':'b','chinese':'c','중식':'c','중국집':'c','korean':'k','한식':'k','thai':'t','태국':'t'})[q]||''; }
+const digits=s=>String(s||'').replace(/\D/g,'');
+const hit=(p,q)=>{ if(!q) return true; const d=digits(q); return (p.n+' '+p.ad+' '+p.ci+' '+p.zip+' '+p.ty).toLowerCase().includes(q)||(d.length>=4&&digits(p.ph).includes(d)); };
+const km=(a,b,c,d)=>{ const x=(d-b)*Math.cos((a+c)/2*Math.PI/180),y=c-a; return Math.sqrt(x*x+y*y)*111.2; };
+function stats(ld){ const v=Object.values(ld||{}).filter(Boolean); return { v:v.filter(l=>['VISIT','HOT','WON','NO'].includes(l.status)).length, k:v.filter(l=>l.k2).length, h:v.filter(l=>l.status==='HOT').length, w:v.filter(l=>l.status==='WON').length }; }
+/*CALC-END*/
+const fmtP=p=>/^\d{10}$/.test(p)?'('+p.slice(0,3)+') '+p.slice(3,6)+'-'+p.slice(6):p;
+let ROLE='',ASIAN=[],OTHER=null,LEADS={},CAT='A',READY=false,BUSY=false,ED=null,LIM=40,map=null,layer=null,ren=null,meMk=null,SHOWN=[];
+const who=()=>{ try{ return (JSON.parse(localStorage.getItem('chat.me')||'{}').name)||''; }catch(e){ return ''; } };
+const today=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const st=p=>(LEADS[p.id]&&LEADS[p.id].status)||'NEW';
+async function getJ(u){ const r=await fetch(u,{cache:/firebaseio/.test(u)?'no-store':'default'}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
+async function patch(path,body){ const r=await fetch(DB+'/'+path+'.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); if(!r.ok) throw new Error('HTTP '+r.status); }
+// 직접 추가한 가게는 LEADS 안에 좌표와 함께 있다
+const customs=()=>Object.entries(LEADS).filter(([id,l])=>l&&l.custom).map(([id,l])=>({id,n:l.name||'',la:l.lat,ln:l.lng,f:l.cat&&!'AR'.includes(l.cat)?l.cat:'',ph:l.phone||'',ad:l.addr||'',ci:'',zip:'',w:'',co:'',ty:'',cu:true,oth:l.cat==='R'}));
+function pool(){ const cu=customs();
+  if(CAT==='R') return (OTHER||[]).concat(cu.filter(p=>p.oth));
+  const a=ASIAN.concat(cu.filter(p=>!p.oth)); return CAT==='A'?a:a.filter(p=>p.f.includes(CAT)); }
+let OTHERR=false,OP=null;
+function loadOther(){ return OP=OP||getJ('./wholesale-places-other.json?v=1').then(d=>{ OTHER=d.rows.map(conv); OTHERR=false; }).catch(()=>{ OTHERR=true; OP=null; $('err').innerHTML='<div class="err">'+t('lfail')+'</div>'; }); }
+async function setCat(k){ CAT=k; LIM=40; heads();
+  if(k==='R'&&!OTHER){ $('cnt').textContent=t('loading'); $('list').innerHTML=''; await loadOther(); if(!OTHER) return; }
+  if(CAT===k) draw(); }
+let qT=0; function onQ(){ clearTimeout(qT); qT=setTimeout(()=>{ LIM=40; const c=wordCat($('q').value); if(c&&c!==CAT) setCat(c); else draw(); },250); }
+function setLang(l){ LANG=l; try{ localStorage.setItem('kimchi_lang',l); }catch(e){} heads(); draw(); }
+function heads(){
+  document.documentElement.lang=LANG; document.title=t('ttl')+' — KIMCHI MART'; $('ttl').textContent=t('ttl');
+  $('lang').innerHTML=['ko','en','es'].map(l=>'<button class="'+(l===LANG?'on':'')+'" onclick="setLang(\''+l+'\')">'+l.toUpperCase()+'</button>').join('');
+  $('tabs').style.display=ROLE==='owner'?'':'none';
+  $('tabs').innerHTML='<a class="btn on" href="#">'+t('tMap')+'</a><a class="btn" href="./wholesale.html">'+t('tOrd')+'</a><a class="btn" href="./wholesale.html#custs">'+t('tCus')+'</a>';
+  $('q').placeholder=t('q');
+  $('chips').innerHTML=CATS.map(k=>'<button class="'+(k===CAT?'on':'')+'" onclick="pick(\''+k+'\')">'+t(k)+'</button>').join('');
+  const keep=(id,o)=>{ const e=$(id),v=e.value; e.innerHTML=o.map(([a,b])=>'<option value="'+a+'">'+b+'</option>').join(''); e.value=v; if(e.selectedIndex<0) e.selectedIndex=0; };
+  keep('cty',[['',t('both')],['B','Broward County'],['M','Miami-Dade County']]); keep('stf',[['',t('any')]].concat(STS.map(s=>[s,t(s)])).concat([['K2',t('sK')]]));
+  $('mbar').innerHTML='<button class="btn" onclick="locate()">'+t('me')+'</button><button class="btn" onclick="whole()">'+t('all')+'</button><button class="btn" id="addB" '+(READY?'':'disabled')+' onclick="openAdd()">'+t('add')+'</button>';
+  $('src').textContent=t('src');
+}
+function pick(k){ if(wordCat($('q').value)) $('q').value=''; setCat(k); }
+function ctr(){ if(map){ const c=map.getCenter(); return [c.lat,c.lng]; } return [STORES[0][1],STORES[0][2]]; }
+function draw(){
+  if(!READY) return;
+  const raw=$('q').value, q=wordCat(raw)===CAT?'':raw.trim().toLowerCase(), co=$('cty').value, sf=$('stf').value;
+  const ok=p=>(!co||!p.co||p.co===co)&&(!sf||(sf==='K2'?!!(LEADS[p.id]&&LEADS[p.id].k2):st(p)===sf))&&hit(p,q);
+  SHOWN=pool().filter(ok);
+  // 고른 분류에 없으면 전체 가게에서 다시 찾는다 (상태로 거를 때도 분류 때문에 빠지지 않게)
+  if(!SHOWN.length&&(q||sf)){ if(!OTHER&&!OTHERR) loadOther().then(draw); SHOWN=ASIAN.concat(OTHER||[],customs()).filter(ok); }
+  const s=stats(LEADS); $('sum').innerHTML=[['v','sV'],['k','sK'],['h','sH'],['w','sW']].map(([a,b])=>'<div><b>'+s[a]+'</b><span>'+t(b)+'</span></div>').join('');
+  if(map){ layer.clearLayers(); const z=map.getZoom(),r=z>=15?10:z>=13?8:z>=11?6:4;
+    SHOWN.forEach(p=>{ const x=st(p); L.circleMarker([p.la,p.ln],{renderer:ren,radius:x==='NEW'?r:r+2,color:'#fff',weight:1.2,fillColor:COL[x],fillOpacity:.92}).on('click',()=>openP(p.id)).addTo(layer); }); names(); }
+  list();
+}
+let nmL=null;
+function names(){ if(!map) return; nmL.clearLayers(); if(map.getZoom()<15) return; const b=map.getBounds(); SHOWN.filter(p=>b.contains([p.la,p.ln])).slice(0,40).forEach(p=>L.tooltip({permanent:true,direction:'top',offset:[0,-8],className:'nm',interactive:false}).setLatLng([p.la,p.ln]).setContent(esc(p.n)).addTo(nmL)); }
+function list(){
+  if(!READY) return; const c=ctr(), a=SHOWN.map(p=>[km(c[0],c[1],p.la,p.ln),p]).sort((x,y)=>x[0]-y[0]);
+  $('cnt').textContent=t('cnt').replace('{n}',a.length.toLocaleString('en-US'));
+  $('list').innerHTML=a.slice(0,LIM).map(([d,p])=>{ const l=LEADS[p.id]||{},x=st(p); return '<button class="row" onclick="openP(\''+esc(p.id)+'\')"><span class="dot" style="background:'+COL[x]+'"></span><span class="x"><b>'+esc(p.n)+'</b><span class="s">'+esc([p.ad,p.ci].filter(Boolean).join(', '))+'</span></span><span class="d">'+(d*.6214).toFixed(1)+' mi<br>'+t(x)+(l.k2?' · K2':'')+'</span></button>'; }).join('')+(a.length>LIM?'<button class="btn" style="width:100%" onclick="LIM+=40;list()">'+t('more')+'</button>':'')||'<div class="empty">'+t('none')+'</div>';
+}
+const find=id=>ASIAN.find(p=>p.id===id)||(OTHER||[]).find(p=>p.id===id)||customs().find(p=>p.id===id);
+const fld=(k,h)=>'<div class="f"><label>'+t(k)+'</label>'+h+'</div>';
+const inp=(id,v,x)=>'<input id="'+id+'" value="'+esc(v)+'" '+(x||'')+'>';
+function show(h){ $('box').innerHTML=h; $('dlg').classList.add('on'); $('dlg').scrollTop=0; document.body.style.overflow='hidden'; }
+function shut(){ if(BUSY) return; ED=null; $('dlg').classList.remove('on'); document.body.style.overflow=''; }
+const foot=f=>'<div id="msg"></div><div class="acts"><button class="btn go" id="sv" onclick="'+f+'()">'+t('save')+'</button><button class="btn" onclick="shut()">'+t('close')+'</button></div>';
+function openP(id){ const p=find(id); if(!p) return; const l=LEADS[id]||{}, ad=[p.ad,p.ci,p.zip?'FL '+p.zip:''].filter(Boolean).join(', '), g=encodeURIComponent(p.n+' '+(ad||p.la+','+p.ln)), x='target="_blank" rel="noopener noreferrer"';
+  ED={p,s:l.status||'NEW'};
+  const logs=Object.values(l.visits||{}).filter(Boolean).sort((a,b)=>b.ts-a.ts);
+  show('<h2>'+esc(p.n)+'</h2><div class="sub">'+[p.ty&&esc(p.ty),esc(ad),esc(fmtP(p.ph))].filter(Boolean).join('<br>')+'</div><div class="acts">'
+   +(p.ph?'<a class="btn" href="tel:'+esc(p.ph)+'">'+t('call')+'</a>':'')+'<a class="btn" '+x+' href="https://www.google.com/maps/dir/?api=1&destination='+(ad?g:p.la+','+p.ln)+'">'+t('dir')+'</a><a class="btn" '+x+' href="https://www.google.com/maps/search/?api=1&query='+g+'">'+t('gm')+'</a>'+(/^https?:\/\//i.test(p.w)?'<a class="btn" '+x+' href="'+esc(p.w)+'">'+t('web')+'</a>':'')+'</div>'
+   +fld('st','<div class="sts" id="sts"></div>')+'<div class="sub" id="wonH" style="margin-bottom:10px"></div><label class="k2"><input type="checkbox" id="eK"'+(l.k2?' checked':'')+'>'+t('k2')+'</label>'+fld('k2n',inp('eN',l.k2No,'inputmode="tel"'))+fld('person',inp('eP',l.person))+fld('want',inp('eW',l.want))+fld('next',inp('eX',l.next,'type="date"'))+fld('memo','<textarea id="eM"></textarea>')+foot('saveP')
+   +(logs.length?'<div class="log"><b>'+t('log')+'</b>'+logs.map(v=>'<div>'+esc(new Date(v.ts).toLocaleString(LANG==='ko'?'ko-KR':LANG==='es'?'es-US':'en-US',{dateStyle:'medium',timeStyle:'short'}))+' · '+esc(v.by)+' · <b>'+t(v.status)+'</b>'+(v.k2?' · K2':'')+(v.note?'<br>'+esc(v.note):'')+'</div>').join('')+'</div>':''));
+  sts(); }
+function sts(){ $('sts').innerHTML=STS.map(s=>'<button type="button" class="btn" style="'+(ED.s===s?'background:'+COL[s]+';border-color:'+COL[s]+';color:#fff':'')+'" onclick="ED.s=\''+s+'\';sts()">'+t(s)+'</button>').join(''); $('wonH').textContent=ED.s==='WON'?t('wonH'):''; }
+async function commit(id,body,cust){
+  BUSY=true; $('sv').disabled=true; $('sv').textContent=t('saving');
+  try{ if(cust) await patch('wholesale/customers/lead_'+id,cust); const {visit,...b}=body; await patch('wholesaleLeads/'+id,Object.assign({},b,visit?{['visits/v'+visit.ts]:visit}:{}));
+    const o=LEADS[id]||{}; LEADS[id]=Object.assign({},o,b,visit?{visits:Object.assign({},o.visits,{['v'+visit.ts]:visit})}:{}); BUSY=false; shut(); draw(); return true; }
+  catch(e){ BUSY=false; $('sv').disabled=false; $('sv').textContent=t('save'); $('msg').innerHTML='<div class="err">'+t('fail')+'</div>'; return false; } }
+function saveP(){ if(BUSY||!ED) return; const p=ED.p,l=LEADS[p.id]||{},v=i=>$(i).value.trim(),ts=Date.now(),k2=$('eK').checked,note=v('eM'); let s=ED.s;
+  const ad=p.cu?p.ad:[p.ad,p.ci,p.zip?'FL '+p.zip:''].filter(Boolean).join(', ');
+  const b={name:p.n,phone:p.ph,addr:ad,lat:p.la,lng:p.ln,status:s,k2,k2No:v('eN'),k2Date:k2?(l.k2Date||today()):'',person:v('eP'),want:v('eW'),next:v('eX'),upTs:ts,upBy:who()};
+  if(s!==(l.status||'NEW')||note||k2!==!!l.k2) b.visit={ts,by:who(),status:s,k2,note};
+  return commit(p.id,b,s==='WON'&&l.status!=='WON'?{name:p.n,phone:p.ph,addr:ad,person:b.person,src:'map',ts,by:who()}:null); }
+function openAdd(){ ED={add:1}; show('<h2>'+t('add')+'</h2><div class="sub" style="margin-bottom:10px">'+t('addH')+'</div>'+fld('name',inp('aN'))+fld('phone',inp('aP','','inputmode="tel"'))+fld('addr',inp('aA'))+fld('kind','<select id="aC">'+CATS.map(k=>'<option value="'+k+'"'+(k===CAT?' selected':'')+'>'+t(k)+'</option>').join('')+'</select>')+foot('saveAdd')); }
+async function saveAdd(){ if(BUSY) return; const v=i=>$(i).value.trim(); if(!v('aN')){ $('msg').innerHTML='<div class="err">'+t('needN')+'</div>'; return; }
+  const c=ctr(),id='x'+Date.now()+Math.random().toString(36).slice(2,6); let ph=digits(v('aP')); if(ph.length===11&&ph[0]==='1') ph=ph.slice(1);
+  if(await commit(id,{custom:true,name:v('aN'),phone:ph,addr:v('aA'),cat:v('aC'),lat:c[0],lng:c[1],status:'NEW',upTs:Date.now(),upBy:who()})) openP(id); }
+function locate(){ if(!navigator.geolocation) return alert(t('gfail')); navigator.geolocation.getCurrentPosition(g=>{ const c=[g.coords.latitude,g.coords.longitude]; if(!map) return; if(meMk) meMk.remove(); meMk=L.circleMarker(c,{radius:9,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map); map.setView(c,14); },()=>alert(t('gfail')),{enableHighAccuracy:true,timeout:12000}); }
+function whole(){ if(map) map.fitBounds([[25.3,-80.5],[26.33,-80.1]]); }
+function initMap(){
+  if(!window.L){ $('map').style.display='none'; $('err').innerHTML='<div class="err">'+t('mfail')+'</div>'; return; }
+  map=L.map('map',{preferCanvas:true}).setView([STORES[0][1],STORES[0][2]],12); ren=L.canvas({padding:.3,tolerance:8});
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Overture Maps Foundation'}).addTo(map);
+  layer=L.layerGroup().addTo(map); nmL=L.layerGroup().addTo(map);
+  STORES.forEach(s=>L.marker([s[1],s[2]],{icon:L.divIcon({className:'km',html:'K'}),title:'KIMCHI MART '+s[0]}).addTo(map));
+  let z=map.getZoom(); map.on('moveend',()=>{ if(map.getZoom()!==z){ z=map.getZoom(); draw(); } else { names(); list(); } });
+}
+window.__wsAuth.then(async r=>{
+  document.documentElement.style.visibility=''; ROLE=r;
+  if(!r){ document.querySelector('.wrap').innerHTML='<div class="empty"><h2>'+t('lock')+'</h2><p>'+t('lock2')+'</p><p style="margin-top:14px"><a class="btn" href="./tasks.html">'+t('home')+'</a></p></div>'; return; }
+  heads(); initMap(); $('cnt').textContent=t('loading');
+  try{ const [a,l]=await Promise.all([getJ('./wholesale-places-asian.json?v=1'),getJ(DB+'/wholesaleLeads.json')]); ASIAN=a.rows.map(conv); LEADS=l||{}; READY=true; }
+  catch(e){ $('cnt').textContent=''; $('err').innerHTML='<div class="err">'+t('lfail')+'</div>'; return; }
+  heads(); draw();
+});
+</script>
+</body>
+</html>

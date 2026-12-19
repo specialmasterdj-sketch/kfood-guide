@@ -15,6 +15,18 @@ assert.equal(f.balance(o({ paid:100 })), 0);
 const s = f.summary([o({ddate:'2026-12-19'}), o({status:'DONE',paid:60.01,ddate:'2026-12-19'}), o({status:'CANCEL'}), o({odate:'2026-11-30'})], '2026-12-19');
 assert.deepEqual(s, { open:2, today:1, due:120.02, month:120.02 });
 const t = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');
-assert(/go:'\.\/wholesale\.html'/.test(t), '첫 화면 도매 칸이 없다');
-assert(/__ownerView \? wholeTileHtml\(\)/.test(t), '도매 칸은 오너·임원에게만');
+assert(/go:'\.\/wholesale-map\.html'/.test(t), '첫 화면 도매 칸이 없다');
+assert(/__ownerView \|\| .{0,120}'STEVEHONG' \? wholeTileHtml\(\)/.test(t), '도매 칸은 오너·임원과 스티브 홍에게만');
+// 🗺 영업 지도
+const m = fs.readFileSync(path.join(__dirname, '..', 'wholesale-map.html'), 'utf8');
+const g = new Function(m.split('/*CALC-START*/')[1].split('/*CALC-END*/')[0] + ';return {conv,wordCat,hit,km,stats}')();
+[['asian food','A'],['Restaurant','R'],['sushi','s'],['Pho','p'],['boba','b'],['boba shops','b'],['thai restaurant','t'],['포케',''],['Moon Thai','']].forEach(([q,c]) => assert.equal(g.wordCat(q), c, q));
+assert.deepEqual(g.stats({ a:{status:'WON',k2:true}, b:{status:'PLAN'}, c:{status:'HOT'}, d:null }), { v:2, k:1, h:1, w:1 });
+const ids = new Set();
+for (const k of ['asian', 'other']) {
+  const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'wholesale-places-' + k + '.json'), 'utf8')).rows.map(g.conv);
+  assert(rows.length > (k === 'asian' ? 1500 : 10000), k + ' 가게 수가 너무 적다');
+  rows.forEach(p => { assert(p.n && p.la > 25 && p.la < 26.5 && p.ln > -81 && p.ln < -80 && 'BM'.includes(p.co), JSON.stringify(p)); assert(!ids.has(p.id) && !/[.#$\[\]\/]/.test(p.id)); ids.add(p.id); });
+  if (k === 'asian') assert(rows.some(p => g.hit(p, '545 b')) && rows.some(p => g.hit(p, 'chowology')));
+}
 console.log('✅ test-wholesale 통과');
