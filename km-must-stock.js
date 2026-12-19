@@ -1,0 +1,81 @@
+/* ============================================================
+   km-must-stock.js — 🏆 Must-Stock Items 공용 (2026-12-18 사장님:
+   "이제 탑 500은 없는 거야. 그 대신에 Must-Stock Items 페이지로 다 통일")
+     목록 = top1000/<지점>.json + inventory/top1000Add/<지점> + 주류(순위 100위까지) − inventory/top1000Hide/<지점>
+            (top500.html?top=1000 과 같은 규칙)
+     표시 = inventory/top500/<지점>/<코드> {k:'have'|'none'|'ord', kts, kby}  — 있음·없음은 그날 것만, 오더는 7일
+     하루 요약 = inventory/keyItems/must/sent/<날짜>/<지점> {at,name,total,chk,have,none,ord,people}
+            → 채팅 매니징 룸·보고 현황판·독촉이 이 요약을 읽는다 (표시는 품목마다 마지막 것만 남아 지난 날을 다시 셀 수 없음)
+   완료 기준 = 90% 이상 확인 (Must-Stock Items 화면의 초록색과 같음)
+   ============================================================ */
+(function(){
+  const FB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
+  const DONE = 0.9, WEEK = 7 * 864e5;
+  const BRS = ['MIAMI', 'PEMBROKE_PINES', 'HOLLYWOOD', 'CORAL_SPRINGS', 'LASOLAS'];
+  const day = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' });
+  const dg = c => String(c).replace(/\D/g, '').replace(/^0+/, '');
+  const hk = c => 'c' + String(c).replace(/\D/g, '');
+  async function get(path){   // 로그인 토큰이 늦게 붙으면 401 → 다시
+    for (let i = 0; i < 8; i++) {
+      const r = await fetch(FB + '/' + path + '.json?t=' + Date.now(), { cache:'no-store' });
+      if (r.ok) return r.json();
+      if (r.status !== 401) break;
+      await new Promise(z => setTimeout(z, 700));
+    }
+    throw new Error('must-stock load: ' + path);
+  }
+  async function list(br){
+    const [base, add, hid, alc] = await Promise.all([
+      fetch('./top1000/' + br + '.json?d=' + day(Date.now())).then(r => { if (!r.ok) throw new Error('list ' + br); return r.json(); }),
+      get('inventory/top1000Add/' + br), get('inventory/top1000Hide/' + br),
+      fetch('./top1000/alcohol.json?v=20261215').then(r => r.ok ? r.json() : null).catch(() => null) ]);
+    const out = new Map();
+    (base.items || []).forEach(p => out.set(p.code, p));
+    Object.values(add || {}).forEach(v => { if (v && v.code && !out.has(String(v.code))) out.set(String(v.code), { code:String(v.code), name:v.name || '', qty:0, added:1 }); });
+    const hv = new Set([...out.keys()].map(dg));
+    ((alc && alc.items) || []).forEach(a => { const k = dg(a.code), ar = +((a.st || {})[br]) || 0; if (k && !hv.has(k) && ar && ar <= 100) { hv.add(k); out.set(a.code, { code:a.code, name:a.name, cat:'ALCOHOL', qty:0, alc:1 }); } });
+    const H = hid || {}; [...out.keys()].forEach(c => { if (H[hk(c)]) out.delete(c); });
+    return [...out.values()];
+  }
+  // 그날 기준 표시: 'have' | 'none' | 'ord' | ''
+  function mark(s, d){
+    if (!s || !s.k || !s.kts) return '';
+    d = d || day(Date.now());
+    if (s.k === 'ord') return day(s.kts) <= d && Date.parse(d + 'T23:59:59-05:00') - s.kts < WEEK + 864e5 && (d !== day(Date.now()) || Date.now() - s.kts < WEEK) ? 'ord' : '';
+    return day(s.kts) === d ? s.k : '';
+  }
+  function count(items, marks, d){
+    const c = { total:items.length, chk:0, have:0, none:0, ord:0, at:0, name:'', people:{} };
+    d = d || day(Date.now());
+    items.forEach(p => { const s = (marks || {})[p.code], m = mark(s, d); if (!m) return;
+      c[m]++; c.chk++;
+      if (day(s.kts) === d) { if (s.kby) c.people[s.kby] = (c.people[s.kby] || 0) + 1; if (s.kts > c.at) { c.at = s.kts; c.name = s.kby || ''; } } });
+    return c;
+  }
+  const isDone = r => !!(r && r.total && r.chk / r.total >= DONE);
+  async function live(br, d){ const [l, m] = await Promise.all([list(br), get('inventory/top500/' + br)]); return count(l, m, d); }
+  // 오늘 요약 저장 — 여러 명이 나눠 점검하므로 서버 표시를 다시 읽어 센다
+  async function save(br){
+    if (BRS.indexOf(br) < 0) return null;
+    const d = day(Date.now()), c = await live(br, d);
+    if (!c.at) return c;   // 오늘 누른 것이 없으면 (지난 오더 표시뿐) 기록하지 않는다
+    const people = {}; Object.keys(c.people).forEach(n => { people[n.replace(/[.#$\[\]\/]/g, '_')] = c.people[n]; });
+    const r = await fetch(FB + '/inventory/keyItems/must/sent/' + d + '/' + br + '.json', { method:'PUT', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify(Object.assign({}, c, { people })) });
+    if (!r.ok) throw new Error('must-stock save ' + r.status);
+    return c;
+  }
+  const timers = {};
+  function saveSoon(br){ clearTimeout(timers[br]); timers[br] = setTimeout(() => save(br).catch(e => console.warn('[must-stock]', e)), 6000); }
+  // 요약: { 날짜: { 지점: rec } }
+  async function sent(sinceDay){
+    for (let i = 0; i < 8; i++) {
+      const r = await fetch(FB + '/inventory/keyItems/must/sent.json?orderBy=%22$key%22&startAt=%22' + sinceDay + '%22', { cache:'no-store' });
+      if (r.ok) return (await r.json()) || {};
+      if (r.status !== 401) break;
+      await new Promise(z => setTimeout(z, 700));
+    }
+    throw new Error('must-stock sent');
+  }
+  window.kmMust = { BRS, DONE, day, list, mark, count, isDone, live, save, saveSoon, sent, marks: br => get('inventory/top500/' + br) };
+})();

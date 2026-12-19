@@ -90,6 +90,7 @@
 <script src="./km-push-config.js?v=1" defer></script>
 <script src="./km-push.js?v=1" defer></script>
 <script src="./lang-sync.js?v=1"></script>
+<script src="./km-must-stock.js?v=1"></script>
 <script src="./nav-sidebar.js?v=54-vip" defer></script>
 <script src="./km-account-card.js?v=3" defer></script>
 <!-- chat.html 자체 popstate 가 라이트박스/룸 목록 처리 → back-nav.js 자동 push 비활성 -->
@@ -3231,8 +3232,18 @@ function togglePinNotice(){
 }
 // 📋 2026-10-25 사장님: "부끄러움을 느끼도록 객관적으로 공표 — 매니징 룸을 통해서"
 //   매니징 룸 맨 위에 오늘·어제 지점별 보고 현황판을 고정한다 (수퍼바이저 이상 모두 같은 화면을 본다).
-//   ✅ 매니저 일일 보고(_dailyReport) · 🛒 그로서리 Top 500 · 🥬 신선 데일리(_keyReport) — 방에 올라온 메시지로 집계.
+//   ✅ 매니저 일일 보고(_dailyReport) · 🏆 Must-Stock Items(요약 기록) · 🥬 신선 데일리(_keyReport) — 방에 올라온 메시지로 집계.
+let MUST_SENT = {}, MUST_AT = 0;
+function loadMustSent(){   // 🏆 Must-Stock Items 하루 요약 (2분 기억) — 다 받으면 현황판만 다시 그린다
+  if (!window.kmMust || Date.now() - MUST_AT < 120000) return;
+  MUST_AT = Date.now();
+  kmMust.sent(kmMust.day(Date.now() - 86400000)).then(d => {
+    MUST_SENT = d;
+    const el = document.getElementById('mngBoard'); if (el && ACTIVE_ROOM === 'managing') el.innerHTML = managingBoardHTML();
+  }).catch(e => console.warn('[managing board] must-stock', e));
+}
 function managingBoardHTML(){
+  loadMustSent();
   const L = (typeof LANG !== 'undefined') ? LANG : 'ko';
   const BRS = [['MIAMI','마이애미','Miami'],['PEMBROKE_PINES','펨브로크','Pembroke'],['HOLLYWOOD','헐리우드','Hollywood'],['CORAL_SPRINGS','코럴 스프링스','Coral Springs'],['LASOLAS','라스올라스','Las Olas']];
   const S2B = { miami:'MIAMI', pembroke:'PEMBROKE_PINES', hollywood:'HOLLYWOOD', coral:'CORAL_SPRINGS', lasolas:'LASOLAS' };
@@ -3265,17 +3276,17 @@ function managingBoardHTML(){
   //   맨 앞에 매장 상황 보고(매니저 일일 보고) 링크, 줄 머리에 '오늘의 업무 보고', 현황 줄에 '매장 상황 보고'.
   // 📏 2026-10-25 사장님 결정: 전 지점 공통 「매일 필수 업무 보고」 3가지 (책임 = 그날 근무 최고 책임자)
   //   ① 10:00 🥬 신선 데일리(7부서 진열·영업준비 — 야채 동선 점검도 여기 야채 칸으로 들어감)
-  //   ② 17:00 🛒 그로서리 Top 500   ③ 21:30 📝 매장 상황 보고(매니저 일일 보고)
+  //   ② 17:00 🏆 Must-Stock Items (90% 이상 확인 = 완료, 2026-12-18 Top 500 폐지)   ③ 21:30 📝 매장 상황 보고(매니저 일일 보고)
   //   마감 시간이 지났는데 안 냈으면 '⏰ 지남'. 현황 줄 색깔도 같은 기준.
   const RULES = [
     { k:'fresh',   ic:'🥬', ko:'신선 데일리',   en:'Fresh Daily',  es:'Frescos',        url:'./key-fresh.html',    due:'10:00', dko:'10시', den:'10AM' },
-    { k:'grocery', ic:'🛒', ko:'Top 500',      en:'Top 500',      es:'Top 500',        url:'./key-grocery.html',  due:'17:00', dko:'5시',  den:'5PM' },
+    { k:'must',    ic:'🏆', ko:'Must-Stock Items', en:'Must-Stock Items', es:'Must-Stock Items', url:'./top500.html?top=1000', due:'17:00', dko:'5시', den:'5PM', noStore:true },
     { k:'daily',   ic:'📝', ko:'매장 상황 보고', en:'Store Report', es:'Reporte tienda', url:'./daily-report.html', due:'21:30', dko:'9:30', den:'9:30PM', noStore:true },
   ];
   const nowNY = new Date().toLocaleTimeString('en-GB', {timeZone:'America/New_York', hour:'2-digit', minute:'2-digit', hour12:false});
   const doneOf = (d, br) => {
     const k = (key[d] || {})[br];
-    return { fresh: !!(k && k.fresh.size), grocery: !!(k && k.grocery.size), daily: !!(((daily[d] || {})[br] || []).length) };
+    return { fresh: !!(k && k.fresh.size), must: !!(window.kmMust && kmMust.isDone((MUST_SENT[d] || {})[br])), daily: !!(((daily[d] || {})[br] || []).length) };
   };
   const myDone = doneOf(days[0], S2B[myStore]);
   const LINKS = RULES.map(r => Object.assign({}, r, { done: myDone[r.k], late: !myDone[r.k] && nowNY >= r.due }));
@@ -3298,14 +3309,14 @@ function managingBoardHTML(){
     BRS.forEach(([id, ko, en]) => {
       const reps = (daily[d] || {})[id] || [];
       const k = (key[d] || {})[id];
-      const g = k ? k.grocery.size : 0, f = k ? k.fresh.size : 0;
+      const ms = (MUST_SENT[d] || {})[id], g = ms && ms.total ? Math.round(ms.chk / ms.total * 100) : 0, f = k ? k.fresh.size : 0;
       const who = [...new Set(reps.map(m => String(m.sender || '').split(' ')[0]))].join(', ');
       // 색 = 필수 3가지 기준: 다 냄=초록 · 오늘 마감 지난 것 없이 진행 중=노랑 · 마감 지났는데 빠진 것 있음(어제는 하나라도 빠짐)=빨강
       const dn = doneOf(d, id);
       const n = RULES.filter(x => dn[x.k]).length;
       const missedLate = RULES.some(x => !dn[x.k] && (i > 0 || nowNY >= x.due));
       const st = n === RULES.length ? ['#16a34a', '#fff'] : (missedLate ? ['#dc2626', '#fff'] : ['#fde68a', '#92400e']);
-      const tip = (L === 'ko' ? ko : en) + ' · ' + n + '/3 · 🥬' + f + '/7 🛒' + g + '/5 · 📝 ' + (reps.length ? who : '✖');
+      const tip = (L === 'ko' ? ko : en) + ' · ' + n + '/3 · 🥬' + f + '/7 🏆' + g + '% · 📝 ' + (reps.length ? who : '✖');
       r += '<span title="' + escapeHtml(tip) + '" style="display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 4px;border-radius:12px;font-weight:900;font-size:12px;background:' + st[0] + ';color:' + st[1] + '">' + ABBR[id] + '<small style="font-size:8.5px;margin-left:1px;vertical-align:super;line-height:0;opacity:.85">' + n + '</small></span>';
     });
     return '<div style="display:flex;align-items:center;gap:5px">' + r + '</div>';
@@ -3315,7 +3326,7 @@ function managingBoardHTML(){
   return h;
 }
 function pinnedNoticeHTML(){
-  if (ACTIVE_ROOM === 'managing') { try { return managingBoardHTML(); } catch(e){ console.warn('[managing board]', e); return ''; } }
+  if (ACTIVE_ROOM === 'managing') { try { return '<div id="mngBoard">' + managingBoardHTML() + '</div>'; } catch(e){ console.warn('[managing board]', e); return ''; } }
   if (ACTIVE_ROOM !== 'google_review_praise') return '';
   const L = (typeof LANG !== 'undefined') ? LANG : 'ko';
   const T = {

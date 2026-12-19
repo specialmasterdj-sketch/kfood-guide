@@ -12,7 +12,7 @@
   const FB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
   const BR = { coral:'CORAL_SPRINGS', hollywood:'HOLLYWOOD', lasolas:'LASOLAS', miami:'MIAMI', pembroke:'PEMBROKE_PINES', wpb:'WEST_PALM_BEACH' };
   const STORE_KO = { coral:'코럴 스프링스', hollywood:'헐리우드', lasolas:'라스올라스', miami:'마이애미', pembroke:'펨브로크', wpb:'웨스트팜비치' };
-  const KIND = { grocery:{ ic:'🛒', ko:'그로서리 Top 500' }, fresh:{ ic:'🥬', ko:'신선 데일리' } };
+  const KIND = { grocery:{ ic:'🛒', ko:'Must-Stock Items' }, fresh:{ ic:'🥬', ko:'신선 데일리' } };
   const safe = s => String(s).replace(/[.#$\[\]\/]/g, '_');
 
   async function authQuery(){

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4,user-scalable=yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1E3A2F">
-<title>Kimchi Mart · Top 500 Core Planogram</title>
+<title>Kimchi Mart · Must-Stock Items Planogram</title>
 <script type="module" src="./fb-auth-fetch.js?v=7"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
 <link rel="stylesheet" href="km-design.css">
@@ -112,10 +112,10 @@ table.plist small{color:#777}
 <div class="hd">
   <a class="hbtn" id="backBtn" href="./hub.html" title="Back">←</a>
   <img class="k" src="./pwa-assets/icon-192.png" alt="" onerror="this.style.display='none'">
-  <h1>TOP 500 CORE PLANOGRAM<small id="hdSub">KIMCHI MART · DRY SHELVES</small></h1>
+  <h1>MUST-STOCK ITEMS PLANOGRAM<small id="hdSub">KIMCHI MART · DRY SHELVES</small></h1>
 </div>
 <div class="tabs">
-  <a class="tab on" href="./planogram-core.html">⭐ Top 500 Core</a>
+  <a class="tab on" href="./planogram-core.html">⭐ Must-Stock Items</a>
   <a class="tab" href="./planogram-std.html">📚 Full Planogram (all products)</a>
   <a class="tab" href="./planogram.html">경쟁 마트 쉘브 참조</a>
 </div>
@@ -127,6 +127,7 @@ table.plist small{color:#777}
 <div class="wrap"><div id="view"><div class="empty"><div class="spin"></div>Loading…</div></div></div>
 <div class="panel" id="panel"></div>
 
+<script src="./km-must-stock.js?v=1"></script>
 <script>
 'use strict';
 var FB_DB_URL = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
@@ -137,11 +138,11 @@ var BRANCHES = [
   {id:'CORAL_SPRINGS', n:'Coral Springs'}, {id:'PEMBROKE_PINES', n:'Pembroke Pines'}
 ];
 var FIRST = ['RAMEN', 'NOODLES'];               // 라면·면 먼저
-var FRESH = {PRODUCE: 1, MEAT: 1, SEAFOOD: 1, DELI: 1};   // 신선 — 매일 신선 보고로 관리 (Top 500 앱 점검 목록에 없음)
+var FRESH = {PRODUCE: 1, MEAT: 1, SEAFOOD: 1, DELI: 1};   // 신선 — 매일 신선 보고로 관리 (Must-Stock Items 앱 점검 목록에 없음)
 var SOURCE_DAYS = 90, SAFE_DAYS = 3;          // top500.html 과 같은 판정 규칙
 var INDEX = null, CORE = null, LOCB = {}, CAT = {}, EDITS = {}, APP = {}, STATE = {}, stateErr = '';
 var BR = null, M = null;
-var ST_NAME = {ok: 'In stock', low: 'Low', crit: 'Out / critical', unset: 'Not counted', fresh: 'Fresh — daily report', nolist: 'Not on count list'};
+var ST_NAME = {ok: 'Have', low: 'Ordering', crit: 'Out', unset: 'Not checked today', fresh: 'Fresh — daily report', nolist: 'Not on count list'};
 var ST_COL = {ok: 'var(--ok)', low: 'var(--low)', crit: 'var(--crit)', unset: 'var(--unset)', fresh: '#2E86DE', nolist: '#c4b99a'};
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -204,21 +205,16 @@ function attach(k){
 }
 function minQty(a){ return Math.max(Math.round((a.qty || 0) / SOURCE_DAYS * SAFE_DAYS), 2); }
 async function loadBranch(br){
-  if (!APP[br]) { APP[br] = {}; try { (await getJSON('./top500/' + br + '.json?t=' + Date.now(), true)).items.forEach(function(p){ APP[br][norm(p.code)] = p; }); } catch(e){} }
+  // 2026-12-18 사장님: Top 500 폐지 → 목록·상태 모두 Must-Stock Items 화면과 같은 것 (km-must-stock.js)
+  APP[br] = await kmMust.list(br);
   stateErr = '';
   try { STATE = (await withTimeout(getJSON(FB_DB_URL + '/inventory/top500/' + br + '.json?t=' + Date.now(), true), 8000)) || {}; }
   catch(e){ STATE = {}; stateErr = e.message; }
   var m = {items: [], byCode: {}, byCat: {}, missing: [], attached: {}};
-  (CORE.branches[br] || []).forEach(function(r, i){
-    var n = norm(r[0]), lb = LOCB[n], app = APP[br][n];
-    var it = {rank: i + 1, code: n, sold: r[1], name: r[2], k: lb ? lb.k : '', l: lb ? lb.l : '', sec: lb ? secOf(lb.l) : '', app: app || null, s: null};
-    if (lb && FRESH[lb.k]) it.st = 'fresh';
-    else if (!app) it.st = 'nolist';
-    else {
-      it.s = STATE[app.code] || null;
-      var min = minQty(app);
-      it.st = !it.s || typeof it.s.qty !== 'number' ? 'unset' : it.s.qty < min / 2 ? 'crit' : it.s.qty < min ? 'low' : 'ok';
-    }
+  APP[br].slice().sort(function(a, z){ return (z.qty || 0) - (a.qty || 0); }).forEach(function(app, i){
+    var n = norm(app.code), lb = LOCB[n]; if (m.byCode[n]) return;
+    var it = {rank: i + 1, code: n, sold: app.qty || 0, name: app.name, k: lb ? lb.k : '', l: lb ? lb.l : '', sec: lb ? secOf(lb.l) : '', app: app, s: STATE[app.code] || null};
+    it.st = {have: 'ok', none: 'crit', ord: 'low'}[kmMust.mark(it.s)] || 'unset';
     m.items.push(it); m.byCode[n] = it;
     if (lb) (m.byCat[lb.k] = m.byCat[lb.k] || []).push(it); else m.missing.push(it);
   });
@@ -253,7 +249,7 @@ async function route(){
   try {
     await loadStd();
     if (!M) { M = await loadBranch(BR); Object.keys(CAT).forEach(attach); }
-    document.getElementById('srcLine').textContent = 'Top 500 = this store\'s best sellers, ' + CORE.period + ' · stock = Top 500 app counts' + (stateErr ? ' (⚠️ could not load)' : '');
+    document.getElementById('srcLine').textContent = 'Same list and ✅ ❌ 🛒 marks as the Must-Stock Items page' + (stateErr ? ' (⚠️ could not load)' : '');
     var h = location.hash.replace(/^#\/?/, '').split('/');
     if (h[0] === 'c' && h[1]) await showCat(h[1]);
     else if (h[0] === 's' && h[1] && h[2]) await showSec(h[1], decodeURIComponent(h[2]));
@@ -265,13 +261,13 @@ async function route(){
 
 function showHome(){
   document.getElementById('backBtn').href = './hub.html';
-  document.getElementById('hdSub').textContent = brName(BR).toUpperCase() + ' · TOP 500 · WHERE EACH ONE GOES';
+  document.getElementById('hdSub').textContent = brName(BR).toUpperCase() + ' · MUST-STOCK ITEMS · WHERE EACH ONE GOES';
   var c = counts(M.items), bad = c.low + c.crit, on = M.items.length - M.missing.length;
-  var h = '<div class="kpis"><div class="kpi gold"><b>' + M.items.length + '</b><span>Top 500 items · ' + on + ' have a shelf spot</span></div>' +
-    '<div class="kpi ok"><b>' + c.ok + '</b><span>in stock (counted)</span></div>' +
-    '<a class="kpi bad" href="#/order"><b>' + bad + '</b><span>low / out → order</span></a>' +
-    '<div class="kpi un"><b>' + (c.unset + c.nolist) + '</b><span>no stock count yet</span></div></div>';
-  if (bad) h += '<a class="big-btn" href="#/order">🛒 Order list — ' + bad + ' items low or out<small>by vendor, with shelf location</small></a>';
+  var h = '<div class="kpis"><div class="kpi gold"><b>' + M.items.length + '</b><span>Must-Stock Items · ' + on + ' have a shelf spot</span></div>' +
+    '<div class="kpi ok"><b>' + c.ok + '</b><span>have (today)</span></div>' +
+    '<a class="kpi bad" href="#/order"><b>' + bad + '</b><span>out / ordering → order list</span></a>' +
+    '<div class="kpi un"><b>' + (c.unset + c.nolist) + '</b><span>not checked today</span></div></div>';
+  if (bad) h += '<a class="big-btn" href="#/order">🛒 Order list — ' + bad + ' items out or ordering<small>by vendor, with shelf location</small></a>';
   h += sbar(M.items);
   groups().forEach(function(g){
     var cats = g.cats.filter(function(k){ return M.byCat[k]; });
@@ -287,9 +283,9 @@ function showHome(){
     h += '</div>';
   });
   if (M.missing.length) h += '<div class="dept">No shelf spot yet (' + M.missing.length + ')</div>' + table(M.missing, true);
-  h += '<div class="note">Each store gets its own Top 500 — its best sellers by POS units, ' + esc(CORE.period) + '. Every one of them must have its spot and be on the shelf. ' +
-       'Stock colours come from the Top 500 app counts (low = under 3 days of sales, out/critical = under half of that). Fresh items are checked in the daily fresh report. ' +
-       '“Not on count list” = best seller that the Top 500 app does not count yet. The full planogram with every product is under “📚 Full Planogram”.</div>';
+  h += '<div class="note">Each store has its own Must-Stock Items — its 1,000 best sellers plus items the owner added. Every one of them must have its spot and be on the shelf. ' +
+       'Colours are the ✅ Have / ❌ Out / 🛒 Ordering marks from the Must-Stock Items page. Fresh items are checked in the daily fresh report. ' +
+       'The full planogram with every product is under “📚 Full Planogram”.</div>';
   document.getElementById('view').innerHTML = h;
 }
 
@@ -299,19 +295,19 @@ async function showCat(k){
   document.getElementById('hdSub').textContent = brName(BR).toUpperCase() + ' · ' + c.title;
   var bySec = {};
   list.forEach(function(it){ if (it.sec) (bySec[it.sec] = bySec[it.sec] || []).push(it); });
-  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Top 500</a>›<span>' + esc(c.dept) + '</span>›<b>' + esc(c.title) + '</b></div>' + sbar(list) + '<div class="secs" style="margin-top:10px">';
+  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Must-Stock Items</a>›<span>' + esc(c.dept) + '</span>›<b>' + esc(c.title) + '</b></div>' + sbar(list) + '<div class="secs" style="margin-top:10px">';
   var none = [];
   c.sections.forEach(function(b){
     var sl = bySec[b.id];
     if (!sl) { none.push(b.id); return; }
     sl.sort(function(a, z){ return a.rank - z.rank; });
     var all = secRows(k, b.id).reduce(function(a, r){ return a + r.length; }, 0);
-    h += '<a class="sec" href="#/s/' + k + '/' + encodeURIComponent(b.id) + '"><div class="t"><b>' + b.id + '</b><i>' + sl.length + ' Top 500 · of ' + all + ' items</i></div>' +
+    h += '<a class="sec" href="#/s/' + k + '/' + encodeURIComponent(b.id) + '"><div class="t"><b>' + b.id + '</b><i>' + sl.length + ' Must-Stock Items · of ' + all + ' items</i></div>' +
          '<div style="font-size:.68rem;color:#777">' + esc(b.groups.join(' / ')) + '</div>' + sbar(sl) +
          '<div class="thumbs">' + sl.slice(0, 12).map(function(it){ return '<div style="border-bottom-color:' + ST_COL[it.st] + '">' + (img(it.x) ? '<img src="' + img(it.x) + '" loading="lazy" alt="">' : '') + '<b>' + it.rank + '</b></div>'; }).join('') + '</div></a>';
   });
   h += '</div>';
-  if (none.length) h += '<div class="note">Sections with no Top 500 item for this store: ' + none.join(', ') + ' — see the full planogram.</div>';
+  if (none.length) h += '<div class="note">Sections with no Must-Stock item for this store: ' + none.join(', ') + ' — see the full planogram.</div>';
   document.getElementById('view').innerHTML = h;
 }
 
@@ -326,7 +322,7 @@ async function showSec(k, id){
   var avail = Math.min(document.querySelector('.wrap').clientWidth - 24, 1180);
   PX = Math.max(6, (avail - 44) / fx.w);
   var shelfPx = fx.shelves >= 7 ? 78 : fx.shelves >= 5 ? 96 : 120;
-  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Top 500</a>›<a href="#/c/' + k + '">' + esc(c.title) + '</a>›<b>' + id + '</b></div>' +
+  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Must-Stock Items</a>›<a href="#/c/' + k + '">' + esc(c.title) + '</a>›<b>' + id + '</b></div>' +
     '<div class="secnav">' + (prev ? '<a class="btn ghost" href="#/s/' + k + '/' + encodeURIComponent(prev.id) + '">‹ ' + prev.id + '</a>' : '') +
     '<span class="id">' + id + '</span><span class="g">' + esc(b.groups.join(' / ')) + '</span>' +
     (next ? '<a class="btn ghost" href="#/s/' + k + '/' + encodeURIComponent(next.id) + '">' + next.id + ' ›</a>' : '') + '</div>';
@@ -356,13 +352,13 @@ async function showSec(k, id){
     h += '<div class="shelf"><div class="slab">' + (si + 1) + '<small>' + esc(fx.labels[si] || '') + '</small></div><div class="srow">' + cells + '</div>' +
          '<div class="strip" style="background:' + c.strip_col + ';border-top-color:' + c.accent + '"><span>' + esc(c.strip) + '</span><span>KIMCHI MART</span></div></div>';
   });
-  h += '</div></div><div class="note">Bright with gold outline and #rank = this store\'s Top 500 — must always be in this spot. Grey = other products (full planogram). Colour under each item = stock status.</div>';
-  h += '<h3 class="lt">Top 500 in ' + id + ' · ' + mine.length + ' items</h3>' + table(mine.sort(function(a, z){ return a.rank - z.rank; }), false);
+  h += '</div></div><div class="note">Bright with gold outline and #rank = this store\'s Must-Stock Items — must always be in this spot. Grey = other products (full planogram). Colour under each item = stock status.</div>';
+  h += '<h3 class="lt">Must-Stock Items in ' + id + ' · ' + mine.length + ' items</h3>' + table(mine.sort(function(a, z){ return a.rank - z.rank; }), false);
   document.getElementById('view').innerHTML = h;
 }
 
 function table(list, noLoc){
-  return '<div class="tblw"><table class="plist"><tr><th>Rank</th><th>Photo</th><th>Product</th>' + (noLoc ? '' : '<th>Location</th>') + '<th>Vendor · code</th><th>Stock</th><th>Sold</th><th>Last count</th></tr>' +
+  return '<div class="tblw"><table class="plist"><tr><th>Rank</th><th>Photo</th><th>Product</th>' + (noLoc ? '' : '<th>Location</th>') + '<th>Vendor · code</th><th>Stock</th><th>Sold</th><th>Last check</th></tr>' +
     list.map(function(it){
       var x = it.x, s = it.s;
       return '<tr onclick="pick(\'' + esc(it.code) + '\')"><td class="r"><b>#' + it.rank + '</b></td><td class="th">' + (img(x) ? '<img src="' + img(x) + '" loading="lazy" alt="">' : '<small>no photo</small>') + '</td>' +
@@ -371,7 +367,7 @@ function table(list, noLoc){
         '<td>' + esc((x && x.v) || (it.app && it.app.vendor) || '') + (x && x.vc ? '<br><small class="mono">' + esc(x.vc) + '</small>' : '') + '</td>' +
         '<td>' + pill(it.st) + (s && typeof s.qty === 'number' ? ' <b>' + s.qty + '</b> <small>/ need ' + minQty(it.app) + '</small>' : '') + '</td>' +
         '<td class="r">' + (it.sold || 0).toLocaleString() + '</td>' +
-        '<td><small>' + (s ? ago(s.ts) + (s.by ? ' · ' + esc(s.by) : '') : '') + '</small></td></tr>';
+        '<td><small>' + (s && s.kts ? ago(s.kts) + (s.kby ? ' · ' + esc(s.kby) : '') : '') + '</small></td></tr>';
     }).join('') + '</table></div>';
 }
 
@@ -381,14 +377,14 @@ async function showOrder(){
   var list = M.items.filter(function(it){ return it.st === 'crit' || it.st === 'low'; });
   await Promise.all(Object.keys(list.reduce(function(a, it){ if (it.k) a[it.k] = 1; return a; }, {})).map(loadCat));
   list.sort(function(a, z){ return (a.st === z.st ? 0 : a.st === 'crit' ? -1 : 1) || a.rank - z.rank; });
-  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Top 500</a>›<b>Order list</b></div>';
-  if (!list.length) h += '<div class="empty">No counted Top 500 item is low or out right now.</div>';
+  var h = '<div class="crumb"><a href="#/">' + esc(brName(BR)) + ' Must-Stock Items</a>›<b>Order list</b></div>';
+  if (!list.length) h += '<div class="empty">No Must-Stock item is marked out or ordering right now.</div>';
   var byV = {};
   list.forEach(function(it){ var v = (it.x && it.x.v) || (it.app && it.app.vendor) || 'Unknown vendor'; (byV[v] = byV[v] || []).push(it); });
   Object.keys(byV).sort(function(a, z){ return byV[z].length - byV[a].length; }).forEach(function(v){
     h += '<div class="vend"><span>' + esc(v) + '</span><span>' + byV[v].length + ' items</span></div>' + table(byV[v], false);
   });
-  h += '<div class="note">Low = under 3 days of sales on hand; out/critical = under half of that (same rule as the Top 500 app).</div>';
+  h += '<div class="note">❌ Out = marked today · 🛒 Ordering = marked within 7 days, on the Must-Stock Items page.</div>';
   document.getElementById('view').innerHTML = h;
 }
 
@@ -398,11 +394,11 @@ async function pick(code){
   var x = it.x, s = it.s;
   var h = (img(x) ? '<img class="big" src="' + img(x) + '" alt="">' : '') +
     '<h3>#' + it.rank + ' · ' + esc(x ? x.n : it.name) + '</h3>' +
-    '<div class="meta">' + pill(it.st) + (s && typeof s.qty === 'number' ? ' on hand <b>' + s.qty + '</b> · need ≥ ' + minQty(it.app) : '') + (s ? ' · counted ' + ago(s.ts) + (s.by ? ' by ' + esc(s.by) : '') : '') + '<br>' +
+    '<div class="meta">' + pill(it.st) + (s && typeof s.qty === 'number' ? ' on hand <b>' + s.qty + '</b> · need ≥ ' + minQty(it.app) : '') + (s && s.kts ? ' · checked ' + ago(s.kts) + (s.kby ? ' by ' + esc(s.kby) : '') : '') + '<br>' +
     (it.sec ? 'Spot <b>' + esc(it.l) + '</b> (' + esc(catInfo(it.k).title) + ' ' + esc(it.sec) + ', shelf ' + ((it.si != null ? it.si : 0) + 1) + ')' + (x ? ' · facings ×' + x.f : '') + '<br>' : '<b style="color:var(--crit)">No shelf spot yet</b><br>') +
     'Barcode ' + esc(it.code) + (x && x.v ? ' · vendor ' + esc(x.v) : '') + (x && x.vc ? ' · code ' + esc(x.vc) : '') + (x && x.z ? ' · ' + esc(x.z) : '') + '<br>' +
-    'Sold ' + (it.sold || 0).toLocaleString() + ' (' + esc(CORE.period) + ')</div>' +
-    '<div style="display:flex;gap:6px;flex-wrap:wrap;clear:both;margin-top:8px">' + (it.app ? '<a class="btn" href="./top500.html">📋 Count in Top 500 app</a>' : '') +
+    'Sold ' + (it.sold || 0).toLocaleString() + ' (Jan 1–Nov 4)</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;clear:both;margin-top:8px">' + (it.app ? '<a class="btn" href="./top500.html?top=1000">📋 Open Must-Stock Items</a>' : '') +
     (it.sec ? '<a class="btn ghost" href="./planogram-std.html#/s/' + it.k + '/' + encodeURIComponent(it.sec) + '">📚 Full planogram</a>' : '') +
     '<button class="btn ghost" onclick="closePanel()">Close</button></div>';
   var p = document.getElementById('panel'); p.innerHTML = h; p.classList.add('show');

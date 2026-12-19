@@ -113,7 +113,7 @@
       b.className = 't5-badge' + (cnt ? '' : ' empty') + (isSZ(z) ? ' sz' : '');
       b.textContent = isSZ(z) ? (SZNAME[zoneKey(z)] || '') : (cnt ? '⭐' + cnt : '＋⭐');
       if (isSZ(z) && cnt) b.classList.add('has');
-      b.title = cnt ? 'Top 500 상품 ' + cnt + '개 보기' : '여기에 올 Top 500 정하기 (사장님)';
+      b.title = cnt ? 'Must-Stock 상품 ' + cnt + '개 보기' : '여기에 올 Must-Stock 정하기 (사장님)';
       b.addEventListener('mousedown', ev => ev.stopPropagation());
       b.addEventListener('dblclick', ev => ev.stopPropagation());
       b.addEventListener('click', ev => { ev.stopPropagation(); openFor(zoneKey(z), titleOf(z)); });
@@ -153,7 +153,7 @@
 
   async function openFor(key, title, refCb) {
     const st = store(); const d = await loadData(st);
-    if (!d) { alert('이 지점은 아직 Top 500 매대 자료가 없습니다.'); return; }
+    if (!d) { alert('이 지점은 아직 Must-Stock 매대 자료가 없습니다.'); return; }
     await loadMap(st);
     cur = { key, title, editing: false, mode: '', refCb, q: '', chip: '', topic: '', pq: '' };
     modal().style.display = 'flex';
@@ -182,7 +182,7 @@
     const npc = ((e && e.photos) || []).length;
     $('t5-sub').textContent = cur.editing
       ? '편집 중 — 매대 묶음을 누르거나, 아래에서 상품을 하나씩 눌러 넣고 빼세요. 선택 ' + list.length + '개'
-      : ((npc || list.length) ? [npc ? '사진 ' + npc + '장' : '', list.length ? 'Top 500 ' + list.length + '개' : '', shelfTxt].filter(Boolean).join(' · ') + (e && e.by ? ' · ' + e.by : '') : '아직 정해지지 않음');
+      : ((npc || list.length) ? [npc ? '사진 ' + npc + '장' : '', list.length ? 'Must-Stock ' + list.length + '개' : '', shelfTxt].filter(Boolean).join(' · ') + (e && e.by ? ' · ' + e.by : '') : '아직 정해지지 않음');
     $('t5-edit').style.display = canEdit() && !cur.editing && e && ((e.shelves || []).length || (e.codes || []).length) ? '' : 'none';
     $('t5-edit').onclick = () => { cur.editing = true; cur.draft = { shelves: [...((map[cur.key] || {}).shelves || [])], codes: [...((map[cur.key] || {}).codes || [])], name: (map[cur.key] || {}).name || SZNAME[cur.key] || '' }; render(); };
     $('t5-ref').style.display = cur.refCb && !cur.editing ? '' : 'none';
@@ -195,7 +195,7 @@
       const pcs = (e && e.photos) || [];
       const photoHtml = pcs.length ? `<div class="t5-mosaic" id="t5-mosaic"></div>` : '';
       body.innerHTML = (pcs.length || list.length)
-        ? photoHtml + (list.length ? `${pcs.length ? '<div class="t5-sec">📦 Top 500 상품</div>' : ''}<div class="t5-grid">${shown.map(x => card(x)).join('')}</div>` : '')
+        ? photoHtml + (list.length ? `${pcs.length ? '<div class="t5-sec">📦 Must-Stock 상품</div>' : ''}<div class="t5-grid">${shown.map(x => card(x)).join('')}</div>` : '')
         : `<div class="t5-empty">${canEdit() ? '오른쪽 위 <b>✂️ 사진 넣기</b>를 누르세요.<br>위 칸 = 플래노그램 사진에서 필요한 부분만 오려 넣기 · 아래 칸 = 우리 제품 사진 넣기' : '사장님이 아직 이 자리를 정하지 않았습니다.'}</div>`;
       if (pcs.length) layoutMosaic(pcs, d);
       if (pcs.length) {
@@ -216,7 +216,7 @@
     const dr = cur.draft, onShelf = new Set(dr.shelves), sel = new Set(list.map(x => x.code));
     const isSzKey = cur.title.startsWith('세일존');
     tools.innerHTML = (isSzKey ? `<div class="t5-row" style="margin:0 0 6px"><b style="align-self:center;white-space:nowrap">이름</b><input id="t5-name" class="t5-q" style="max-width:160px" value="${esc(dr.name || '')}" placeholder="A"></div>` : '') + `<div class="t5-chips">${d.shelves.map(s => `<button class="t5-chip${onShelf.has(s.key) ? ' on' : ''}" data-shelf="${s.key}">${esc(s.ko)} <small>${s.count}</small></button>`).join('')}</div>
-      <div class="t5-row"><input id="t5-q" class="t5-q" placeholder="🔍 Top 500 에서 찾기 (이름·바코드)" value="${esc(cur.q)}">
+      <div class="t5-row"><input id="t5-q" class="t5-q" placeholder="🔍 Must-Stock 에서 찾기 (이름·바코드)" value="${esc(cur.q)}">
       <select id="t5-f" class="t5-q" style="max-width:190px"><option value="">전체 매대</option>${d.shelves.map(s => `<option value="${s.key}"${cur.chip === s.key ? ' selected' : ''}>${esc(s.ko)}</option>`).join('')}</select></div>`;
     const q = cur.q.trim().toUpperCase();
     const pool = d.items.filter(x => (!cur.chip || x.shelf === cur.chip) && (!q || x.name.toUpperCase().includes(q) || x.code.includes(q)));
@@ -376,7 +376,7 @@
       <section class="t5-pane"><div class="t5-ph2">🖼 플래노그램 사진 — 눌러서 오려 넣기</div>
         <div class="t5-chips">${tops.map(([k, nm]) => `<button class="t5-chip${k === cur.topic ? ' on' : ''}" data-k="${k}">${nm} <small>${P.photos[k].length}</small></button>`).join('')}</div>
         <div class="t5-scroll" id="t5-pl"><div class="t5-pgrid">${files.map(f => `<button class="t5-pth" data-f="${esc(f)}"><img loading="lazy" src="../hmart-photos/${esc(f)}" style="transform:rotate(${P.rot[f] || 0}deg)"></button>`).join('')}</div></div></section>
-      <section class="t5-pane"><div class="t5-ph2">📦 우리 제품 사진 (Top 500) — 눌러서 넣기</div>
+      <section class="t5-pane"><div class="t5-ph2">📦 우리 제품 사진 (Must-Stock) — 눌러서 넣기</div>
         <input id="t5-pq" class="t5-q" placeholder="🔍 이름·바코드로 찾기" value="${esc(cur.pq || '')}">
         <div class="t5-scroll" id="t5-pr"><div class="t5-grid">${prods.map(x => card(x, have.has(x.code))).join('')}</div></div></section></div>`;
     $('t5-foot').style.display = 'flex';
@@ -518,7 +518,7 @@
     if (props && !document.getElementById('t5-props-btn')) {
       const b = document.createElement('button');
       b.id = 't5-props-btn';
-      b.textContent = '⭐ Top 500 상품 보기 / 정하기';
+      b.textContent = '⭐ Must-Stock 상품 보기 / 정하기';
       b.style.cssText = 'width:100%;background:linear-gradient(135deg,#F39C12,#C8102E);color:#fff;border:0;padding:10px;border-radius:8px;font-weight:800;font-size:.95em;cursor:pointer;margin-bottom:12px';
       b.onclick = () => { const z = window.selected || selected; if (!z) return; if (z.type === 'aisle') { alert('통로는 도면에서 번호(예: 11, 12)를 눌러 주세요.'); return; } openFor(zoneKey(z), titleOf(z)); };
       props.insertBefore(b, props.firstChild);

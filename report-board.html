@@ -110,9 +110,9 @@ tr.sum td{font-weight:800;background:#f9fafb;border-top:2px solid #e5e7eb}
 <script>
 const FB_DB_URL = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
 const ROOMS = ['managing', 'managers'];   // 새 보고 = managing, 2026-10-24 이전 = managers
-// 🛒🥬 2026-10-25 사장님: 그로서리 Top 500·신선 데일리 제출도 같은 표에서 (km-key-report.js 가 기록)
+// 🛒🥬 2026-10-25 사장님: Must-Stock Items·신선 데일리 제출도 같은 표에서 (km-key-report.js 가 기록)
 const KINDS = [
-  {key:'grocery', ic:'🛒', ko:'그로서리 Top 500', en:'Grocery Top 500', n:5},
+  {key:'must', ic:'🏆', ko:'Must-Stock Items', en:'Must-Stock Items', must:true},   // 2026-12-18 사장님: Top 500 폐지
   {key:'fresh',   ic:'🥬', ko:'신선 데일리',     en:'Fresh Daily',     n:7},
 ];
 const STORE2BR = { coral:'CORAL_SPRINGS', hollywood:'HOLLYWOOD', lasolas:'LASOLAS', miami:'MIAMI', pembroke:'PEMBROKE_PINES' };
@@ -141,7 +141,7 @@ const I18N = {
   denied:  {ko:'수퍼바이저 이상만 볼 수 있습니다.', en:'Supervisors and above only.', es:'Solo supervisores y superiores.'},
   loadErr: {ko:'불러오기 실패 — 새로고침 해주세요', en:'Could not load — please refresh', es:'Error al cargar — recarga la página'},
   close:   {ko:'닫기', en:'Close', es:'Cerrar'},
-  legend:  {ko:'✅ 매니저 일일 보고 · 🛒 그로서리 Top 500 제출 구역 수(5) · 🥬 신선 데일리 제출 부서 수(7) — 칸을 누르면 자세히', en:'✅ Daily manager report · 🛒 Grocery Top 500 zones sent (of 5) · 🥬 Fresh Daily depts sent (of 7) — tap a cell for details', es:'✅ Reporte diario · 🛒 Top 500 zonas enviadas (de 5) · 🥬 Frescos departamentos enviados (de 7) — toca una celda'},
+  legend:  {ko:'✅ 매니저 일일 보고 · 🏆 Must-Stock Items 확인률 (90% 이상 = 완료) · 🥬 신선 데일리 제출 부서 수(7) — 칸을 누르면 자세히', en:'✅ Daily manager report · 🏆 Must-Stock Items checked (90%+ = done) · 🥬 Fresh Daily depts sent (of 7) — tap a cell for details', es:'✅ Reporte diario · 🏆 Must-Stock Items revisados (90%+ = listo) · 🥬 Frescos departamentos enviados (de 7) — toca una celda'},
   daily:   {ko:'📋 매니저 일일 보고', en:'📋 Daily manager report', es:'📋 Reporte diario'},
   noSend:  {ko:'제출 없음', en:'Nothing sent', es:'Nada enviado'},
   loading: {ko:'불러오는 중…', en:'Loading…', es:'Cargando…'},
@@ -228,6 +228,7 @@ async function loadKeySent(days){
       const r = await fetch(FB_DB_URL + '/inventory/keyItems/' + k.key + '/sent.json?' + q + '&orderBy=%22$key%22&startAt=%22' + sinceD + '%22');
       if (!r.ok) continue;
       const d = await r.json() || {};
+      if (k.must) { for (const [ds, o] of Object.entries(d)) for (const [br, rec] of Object.entries(o || {})) if (rec) (out.must[ds] = out.must[ds] || {})[br] = [rec]; continue; }
       for (const [ds, docs] of Object.entries(d)) {
         for (const rec of Object.values(docs || {})) {
           const br = rec && STORE2BR[rec.store]; if (!br) continue;
@@ -241,6 +242,8 @@ async function loadKeySent(days){
 const keyRecs = (kind, ds, br) => ((KEYSENT[kind] || {})[ds] || {})[br] || [];
 function keyChips(ds, br){
   return '<div class="kc">' + KINDS.map(k => {
+    if (k.must) { const r = keyRecs(k.key, ds, br)[0], p = r && r.total ? Math.round(r.chk / r.total * 100) : 0;
+      return '<span class="k ' + (p >= 90 ? 'full' : p ? 'part' : '') + '">' + k.ic + p + '%</span>'; }
     const n = new Set(keyRecs(k.key, ds, br).map(r => r.zone)).size;
     return '<span class="k ' + (n >= k.n ? 'full' : n ? 'part' : '') + '">' + k.ic + n + '/' + k.n + '</span>';
   }).join('') + '</div>';
@@ -403,6 +406,13 @@ function openCell(ds, br){
     if (r.photos.length) h += '<div class="ph">' + r.photos.map(u => '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" loading="lazy" alt=""></a>').join('') + '</div>';
   });
   KINDS.forEach(k => {
+    if (k.must) {
+      const r = keyRecs(k.key, ds, br)[0];
+      h += '<h4>' + k.ic + ' Must-Stock Items' + (r && r.total ? ' (' + r.chk + '/' + r.total + ' · ' + Math.round(r.chk / r.total * 100) + '%)' : '') + '</h4>';
+      h += r ? '<div class="kr"><div><b>' + esc(Object.entries(r.people || {}).sort((a, b2) => b2[1] - a[1]).map(x => x[0] + ' ' + x[1]).join(', ') || r.name || '?') + '</b> <span>· ' + esc(timeOf(r.at)) + '</span></div><div>✅' + (r.have || 0) + ' · <b style="color:#b91c1c">❌' + (r.none || 0) + '</b> · 🛒' + (r.ord || 0) + '</div></div>'
+             : '<div class="kr"><span>' + esc(t('noSend')) + '</span></div>';
+      return;
+    }
     const recs = keyRecs(k.key, ds, br).slice().sort((a, b2) => a.at - b2.at);
     h += '<h4>' + k.ic + ' ' + esc(LANG === 'ko' ? k.ko : k.en) + ' (' + new Set(recs.map(r => r.zone)).size + '/' + k.n + ')</h4>';
     if (!recs.length) h += '<div class="kr"><span>' + esc(t('noSend')) + '</span></div>';

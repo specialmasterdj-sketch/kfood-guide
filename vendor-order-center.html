@@ -121,7 +121,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f5f5f5;
   </div>
 </div>
 
-<!-- 🔴 2026-10-25 사장님: Top 500 점검에서 ✗(매장에 없음) 나온 품목을 오더 첫 화면에서 바로 — 오더하면 사라진다 -->
+<!-- 🔴 2026-10-25 사장님: Must-Stock Items 점검에서 ✗(매장에 없음) 나온 품목을 오더 첫 화면에서 바로 — 오더하면 사라진다 -->
 <div id="t5-box" style="display:none"></div>
 <div class="apps">
 
@@ -490,7 +490,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
 </script>
 
 <script>
-/* 🔴 Top 500 매장에 없음 — 오더센터 첫 화면 요약 (2026-10-25)
+/* 🔴 Must-Stock Items 매장에 없음 — 오더센터 첫 화면 요약 (2026-10-25)
    kimchi-mart-order/recommend.js 와 같은 규칙:
      내 지점 오늘 ✗ + 오늘 아직 안 본 품목의 어제 ✗ 중, ✗ 표시 이후 그 품목을 오더한 기록(ordRecent)이 없는 것.
    연결표 = kimchi-mart-order/top500-map.json (바코드·POS 벤더 품번으로만 연결). */
@@ -504,9 +504,9 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     well_luck:'Well Luck', walong:'Walong', ocm:'OCM', eastern_wine:'Eastern Wine', faf:'FAF', aaf:'AAF', pocas:'Pocas', two_bros_food:'Two Bros', haitai:'Haitai', pulmuone:'Pulmuone 풀무원', link:'Link' };
   // 🌐 2026-10-25 사장님: "한국말만 나와, 영어·스패니쉬 버전이 안돼" — 페이지 언어(kimchi_lang)를 따른다
   const T5T = {
-    act:   { ko:'🔴 Top 1000 매장에 없음 · {n}개 품목 — 오더하세요', en:'🔴 Top 1000 out on shelf · {n} items — please order', es:'🔴 Top 1000 sin producto en tienda · {n} artículos — hagan el pedido' },
-    calm:  { ko:'🟡 Top 1000 — 오더한 품목 입고 대기 중', en:'🟡 Top 1000 — ordered items waiting for delivery', es:'🟡 Top 1000 — pedidos en espera de entrega' },
-    sub:   { ko:'({b} · 매일 점검 ✗ + Top 1000 재고 🔴 긴급 · 오더하면 🟡 입고 대기(1주일)로 바뀝니다)', en:'({b} · daily check ✗ + Top 1000 count 🔴 critical · once ordered it moves to 🟡 waiting for delivery (1 week))', es:'({b} · revisión diaria ✗ + conteo Top 1000 🔴 crítico · al pedir pasa a 🟡 en espera de entrega (1 semana))' },
+    act:   { ko:'🔴 Must-Stock Items 매장에 없음 · {n}개 품목 — 오더하세요', en:'🔴 Must-Stock Items out on shelf · {n} items — please order', es:'🔴 Must-Stock Items sin producto en tienda · {n} artículos — hagan el pedido' },
+    calm:  { ko:'🟡 Must-Stock Items — 오더한 품목 입고 대기 중', en:'🟡 Must-Stock Items — ordered items waiting for delivery', es:'🟡 Must-Stock Items — pedidos en espera de entrega' },
+    sub:   { ko:'({b} · Must-Stock Items 화면의 ❌ 없음 + 재고 🔴 긴급 · 오더하면 🟡 입고 대기(1주일)로 바뀝니다)', en:'({b} · ❌ Out on the Must-Stock page or count 🔴 critical · once ordered it moves to 🟡 waiting for delivery (1 week))', es:'({b} · ❌ No hay en Must-Stock o conteo 🔴 crítico · al pedir pasa a 🟡 en espera de entrega (1 semana))' },
     all:   { ko:'전 지점', en:'All stores', es:'Todas las tiendas' },
     out:   { ko:'🔴 없음 · 오더하세요', en:'🔴 Out · please order', es:'🔴 Sin producto · hagan el pedido' },
     late:  { ko:'🟠 입고 지연 — 1주일이 지나도 없음 · 다시 시키기 전에 벤더 확인', en:'🟠 Late delivery — still out after a week · call the vendor before reordering', es:'🟠 Entrega atrasada — sigue sin llegar tras una semana · llamen al proveedor antes de volver a pedir' },
@@ -539,19 +539,21 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     const [cnt, sj] = await Promise.all([
       fetch(FB + 'inventory/top500/' + branch + '.json' + a).then(r => r.ok ? r.json() : {}).catch(() => ({})),
       fetch('./top1000/' + branch + '.json?d=' + day(0)).then(r => r.ok ? r.json() : null).catch(() => null) ]);
-    const marks = new Map(), al = id => (MAP.alias || {})[id] || id;
-    // 매일 하는 그로서리 점검 ✗ (지점들이 실제로 매일 하는 점검) — 오늘, 오늘 안 본 품목은 어제 ✗
-    { const T = day(0), Y = day(1), seen = new Set();
-      const docs = await Promise.all([T, Y].flatMap(d => ZONES.map(z => fetch(FB + 'inventory/keyItems/grocery/checks/' + d + '/' + d + '_' + store + '_' + z + '.json' + a).then(r => r.ok ? r.json() : null).catch(() => null).then(v => [d, v]))));
-      for (const [d, v] of docs) if (d === T && v) for (const [id, st] of Object.entries(v.s || {})) { seen.add(id); if (st === 'x') marks.set(al(id), +((v.t || {})[id]) || 0); }
-      for (const [d, v] of docs) if (d === Y && v) for (const [id, st] of Object.entries(v.s || {})) if (st === 'x' && !seen.has(id) && !marks.has(al(id))) marks.set(al(id), +((v.t || {})[id]) || 0); }
-    if (sj && sj.items) {
-      const days = +sj.days || 90, sq = {}; sj.items.forEach(it => { sq[it.code] = +it.qty || 0; });
-      const now0 = Date.now();
+    const marks = new Map();
+    // 🏆 2026-12-18 사장님 "Top 500 은 없는 거야 — Must-Stock Items 페이지로 통일": 그 화면의 마지막 표시(7일)를 그대로 쓴다
+    //   ❌ 없음 → 🔴 · 🛒 오더 진행 중 → 🟡 (7일 넘으면 🟠) · ✅ 있음 → 빠짐 · 표시가 없으면 재고 개수(14일 안, 안전재고 절반 미만)
+    const ordMk = {};
+    { const days = (sj && +sj.days) || 90, sq = {}; ((sj && sj.items) || []).forEach(it => { sq[it.code] = +it.qty || 0; });
+      const now0 = Date.now(), D = 86400000;
       for (const [iid, byBr] of Object.entries(MAP.codes || {})) {
         const code = byBr[branch]; if (!code) continue;
-        const c = (cnt || {})[code]; if (!c || typeof c.qty !== 'number' || now0 - (+c.ts || 0) > 14 * 86400000) continue;
-        if (c.qty < Math.max(Math.round((sq[code] || 0) / days * 3), 2) / 2 && !marks.has(iid)) marks.set(iid, +c.ts || now0);
+        const c = (cnt || {})[code]; if (!c) continue;
+        const kt = +c.kts || 0, age = now0 - kt;
+        if (c.k === 'ord' && age < 14 * D) { marks.set(iid, kt); ordMk[iid] = kt; continue; }
+        if (c.k === 'none' && age < 7 * D) { marks.set(iid, kt); continue; }
+        if (c.k === 'have' && age < 7 * D && kt >= (+c.ts || 0)) continue;
+        if (typeof c.qty !== 'number' || now0 - (+c.ts || 0) > 14 * D) continue;
+        if (c.qty < Math.max(Math.round((sq[code] || 0) / days * 3), 2) / 2) marks.set(iid, +c.ts || now0);
       }
     }
     if (!marks.size) return [];
@@ -561,7 +563,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     for (const [v, m] of Object.entries(MAP.vendors || {})) for (const [pid, item] of Object.entries(m)) {
       if (!marks.has(item)) continue;
       const keys = Object.entries(MAP.vendors).flatMap(([v2, m2]) => Object.entries(m2).filter(([, it]) => it === item).map(([p2]) => (v2 + '::' + p2).replace(/[.#$\[\]\/]/g, '_')));
-      let last = 0; for (const k of keys) if (ordered[k] && +ordered[k].ts > last) last = +ordered[k].ts;
+      let last = ordMk[item] || 0; for (const k of keys) if (ordered[k] && +ordered[k].ts > last) last = +ordered[k].ts;
       const age = last ? now - last : Infinity;
       const st = age < WAIT ? 'wait' : age < WAIT * 2 ? 'late' : 'out';
       out.push({ v, pid, item, st, ts: last, nm: (MAP.names || {})[item] || ['', ''] });
@@ -610,8 +612,8 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
      → 현황판(지점 한 줄씩 품절·지연·입고 대기) → 지점 누르면 바로 아래 벤더 필터 + 고정 높이 목록.
      박스 전체 깜빡임 대신 머리의 빨간 점만 깜빡. 고른 지점·벤더는 다시 계산해도 유지. */
   const UI = {
-    title: { ko:'Top 1000 매장 품절', en:'Top 1000 · Out of stock', es:'Top 1000 · Agotados' },
-    note:  { ko:'매일 점검 ✗ + Top 1000 재고 🔴 긴급 · 오더하면 1주일 입고 대기로 이동', en:'Daily check ✗ + Top 1000 count 🔴 critical · ordered items move to 1-week waiting', es:'Revisión diaria ✗ + conteo Top 1000 🔴 crítico · lo pedido pasa a 1 semana de espera' },
+    title: { ko:'Must-Stock Items 매장 품절', en:'Must-Stock Items · Out of stock', es:'Must-Stock Items · Agotados' },
+    note:  { ko:'Must-Stock Items 화면의 ❌ 없음 + 재고 🔴 긴급 · 오더하면 1주일 입고 대기로 이동', en:'❌ Out on the Must-Stock page or count 🔴 critical · ordered items move to 1-week waiting', es:'❌ No hay en Must-Stock o conteo 🔴 crítico · lo pedido pasa a 1 semana de espera' },
     allV:  { ko:'전체', en:'All', es:'Todos' },
     waitC: { ko:'입고 대기', en:'Waiting', es:'En espera' },
     lateT: { ko:'지연', en:'Late', es:'Atrasado' },
