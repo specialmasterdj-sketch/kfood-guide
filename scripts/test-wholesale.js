@@ -1,0 +1,20 @@
+// 🚚 도매 관리 계산 회귀 테스트 — 합계·미수금·입금 상태·요약 + 첫 화면 칸
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const h = fs.readFileSync(path.join(__dirname, '..', 'wholesale.html'), 'utf8');
+const src = h.split('/*CALC-START*/')[1].split('/*CALC-END*/')[0];
+const f = new Function(src + ';return {num,total,balance,payState,summary}')();
+const o = x => Object.assign({ status:'NEW', odate:'2026-12-10', items:[{qty:3,price:19.99},{qty:0.1,price:0.35}] }, x);
+assert.equal(f.total(o()), 60.01);
+assert.equal(f.num('$1,250.50'), 1250.5);
+assert(isNaN(f.num('-5'))); assert(isNaN(f.num('abc'))); assert.equal(f.num(''), 0);
+assert.equal(f.payState(o()), 'unpaid');
+assert.equal(f.payState(o({ paid:20 })), 'part');
+assert.equal(f.payState(o({ paid:60.01 })), 'paid');
+assert.equal(f.balance(o({ status:'CANCEL' })), 0);
+assert.equal(f.balance(o({ paid:100 })), 0);
+const s = f.summary([o({ddate:'2026-12-19'}), o({status:'DONE',paid:60.01,ddate:'2026-12-19'}), o({status:'CANCEL'}), o({odate:'2026-11-30'})], '2026-12-19');
+assert.deepEqual(s, { open:2, today:1, due:120.02, month:120.02 });
+const t = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');
+assert(/go:'\.\/wholesale\.html'/.test(t), '첫 화면 도매 칸이 없다');
+assert(/__ownerView \? wholeTileHtml\(\)/.test(t), '도매 칸은 오너·임원에게만');
+console.log('✅ test-wholesale 통과');
