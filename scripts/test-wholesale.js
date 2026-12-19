@@ -14,7 +14,7 @@ assert.equal(f.balance(o({ status:'CANCEL' })), 0);
 assert.equal(f.balance(o({ paid:100 })), 0);
 const s = f.summary([o({ddate:'2026-12-19'}), o({status:'DONE',paid:60.01,ddate:'2026-12-19'}), o({status:'CANCEL'}), o({odate:'2026-11-30'})], '2026-12-19');
 assert.deepEqual(s, { open:2, today:1, due:120.02, month:120.02 });
-// 💲 가격 기준 (2026-12-19 사장님: 전반 10%, TOP 5 는 최대 20%)
+// 💲 가격 기준 (2026-12-19 사장님: 전반 10%, TOP 3 는 최대 20%)
 assert.equal(f.off(100, 10), 90); assert.equal(f.off(19.99, 20), 15.99); assert.equal(f.off(12.95, 10), 11.66);
 const it = (name, d) => ({ name, rp:19.99, price:f.off(19.99, d) });
 assert.deepEqual(f.guide([it('a', 20), it('b', 10), it('c', 30)], [it('A', 15), it('e', 20)]), { n:3, over:['c'] });
