@@ -180,9 +180,9 @@ var L = {
   c_store:{ko:'지점',en:'Store',es:'Tienda'},
   c_shelf:{ko:'진열 점검<br>(구역)',en:'Shelf check<br>(zones)',es:'Estante<br>(zonas)'},
   c_stock:{ko:'Must-Stock Items<br>오늘 확인',en:'Must-Stock Items<br>checked today',es:'Must-Stock Items<br>revisado hoy'},
-  c_mk:{ko:'✅ 있음 · ❌ 없음 · 🛒 오더중',en:'✅ · ❌ · 🛒',es:'✅ · ❌ · 🛒'},
+  c_mk:{ko:'✅ 있음 · 🔸 조금 · ❌ 없음 · 🛒 오더중',en:'✅ · 🔸 · ❌ · 🛒',es:'✅ · 🔸 · ❌ · 🛒'},
   k_cov:{ko:'오늘 확인한 Must-Stock Items (있음·없음·오더 진행 중)',en:'Must-Stock Items checked today (have · out · ordering)',es:'Must-Stock Items revisado hoy'},
-  k_have:{ko:'✅ 있음',en:'✅ Have',es:'✅ Hay'}, k_none:{ko:'❌ 없음',en:'❌ Out',es:'❌ No hay'}, k_ord:{ko:'🛒 오더 진행 중',en:'🛒 Ordering',es:'🛒 Pedido en curso'},
+  k_have:{ko:'✅ 있음',en:'✅ Have',es:'✅ Hay'}, k_low:{ko:'🔸 조금 남음',en:'🔸 Low',es:'🔸 Queda poco'}, k_none:{ko:'❌ 없음',en:'❌ Out',es:'❌ No hay'}, k_ord:{ko:'🛒 오더 진행 중',en:'🛒 Ordering',es:'🛒 Pedido en curso'},
   covWarn:{ko:'⚠️ 오늘 Must-Stock Items 을 다 확인하지 않았습니다 — 부족 목록은 확인한 품목만 해당됩니다.',en:'⚠️ The Must-Stock Items is not fully checked today — the short list only covers checked items.',es:'⚠️ El Must-Stock Items no está revisado hoy — la lista solo cubre lo revisado.'},
   c_short:{ko:'부족',en:'Short',es:'Faltan'},
   c_noord:{ko:'🔴 미오더',en:'🔴 Not ordered',es:'🔴 Sin pedir'},
@@ -391,12 +391,12 @@ function compute(br, checks, counts, ordered, sales, signs){
     return { d:d, zones:zones, started:started, top:top, topDone:topDone, x:x, cnt:cnt };
   });
   var cnt7 = 0, lastCnt = 0, cov = 0;
-  var mk = { have:0, none:0, ord:0 }, MK = {};
+  var mk = { have:0, low:0, none:0, ord:0 }, MK = {};
   var todayS = dayStart(d0);
   for (var mc in counts) { var o2 = counts[mc] || {}; if (!o2.k || !o2.kts) continue;
     var v2 = o2.k === 'ord' ? (now - o2.kts < WAIT ? 'ord' : '') : (o2.kts >= todayS ? o2.k : '');
     if (v2) MK[mc] = { k:v2, ts:+o2.kts, by:o2.kby || '' }; }
-  sales.list.forEach(function(it){ var m = MK[it.code]; if (m) { cov++; mk[m.k]++; } });
+  sales.list.forEach(function(it){ var m = MK[it.code]; if (m) { cov++; mk[m.k] = (mk[m.k] || 0) + 1; } });
   for (var c in counts) { var ts = +(counts[c] || {}).ts || 0; if (now - ts < 7 * 86400000) cnt7++; if (ts > lastCnt) lastCnt = ts; }
   // 오늘 진열 결과 (오늘 안 본 건 어제 ✗)
   var shelf = {}, seen = {};
@@ -409,7 +409,8 @@ function compute(br, checks, counts, ordered, sales, signs){
     for (var id in (doc.s || {})) if (!seen[id] && doc.s[id] === 'x' && !shelf[al(id)]) shelf[al(id)] = { v:'x', ts:+((doc.t || {})[id]) || dayStart(d1), y:1 };
   });
   // 재고 상태 (TOP 1000 코드 → 오더센터 id)
-  var stock = {};
+  var stock = {}, RC = {};   // RC = 📦 입고 확인 시각 (그 전 주문은 끝난 것)
+  for (var rc in counts) { var rv = +(counts[rc] || {}).rcv || 0, ri = codeMap[rc] || ('c' + digits(rc)); if (rv > (RC[ri] || 0)) RC[ri] = rv; }
   for (var code in counts) {
     var cc = counts[code]; if (!cc) continue;
     if (typeof cc.qty !== 'number') { if (MK[code]) stock[codeMap[code] || ('c' + digits(code))] = { mk: MK[code].k, mkby: MK[code].by, mkts: MK[code].ts, code:code, qty:null, min:minFor(sales, code), ts:0, crit:false }; continue; }
@@ -420,12 +421,12 @@ function compute(br, checks, counts, ordered, sales, signs){
   var marks = {};
   for (var id in shelf) if (shelf[id].v === 'x') marks[id] = { why:'shelf' };
   for (var iid2 in stock) { var st = stock[iid2]; if (st.crit && now - st.ts <= FRESH) marks[iid2] = marks[iid2] ? { why:'both' } : { why:'stock' };
-    if (st.mk === 'none' || st.mk === 'ord') marks[iid2] = { why: st.mk };
+    if (st.mk === 'none' || st.mk === 'low' || st.mk === 'ord') marks[iid2] = { why: st.mk };
     if (st.mk === 'have' && marks[iid2] && marks[iid2].why === 'shelf') delete marks[iid2]; }
   var wait = [], late = [], out = [], nomap = 0;
   for (var mid in marks) {
     var refs = MAP.rev[mid] || [], last = null;
-    refs.forEach(function(r){ var o = ordered[r.k]; if (o && +o.ts && (!last || +o.ts > +last.o.ts)) last = { o:o, r:r }; });
+    refs.forEach(function(r){ var o = ordered[r.k]; if (o && +o.ts > (RC[mid] || 0) && (!last || +o.ts > +last.o.ts)) last = { o:o, r:r }; });
     var nm = MAP.names[mid] || [];
     var st2 = stock[mid];
     var mcode = st2 ? st2.code : ((MAP.codes[mid] || {})[br]);
@@ -472,7 +473,7 @@ function render(){
       var sc = signCount(b, S), all = sc.split('/');
       h += '<tr><td class="l"><a href="#" data-br="' + b + '"><b>' + esc(bl(b)) + '</b></a></td>' +
         '<td><span class="pill ' + cls(S.cov / S.covT >= 0.9, S.cov) + '">' + Math.round(S.cov / S.covT * 100) + '%</span> <small>' + S.cov + '</small></td>' +
-        '<td><span class="pill ok">' + S.mk.have + '</span> <span class="pill bad">' + S.mk.none + '</span> <span class="pill mid">' + S.mk.ord + '</span></td>' +
+        '<td><span class="pill ok">' + S.mk.have + '</span> <span class="pill mid">' + S.mk.low + '</span> <span class="pill bad">' + S.mk.none + '</span> <span class="pill mid">' + S.mk.ord + '</span></td>' +
         '<td>' + sh + '</td>' +
         '<td><span class="pill ' + (S.out.length ? 'bad' : 'ok') + '">' + S.out.length + '</span></td>' +
         '<td><span class="pill ' + (cr ? 'mid' : 'ok') + '">' + cr + '</span></td>' +
@@ -494,6 +495,7 @@ function itemRow(r, kind, br){
   if (r.ko) sub.push(esc(r.ko));
   if (r.st && r.st.qty != null) sub.push(esc(t('qty', { q:r.st.qty, m:r.st.min })) + ' · ' + md(r.st.ts));
   if (r.why === 'none') sub.push(esc(t('k_none')) + (r.st && r.st.mkby ? ' · ' + esc(r.st.mkby) : ''));
+  if (r.why === 'low') sub.push(esc(t('k_low')) + (r.st && r.st.mkby ? ' · ' + esc(r.st.mkby) : ''));
   if (r.why === 'shelf') sub.push('✗ ' + (lang === 'ko' ? '진열' : 'shelf'));
   if (r.o) sub.push(esc(t('ordered', { d:md(+r.o.ts), q:r.o.q || '' })));
   if (r.ref) sub.push(esc(VNAME[r.ref.v] || r.ref.v) + ' #' + esc(r.ref.pid));
@@ -534,6 +536,7 @@ function storeCard(br, S){
   h += '<div class="kpis">' +
     '<div class="kpi ' + (S.cov / S.covT >= 0.9 ? 'g' : 'r') + '"><b>' + S.cov + '/' + S.covT + '</b><span>' + esc(t('k_cov')) + ' · ' + Math.round(S.cov / S.covT * 100) + '%</span></div>' +
     '<div class="kpi g"><b>' + S.mk.have + '</b><span>' + esc(t('k_have')) + '</span></div>' +
+    '<div class="kpi a"><b>' + S.mk.low + '</b><span>' + esc(t('k_low')) + '</span></div>' +
     '<div class="kpi r"><b>' + S.mk.none + '</b><span>' + esc(t('k_none')) + '</span></div>' +
     '<div class="kpi a"><b>' + S.mk.ord + '</b><span>' + esc(t('k_ord')) + '</span></div>' +
     '<div class="kpi a"><b>' + (S.wait.length + S.late.length + S.out.length) + '</b><span>' + esc(t('k_short')) + '</span></div>' +
@@ -560,7 +563,7 @@ function storeCard(br, S){
 
 function rpRow(br, r, showBr){
   var tm = r.at ? new Date(+r.at).toLocaleTimeString(lang === 'ko' ? 'ko-KR' : 'en-US', { hour:'numeric', minute:'2-digit' }) : '';
-  var sn = r.snap ? ' · ✅' + (r.snap.have || 0) + ' ❌' + (r.snap.none || 0) + ' 🛒' + (r.snap.ord || 0) + ' · ' + (r.snap.cov || 0) : '';
+  var sn = r.snap ? ' · ✅' + (r.snap.have || 0) + (r.snap.low ? ' 🔸' + r.snap.low : '') + ' ❌' + (r.snap.none || 0) + ' 🛒' + (r.snap.ord || 0) + ' · ' + (r.snap.cov || 0) : '';
   return '<li><span class="nm"><b>' + (showBr ? '🏪 ' + esc(bl(br)) + ' · ' : '') + esc(r.name || '') + '</b> <small style="display:inline">' + esc(tm) + esc(sn) + '</small>' +
     '<small style="white-space:pre-wrap;color:#1f2937;font-size:13px;margin-top:3px">' + esc(r.text || '') + '</small></span></li>';
 }
@@ -578,7 +581,7 @@ async function postReport(br){
   var ta = document.querySelector('[data-rpt="' + br + '"]'); var text = ta ? ta.value.trim() : '';
   if (!text) { if (ta) ta.focus(); return; }
   var S = DATA.stores[br];
-  var body = { name: me().name || '', text: text.slice(0, 1500), at: Date.now(), snap:{ have:S.mk.have, none:S.mk.none, ord:S.mk.ord, cov:S.cov, notOrdered:S.out.length } };
+  var body = { name: me().name || '', text: text.slice(0, 1500), at: Date.now(), snap:{ have:S.mk.have, low:S.mk.low, none:S.mk.none, ord:S.mk.ord, cov:S.cov, notOrdered:S.out.length } };
   try {
     var r = await fetch(DB + '/inventory/top1000Track/reports/' + DATA.days[0] + '/' + br + '/' + UIDX + '.json', { method:'PUT', body: JSON.stringify(body) });
     if (!r.ok) throw new Error(r.status);

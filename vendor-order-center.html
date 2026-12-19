@@ -491,7 +491,7 @@ window.addEventListener('DOMContentLoaded', () => {
 window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
 </script>
 
-<script src="https://specialmasterdj-sketch.github.io/kimchi-mart-order/must-link.js?v=20261218c"></script>
+<script src="https://specialmasterdj-sketch.github.io/kimchi-mart-order/must-link.js?v=20261219a"></script>
 <script>
 /* 🔴 Must-Stock Items 매장에 없음 — 오더센터 첫 화면 요약 (2026-10-25)
    kimchi-mart-order/recommend.js 와 같은 규칙:
@@ -560,8 +560,8 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     return './top500.html?top=1000&branch=' + encodeURIComponent(x.br) + '&q=' + encodeURIComponent(window.kmMustLink.dig(x.pid));
   }
   function rowOf(branch, v, pid){ return LAST && LAST.groups.flatMap(g => g[2]).find(x => x.br === branch && x.v === v && x.pid === pid); }
-  async function setOrd(branch, codes, a){   // Must-Stock Items 화면의 ❌ → 🛒
-    const p = {}, kts = Date.now(), by = me().name || ''; codes.forEach(c => { p[c + '/k'] = 'ord'; p[c + '/kts'] = kts; p[c + '/kby'] = by; });
+  async function setOrd(branch, codes, a, was){   // Must-Stock Items 화면의 ❌ → 🛒
+    const p = {}, kts = Date.now(), by = me().name || ''; codes.forEach(c => { p[c + '/k'] = 'ord'; p[c + '/kts'] = kts; p[c + '/kby'] = by; if (was !== undefined) p[c + '/was'] = was; });
     return fetch(FB + 'inventory/top500/' + branch + '.json' + a, { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(p) }).catch(() => null);
   }
   function link(branch, v, pid){
@@ -588,12 +588,12 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     const row = rowOf(branch, v, pid), nm = (row && row.nm) || (MAP && MAP.names && MAP.vendors[v] && MAP.names[MAP.vendors[v][pid]]) || [pid, ''];
     if (!confirm(tt('ask', { n: (LNG() === 'ko' ? (nm[1] || nm[0]) : nm[0]) || pid }))) return;
     const a = await q(); if (!a) { alert(tt('noAuth')); return; }
-    if (row && row.nolink) { const r0 = await setOrd(branch, [row.code], a); if (!r0 || !r0.ok) { alert(tt('fail', { e: r0 ? r0.status : 'network' })); return; } refresh(); return; }
+    if (row && row.nolink) { const r0 = await setOrd(branch, [row.code], a, row.was); if (!r0 || !r0.ok) { alert(tt('fail', { e: r0 ? r0.status : 'network' })); return; } refresh(); return; }
     const ts = Date.now(), key = (v + '::' + pid).replace(/[.#$\[\]\/]/g, '_');
     const r = await fetch(FB + 'expiry/' + branch + '/ordRecent/' + key + '.json' + a, { method:'PUT', headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ d: day(0), q: 0, ts, by: me().name || '', manual: true }) }).catch(() => null);
     if (!r || !r.ok) { alert(tt('fail', { e: r ? r.status : 'network' })); return; }
-    if (row && row.code) await setOrd(branch, [row.code], a);
+    if (row && row.code) await setOrd(branch, [row.code], a, row.was);
     refresh();
   }
   document.addEventListener('click', e => {
@@ -613,6 +613,8 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     allV:  { ko:'전체', en:'All', es:'Todos' },
     waitC: { ko:'입고 대기', en:'Waiting', es:'En espera' },
     lateT: { ko:'지연', en:'Late', es:'Atrasado' },
+    lowT:  { ko:'조금', en:'Low', es:'Poco' },
+    lowS:  { ko:'조금 남음', en:'Low', es:'Queda poco' },
     waitT: { ko:'대기', en:'Waiting', es:'En espera' },
     none:  { ko:'부족한 품목 없음', en:'Nothing out', es:'Nada agotado' },
     doneS: { ko:'오더 완료', en:'Ordered', es:'Pedido' },
@@ -630,7 +632,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
                          : [[branch, '', (await load(branch)).map(x => Object.assign(x, { br: branch }))]];
     LAST = { isAll, branch, groups };
     // 벤더 카드마다 🔴 개수 (전 지점이면 다 합친 수)
-    const byV = {}; for (const x of groups.flatMap(g => g[2])) if (x.st !== 'wait') { const k = x.ov || x.v; (byV[k] = byV[k] || []).push(x); }
+    const byV = {}; for (const x of groups.flatMap(g => g[2])) if (x.st === 'out' || x.st === 'late') { const k = x.ov || x.v; (byV[k] = byV[k] || []).push(x); }
     document.querySelectorAll('a.app-card').forEach(a => {
       const v = vendorOfCard(a); let chip = a.querySelector('.t5-chip');
       const n = (byV[v] || []).length;
@@ -648,18 +650,19 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     const md = ts => { const d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); };
     // 품목 수 = (지점, 품목) 쌍 — 같은 품목을 여러 벤더에서 팔아도 한 번
     const cnt = xs => new Set(xs.map(x => x.br + '|' + x.item)).size;
-    const act = xs => xs.filter(x => x.st !== 'wait');
+    const act = xs => xs.filter(x => x.st !== 'wait');   // 오더할 것 (🔴 · 🟠 · 🔸)
+    const gone = xs => xs.filter(x => x.st === 'out' || x.st === 'late');   // 매장에 없는 것
     const of = (xs, st) => cnt(xs.filter(x => x.st === st));
-    const nAct = cnt(act(all));
+    const nAct = cnt(gone(all));
     if (!isAll) SEL.br = branch;   // 내 지점 한 곳이면 늘 펼침
     let h = '<div class="t5-hd"><span class="t5-dot' + (nAct ? '' : ' calm') + '"></span><b>' + esc(ui('title')) + '</b>' +
       '<span class="t5-tot">' + nAct + '</span><small>' + esc(ui('note')) + '</small></div>';
     // 📋 현황판: 지점마다 한 줄 — 품절 · 지연 · 입고 대기. 누르면 그 지점 세부(벤더별 목록)가 바로 아래 열림
-    h += '<div class="t5-board"><div class="t5-bh"><span>' + esc(ui('store')) + '</span><span>' + esc(ui('outT')) + '</span><span>' + esc(ui('lateT')) + '</span><span>' + esc(ui('waitT')) + '</span><span></span></div>';
+    h += '<div class="t5-board"><div class="t5-bh"><span>' + esc(ui('store')) + '</span><span>' + esc(ui('outT')) + '</span><span>' + esc(ui('lowT')) + '</span><span>' + esc(ui('lateT')) + '</span><span>' + esc(ui('waitT')) + '</span><span></span></div>';
     for (const [b, , xs] of groups) {
-      const open = SEL.br === b, nO = of(xs, 'out'), nL = of(xs, 'late'), nW = of(xs, 'wait');
-      h += '<button type="button" class="t5-brow' + (open ? ' on' : '') + (nO + nL ? '' : ' ok') + '" data-br="' + esc(b) + '" aria-expanded="' + open + '"' + (xs.length ? '' : ' disabled') + '>' +
-        '<span class="nm">' + esc(brName(b)) + '</span><span class="n out' + (nO ? '' : ' z') + '">' + nO + '</span><span class="n late' + (nL ? '' : ' z') + '">' + nL + '</span><span class="n wait' + (nW ? '' : ' z') + '">' + nW + '</span>' +
+      const open = SEL.br === b, nO = of(xs, 'out'), nL = of(xs, 'late'), nS = of(xs, 'low'), nW = of(xs, 'wait');
+      h += '<button type="button" class="t5-brow' + (open ? ' on' : '') + (nO + nL + nS ? '' : ' ok') + '" data-br="' + esc(b) + '" aria-expanded="' + open + '"' + (xs.length ? '' : ' disabled') + '>' +
+        '<span class="nm">' + esc(brName(b)) + '</span><span class="n out' + (nO ? '' : ' z') + '">' + nO + '</span><span class="n low' + (nS ? '' : ' z') + '">' + nS + '</span><span class="n late' + (nL ? '' : ' z') + '">' + nL + '</span><span class="n wait' + (nW ? '' : ' z') + '">' + nW + '</span>' +
         '<span class="cv">' + (xs.length ? (open ? '▴' : '▾') : '✓') + '</span></button>';
       if (open && xs.length) h += detail(xs);
     }
@@ -679,13 +682,14 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
       if (nWait) d += '<button type="button" class="t5-vf wait' + (SEL.v === '__wait' ? ' on' : '') + '" data-v="__wait">' + esc(ui('waitC')) + ' <i>' + nWait + '</i></button>';
       d += '</div>';
       const rows = SEL.v === '__wait' ? xsBr.filter(x => x.st === 'wait') : act(xsBr).filter(x => !SEL.v || x.v === SEL.v);
-      rows.sort((a, b) => (a.st === 'late') - (b.st === 'late') || !!a.nolink - !!b.nolink || String(a.v).localeCompare(b.v) || String(a.nm[0]).localeCompare(b.nm[0]));
+      rows.sort((a, b) => (a.st === 'late') - (b.st === 'late') || (a.st === 'low') - (b.st === 'low') || !!a.nolink - !!b.nolink || String(a.v).localeCompare(b.v) || String(a.nm[0]).localeCompare(b.nm[0]));
       if (!rows.length) return d + '<div class="t5-empty">' + esc(ui('none')) + '</div></div>';
       if (SEL.v && SEL.v !== '__wait' && SEL.v !== '_none' && SEL.v.indexOf('pos:') !== 0) d += '<a class="t5-go" data-br="' + esc(xsBr[0].br) + '" target="_blank" href="' + esc(ORD + (PAGE[SEL.v] ? PAGE[SEL.v] + '?' : '?vendor=' + encodeURIComponent(SEL.v) + '&') + 'branch=' + encodeURIComponent(xsBr[0].br) + '&t5open=' + encodeURIComponent(SEL.v)) + '">' + esc(({ ko:'🛒 [' + brName(xsBr[0].br) + '] 추천 수량으로 담으러 가기 →', es:'🛒 [' + brName(xsBr[0].br) + '] Agregar cantidades sugeridas →' })[LNG()] || '🛒 [' + brName(xsBr[0].br) + '] Add suggested quantities →') + '</a>';
       d += '<div class="t5-list">';
       for (const x of rows) {
         const sub = (LNG() === 'ko' && x.nm[1] ? x.nm[1] + ' · ' : '') + (x.nolink ? window.kmMustLink.dig(x.pid) : '#' + x.pid) + (SEL.v ? '' : ' · ' + vName(x.v));
         const tag = x.st === 'late' ? '<em class="late">' + esc(ui('lateT')) + ' · ' + esc(md(x.ts)) + '</em>'
+                  : x.st === 'low' ? '<em class="low">🔸 ' + esc(ui('lowS')) + '</em>'
                   : x.st === 'wait' ? '<em class="wait">' + esc(ui('waitT')) + ' → ' + esc(md(x.ts + 7 * 86400000)) + '</em>' : '';
         d += '<div class="t5-r"><a target="_blank" href="' + esc(linkRow(x)) + '"><b>' + esc(x.nm[0] || x.pid) + '</b><span>' + esc(sub) + '</span></a>' + tag +
           (x.st !== 'wait' && canClear(x.br) ? '<button type="button" class="t5-done" title="' + esc(tt('done')) + '" data-b="' + esc(x.br) + '" data-v="' + esc(x.v) + '" data-p="' + esc(x.pid) + '">✓ ' + esc(ui('doneS')) + '</button>' : '') + '</div>';
@@ -713,13 +717,13 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     '#t5-box .t5-tot{background:#dc2626;color:#fff;border-radius:999px;padding:1px 9px;font-weight:800;font-size:12.5px}#t5-box.calm .t5-tot{background:#eab308}' +
     '#t5-box .t5-hd small{flex-basis:100%;color:#6b7280;font-size:11.5px}' +
     '#t5-box .t5-board{margin:10px 0 0;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden}' +
-    '#t5-box .t5-bh,#t5-box .t5-brow{display:grid;grid-template-columns:minmax(0,1fr) 54px 54px 54px 22px;align-items:center;gap:4px;padding:0 10px;box-sizing:border-box}' +
+    '#t5-box .t5-bh,#t5-box .t5-brow{display:grid;grid-template-columns:minmax(0,1fr) 46px 46px 46px 46px 18px;align-items:center;gap:4px;padding:0 10px;box-sizing:border-box}' +
     '#t5-box .t5-bh{background:#f9fafb;color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding-top:6px;padding-bottom:6px;border-bottom:1px solid #e5e7eb}#t5-box .t5-bh span:not(:first-child){text-align:center}' +
     '#t5-box .t5-brow{width:100%;border:0;border-bottom:1px solid #f1f5f9;background:#fff;padding-top:10px;padding-bottom:10px;cursor:pointer;text-align:left;font:inherit;color:#111827}' +
     '#t5-box .t5-brow:hover{background:#f9fafb}#t5-box .t5-brow.on{background:#f0fdf4;border-bottom-color:#bbf7d0}#t5-box .t5-brow:disabled{cursor:default;color:#9ca3af}' +
     '#t5-box .t5-brow .nm{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '#t5-box .t5-brow .n{justify-self:center;min-width:30px;text-align:center;border-radius:999px;padding:2px 6px;font-weight:800;font-size:12.5px}' +
-    '#t5-box .n.out{background:#fee2e2;color:#b91c1c}#t5-box .n.late{background:#ffedd5;color:#c2410c}#t5-box .n.wait{background:#fef9c3;color:#854d0e}#t5-box .n.z{background:transparent;color:#d1d5db;font-weight:600}' +
+    '#t5-box .n.out{background:#fee2e2;color:#b91c1c}#t5-box .n.low{background:#fef3c7;color:#b45309}#t5-box .n.late{background:#ffedd5;color:#c2410c}#t5-box .n.wait{background:#fef9c3;color:#854d0e}#t5-box .n.z{background:transparent;color:#d1d5db;font-weight:600}' +
     '#t5-box .t5-brow .cv{color:#9ca3af;font-size:12px;text-align:center}#t5-box .t5-brow.ok .cv{color:#16a34a}' +
     '#t5-box .t5-det{padding:4px 10px 10px;background:#f9fafb;border-bottom:1px solid #e5e7eb}#t5-box .t5-board > :last-child{border-bottom:0}' +
     '#t5-box .t5-vbar{display:flex;gap:6px;margin:10px 0 6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}' +

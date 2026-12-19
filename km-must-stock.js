@@ -3,7 +3,8 @@
    "이제 탑 500은 없는 거야. 그 대신에 Must-Stock Items 페이지로 다 통일")
      목록 = top1000/<지점>.json + inventory/top1000Add/<지점> + 주류(순위 100위까지) − inventory/top1000Hide/<지점>
             (top500.html?top=1000 과 같은 규칙)
-     표시 = inventory/top500/<지점>/<코드> {k:'have'|'none'|'ord', kts, kby}  — 있음·없음은 그날 것만, 오더는 7일
+     표시 = inventory/top500/<지점>/<코드> {k:'have'|'low'|'none'|'ord', kts, kby, was, rcv}  — 있음·조금·없음은 그날 것만, 오더는 7일
+            was = 🛒 로 바꾸기 직전 매대 상태 · rcv = 📦 입고 확인 시각 (그 전 주문은 끝난 것으로 본다 — kimchi-mart-order/must-link.js)
      하루 요약 = inventory/keyItems/must/sent/<날짜>/<지점> {at,name,total,chk,have,none,ord,people}
             → 채팅 매니징 룸·보고 현황판·독촉이 이 요약을 읽는다 (표시는 품목마다 마지막 것만 남아 지난 날을 다시 셀 수 없음)
    완료 기준 = 90% 이상 확인 (Must-Stock Items 화면의 초록색과 같음)
@@ -37,7 +38,7 @@
     const H = hid || {}; [...out.keys()].forEach(c => { if (H[hk(c)]) out.delete(c); });
     return [...out.values()];
   }
-  // 그날 기준 표시: 'have' | 'none' | 'ord' | ''
+  // 그날 기준 표시: 'have' | 'low' | 'none' | 'ord' | ''
   function mark(s, d){
     if (!s || !s.k || !s.kts) return '';
     d = d || day(Date.now());
@@ -45,12 +46,31 @@
     return day(s.kts) === d ? s.k : '';
   }
   function count(items, marks, d){
-    const c = { total:items.length, chk:0, have:0, none:0, ord:0, at:0, name:'', people:{} };
+    const c = { total:items.length, chk:0, have:0, low:0, none:0, ord:0, at:0, name:'', people:{} };
     d = d || day(Date.now());
     items.forEach(p => { const s = (marks || {})[p.code], m = mark(s, d); if (!m) return;
-      c[m]++; c.chk++;
+      c[m] = (c[m] || 0) + 1; c.chk++;
       if (day(s.kts) === d) { if (s.kby) c.people[s.kby] = (c.people[s.kby] || 0) + 1; if (s.kts > c.at) { c.at = s.kts; c.name = s.kby || ''; } } });
     return c;
+  }
+  /* 📦 2026-12-19 사장님 "3단계 시작" — 주문한 품목에 ✅ 있음 을 누르면 입고 완료.
+       prev 지금 기록 · k 누른 것 · open 아직 안 닫힌 주문 시각(없으면 0) · ans 질문에 대한 답('yes'|'no')
+       비어 있던 품목(❌ 또는 비어서 주문한 🛒)에 ✅ → 들어온 것이므로 자동으로 닫는다.
+       물건이 남아 있을 때 주문했거나 오늘 주문한 것은 알 수 없으므로 한 번 묻는다 (ask 'came').
+       ✅ 였다가 다시 ❌·🔸 인데 주문이 열려 있으면 '들어왔다가 떨어졌나' 를 묻는다 (ask 'sold').
+       10분 안에 고쳐 누른 것은 잘못 누른 것으로 보고 되돌린다. */
+  function next(prev, k, open, now, ans){
+    const p = prev || {}, kts = +p.kts || 0, recent = now - kts < 6e5, undo = p.k === 'have' && +p.rcv && +p.rcv === kts && recent;
+    const patch = { k, kts: now, was: k === 'ord' ? (p.k === 'ord' ? p.was || null : p.k || null) : null };
+    let ask = '', ts = open || 0;
+    if (k === 'have') {
+      if (p.k === 'ord') ts = Math.max(ts, kts);
+      const today = !!ts && day(ts) === day(now), empty = (p.k === 'none' && !recent) || (p.k === 'ord' && (!p.was || p.was === 'none'));
+      if (empty && !today) patch.rcv = now;
+      else if (p.k === 'ord' || (empty && today) || (p.k === 'low' && open && !recent)) { ask = 'came'; if (ans === 'yes') patch.rcv = now; }
+    } else if (undo) patch.rcv = null;
+    else if ((k === 'none' || k === 'low') && p.k === 'have' && open && kts >= open && !recent && day(open) !== day(now)) { ask = 'sold'; if (ans === 'yes') patch.rcv = now; }
+    return { patch, ask, ts, closed: !!patch.rcv };
   }
   const isDone = r => !!(r && r.total && r.chk / r.total >= DONE);
   async function live(br, d){ const [l, m] = await Promise.all([list(br), get('inventory/top500/' + br)]); return count(l, m, d); }
@@ -77,5 +97,5 @@
     }
     throw new Error('must-stock sent');
   }
-  window.kmMust = { BRS, DONE, day, list, mark, count, isDone, live, save, saveSoon, sent, marks: br => get('inventory/top500/' + br) };
+  window.kmMust = { BRS, DONE, day, list, mark, next, count, isDone, live, save, saveSoon, sent, marks: br => get('inventory/top500/' + br) };
 })();
