@@ -489,6 +489,7 @@ window.addEventListener('DOMContentLoaded', () => {
 window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
 </script>
 
+<script src="https://specialmasterdj-sketch.github.io/kimchi-mart-order/must-link.js?v=20261218a"></script>
 <script>
 /* 🔴 Must-Stock Items 매장에 없음 — 오더센터 첫 화면 요약 (2026-10-25)
    kimchi-mart-order/recommend.js 와 같은 규칙:
@@ -501,7 +502,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
   const ZONES = ['dry', 'drinks', 'cold', 'frozen', 'alcohol'];
   const PAGE = { rhee_full:'rheebros.html', wismettac:'wismettac.html', wang:'hanmi.html', namdaemun:'namdaemun.html' };
   const VNAME = { rhee_full:'Rhee Bros', wismettac:'Wismettac', wang:'Wang Global', jfc:'JFC', eastland:'Eastland', seoul_trading:'Seoul Trading',
-    well_luck:'Well Luck', walong:'Walong', ocm:'OCM', eastern_wine:'Eastern Wine', faf:'FAF', aaf:'AAF', pocas:'Pocas', two_bros_food:'Two Bros', haitai:'Haitai', pulmuone:'Pulmuone 풀무원', link:'Link' };
+    well_luck:'Well Luck', walong:'Walong', ocm:'OCM', eastern_wine:'Eastern Wine', faf:'FAF', aaf:'AAF', pocas:'Pocas', two_bros_food:'Two Bros', haitai:'Haitai', pulmuone:'Pulmuone 풀무원', link:'Link', namdaemun:'Namdaemun', gold_coast:'Gold Coast', kc_trading:'KC Trading', weichuan:'Wei Chuan' };
   // 🌐 2026-10-25 사장님: "한국말만 나와, 영어·스패니쉬 버전이 안돼" — 페이지 언어(kimchi_lang)를 따른다
   const T5T = {
     act:   { ko:'🔴 Must-Stock Items 매장에 없음 · {n}개 품목 — 오더하세요', en:'🔴 Must-Stock Items out on shelf · {n} items — please order', es:'🔴 Must-Stock Items sin producto en tienda · {n} artículos — hagan el pedido' },
@@ -526,49 +527,40 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
   const brName = b => (BRNAME[b] && BRNAME[b][LNG()]) || b;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const day = off => new Date(Date.now() - off * 86400000).toLocaleDateString('en-CA', { timeZone:'America/New_York' });
-  let MAP = null, lastKey = '';
+  let MAP = null, INFO = null, ALC = null, ROUTE = null, lastKey = '';
+  const vName = v => window.kmMustLink.vendorLabel(v, VNAME, LNG());
   async function q(){ for (let i = 0; i < 50 && !window.__getAuthToken; i++) await new Promise(r => setTimeout(r, 200));
     const t = window.__getAuthToken ? await window.__getAuthToken() : null; return t ? '?auth=' + encodeURIComponent(t) : ''; }
   async function load(branch){
     const store = STORE[branch]; if (!store) return [];
     // 2026-12-06 사장님: "탑 500이 아니라 탑 1000으로" — Top 1000 재고 점검(top500.html) 기준.
     //   개수 < 안전재고/2 (🔴 긴급, Top 1000 화면과 같은 규칙) = 없음. 14일 넘게 다시 안 센 기록은 안 쓴다.
-    if (!MAP) MAP = await fetch(ORD + 'top1000-map.json?v=20261206b').then(r => r.json()).catch(() => null);
+    if (!MAP) MAP = await fetch(ORD + 'top1000-map.json?v=20261218b').then(r => r.json()).catch(() => null);
     if (!MAP) return [];
     const a = await q(); if (!a) return [];
-    const [cnt, sj] = await Promise.all([
-      fetch(FB + 'inventory/top500/' + branch + '.json' + a).then(r => r.ok ? r.json() : {}).catch(() => ({})),
-      fetch('./top1000/' + branch + '.json?d=' + day(0)).then(r => r.ok ? r.json() : null).catch(() => null) ]);
-    const marks = new Map();
-    // 🏆 2026-12-18 사장님 "Top 500 은 없는 거야 — Must-Stock Items 페이지로 통일": 그 화면의 마지막 표시(7일)를 그대로 쓴다
-    //   ❌ 없음 → 🔴 · 🛒 오더 진행 중 → 🟡 (7일 넘으면 🟠) · ✅ 있음 → 빠짐 · 표시가 없으면 재고 개수(14일 안, 안전재고 절반 미만)
-    const ordMk = {};
-    { const days = (sj && +sj.days) || 90, sq = {}; ((sj && sj.items) || []).forEach(it => { sq[it.code] = +it.qty || 0; });
-      const now0 = Date.now(), D = 86400000;
-      for (const [iid, byBr] of Object.entries(MAP.codes || {})) {
-        const code = byBr[branch]; if (!code) continue;
-        const c = (cnt || {})[code]; if (!c) continue;
-        const kt = +c.kts || 0, age = now0 - kt;
-        if (c.k === 'ord' && age < 14 * D) { marks.set(iid, kt); ordMk[iid] = kt; continue; }
-        if (c.k === 'none' && age < 7 * D) { marks.set(iid, kt); continue; }
-        if (c.k === 'have' && age < 7 * D && kt >= (+c.ts || 0)) continue;
-        if (typeof c.qty !== 'number' || now0 - (+c.ts || 0) > 14 * D) continue;
-        if (c.qty < Math.max(Math.round((sq[code] || 0) / days * 3), 2) / 2) marks.set(iid, +c.ts || now0);
-      }
-    }
-    if (!marks.size) return [];
-    const ordered = await fetch(FB + 'expiry/' + branch + '/ordRecent.json' + a).then(r => r.ok ? r.json() : {}).catch(() => ({})) || {};
-    // ⏳ 오더 뒤 1주일은 🟡 입고 대기, 1~2주 지나도 ✗ 면 🟠 입고 지연, 그 밖은 🔴 없음 (recommend.js 와 같은 규칙)
-    const WAIT = 7 * 86400000, now = Date.now(), out = [];
-    for (const [v, m] of Object.entries(MAP.vendors || {})) for (const [pid, item] of Object.entries(m)) {
-      if (!marks.has(item)) continue;
-      const keys = Object.entries(MAP.vendors).flatMap(([v2, m2]) => Object.entries(m2).filter(([, it]) => it === item).map(([p2]) => (v2 + '::' + p2).replace(/[.#$\[\]\/]/g, '_')));
-      let last = ordMk[item] || 0; for (const k of keys) if (ordered[k] && +ordered[k].ts > last) last = +ordered[k].ts;
-      const age = last ? now - last : Infinity;
-      const st = age < WAIT ? 'wait' : age < WAIT * 2 ? 'late' : 'out';
-      out.push({ v, pid, item, st, ts: last, nm: (MAP.names || {})[item] || ['', ''] });
-    }
-    return out;
+    // 🏆 2026-12-18 사장님 "1단계 시작" — 계산은 kimchi-mart-order/must-link.js 한 곳에서 (오더 앱 목록과 같은 코드).
+    //   벤더 품번이 연결되지 않은 ❌ 도 POS 거래처별로, 거래처가 없으면 '벤더 지정 필요' 로 모두 나온다.
+    if (!window.kmMustLink) return [];
+    const jf = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!INFO) INFO = jf(ORD + 'must-info.json?v=20261218c');
+    if (!ALC) ALC = jf('./top1000/alcohol.json?v=20261215');
+    const [counts, list, adds, hide, ordered, info, alc, route] = await Promise.all([
+      jf(FB + 'inventory/top500/' + branch + '.json' + a), jf('./top1000/' + branch + '.json?d=' + day(0)),
+      jf(FB + 'inventory/top1000Add/' + branch + '.json' + a), jf(FB + 'inventory/top1000Hide/' + branch + '.json' + a),
+      jf(FB + 'expiry/' + branch + '/ordRecent.json' + a), INFO, ALC, jf(FB + 'inventory/top1000Route.json' + a) ]);
+    return window.kmMustLink.compute({ map: MAP, store: branch, counts: counts || {}, list, adds: adds || {}, hide: hide || {}, ordered: ordered || {}, info, alc, route: route || {} })
+      .rows.map(x => Object.assign(x, { st: x.s }));
+  }
+  function linkRow(x){
+    if (!x.nolink) return link(x.br, x.v, x.pid);
+    // 벤더 품번이 없는 품목: 거래처가 오더센터에 있으면 그 벤더 화면, 아니면 Must-Stock 화면의 그 상품
+    if (x.ov) return ORD + (PAGE[x.ov] ? PAGE[x.ov] + '?' : '?vendor=' + encodeURIComponent(x.ov) + '&') + 'branch=' + encodeURIComponent(x.br);
+    return './top500.html?top=1000&branch=' + encodeURIComponent(x.br) + '&q=' + encodeURIComponent(window.kmMustLink.dig(x.pid));
+  }
+  function rowOf(branch, v, pid){ return LAST && LAST.groups.flatMap(g => g[2]).find(x => x.br === branch && x.v === v && x.pid === pid); }
+  async function setOrd(branch, codes, a){   // Must-Stock Items 화면의 ❌ → 🛒
+    const p = {}, kts = Date.now(), by = me().name || ''; codes.forEach(c => { p[c + '/k'] = 'ord'; p[c + '/kts'] = kts; p[c + '/kby'] = by; });
+    return fetch(FB + 'inventory/top500/' + branch + '.json' + a, { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(p) }).catch(() => null);
   }
   function link(branch, v, pid){
     const page = PAGE[v] || '';
@@ -591,13 +583,15 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
     return String(m.branch || '').toUpperCase() === String(branch || '').toUpperCase();
   }
   async function markDone(branch, v, pid){
-    const nm = (MAP && MAP.names && MAP.vendors[v] && MAP.names[MAP.vendors[v][pid]]) || [pid, ''];
+    const row = rowOf(branch, v, pid), nm = (row && row.nm) || (MAP && MAP.names && MAP.vendors[v] && MAP.names[MAP.vendors[v][pid]]) || [pid, ''];
     if (!confirm(tt('ask', { n: (LNG() === 'ko' ? (nm[1] || nm[0]) : nm[0]) || pid }))) return;
     const a = await q(); if (!a) { alert(tt('noAuth')); return; }
+    if (row && row.nolink) { const r0 = await setOrd(branch, [row.code], a); if (!r0 || !r0.ok) { alert(tt('fail', { e: r0 ? r0.status : 'network' })); return; } refresh(); return; }
     const ts = Date.now(), key = (v + '::' + pid).replace(/[.#$\[\]\/]/g, '_');
     const r = await fetch(FB + 'expiry/' + branch + '/ordRecent/' + key + '.json' + a, { method:'PUT', headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ d: day(0), q: 0, ts, by: me().name || '', manual: true }) }).catch(() => null);
     if (!r || !r.ok) { alert(tt('fail', { e: r ? r.status : 'network' })); return; }
+    if (row && row.code) await setOrd(branch, [row.code], a);
     refresh();
   }
   document.addEventListener('click', e => {
@@ -634,7 +628,7 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
                          : [[branch, '', (await load(branch)).map(x => Object.assign(x, { br: branch }))]];
     LAST = { isAll, branch, groups };
     // 벤더 카드마다 🔴 개수 (전 지점이면 다 합친 수)
-    const byV = {}; for (const x of groups.flatMap(g => g[2])) if (x.st !== 'wait') (byV[x.v] = byV[x.v] || []).push(x);
+    const byV = {}; for (const x of groups.flatMap(g => g[2])) if (x.st !== 'wait') { const k = x.ov || x.v; (byV[k] = byV[k] || []).push(x); }
     document.querySelectorAll('a.app-card').forEach(a => {
       const v = vendorOfCard(a); let chip = a.querySelector('.t5-chip');
       const n = (byV[v] || []).length;
@@ -678,18 +672,19 @@ window.addEventListener('load', () => setTimeout(decorateVendorLinks, 100));
       if (SEL.v && SEL.v !== '__wait' && !vs[SEL.v]) SEL.v = '';
       if (SEL.v === '__wait' && !nWait) SEL.v = '';
       d += '<div class="t5-vbar"><button type="button" class="t5-vf' + (!SEL.v ? ' on' : '') + '" data-v="">' + esc(ui('allV')) + ' <i>' + cnt(act(xsBr)) + '</i></button>';
-      for (const [v, n] of Object.entries(vs).sort((a, b) => b[1] - a[1])) d += '<button type="button" class="t5-vf' + (SEL.v === v ? ' on' : '') + '" data-v="' + esc(v) + '">' + esc(VNAME[v] || v) + ' <i>' + n + '</i></button>';
+      const vo = v => v === '_none' ? 2 : v.indexOf('pos:') === 0 ? 1 : 0;
+      for (const [v, n] of Object.entries(vs).sort((a, b) => vo(a[0]) - vo(b[0]) || b[1] - a[1])) d += '<button type="button" class="t5-vf' + (SEL.v === v ? ' on' : '') + '" data-v="' + esc(v) + '">' + esc(vName(v)) + ' <i>' + n + '</i></button>';
       if (nWait) d += '<button type="button" class="t5-vf wait' + (SEL.v === '__wait' ? ' on' : '') + '" data-v="__wait">' + esc(ui('waitC')) + ' <i>' + nWait + '</i></button>';
       d += '</div>';
       const rows = SEL.v === '__wait' ? xsBr.filter(x => x.st === 'wait') : act(xsBr).filter(x => !SEL.v || x.v === SEL.v);
-      rows.sort((a, b) => (a.st === 'late') - (b.st === 'late') || String(a.v).localeCompare(b.v) || String(a.nm[0]).localeCompare(b.nm[0]));
+      rows.sort((a, b) => (a.st === 'late') - (b.st === 'late') || !!a.nolink - !!b.nolink || String(a.v).localeCompare(b.v) || String(a.nm[0]).localeCompare(b.nm[0]));
       if (!rows.length) return d + '<div class="t5-empty">' + esc(ui('none')) + '</div></div>';
       d += '<div class="t5-list">';
       for (const x of rows) {
-        const sub = (LNG() === 'ko' && x.nm[1] ? x.nm[1] + ' · ' : '') + '#' + x.pid + (SEL.v ? '' : ' · ' + (VNAME[x.v] || x.v));
+        const sub = (LNG() === 'ko' && x.nm[1] ? x.nm[1] + ' · ' : '') + (x.nolink ? window.kmMustLink.dig(x.pid) : '#' + x.pid) + (SEL.v ? '' : ' · ' + vName(x.v));
         const tag = x.st === 'late' ? '<em class="late">' + esc(ui('lateT')) + ' · ' + esc(md(x.ts)) + '</em>'
                   : x.st === 'wait' ? '<em class="wait">' + esc(ui('waitT')) + ' → ' + esc(md(x.ts + 7 * 86400000)) + '</em>' : '';
-        d += '<div class="t5-r"><a target="_blank" href="' + esc(link(x.br, x.v, x.pid)) + '"><b>' + esc(x.nm[0] || x.pid) + '</b><span>' + esc(sub) + '</span></a>' + tag +
+        d += '<div class="t5-r"><a target="_blank" href="' + esc(linkRow(x)) + '"><b>' + esc(x.nm[0] || x.pid) + '</b><span>' + esc(sub) + '</span></a>' + tag +
           (x.st !== 'wait' && canClear(x.br) ? '<button type="button" class="t5-done" title="' + esc(tt('done')) + '" data-b="' + esc(x.br) + '" data-v="' + esc(x.v) + '" data-p="' + esc(x.pid) + '">✓ ' + esc(ui('doneS')) + '</button>' : '') + '</div>';
       }
       return d + '</div></div>';
