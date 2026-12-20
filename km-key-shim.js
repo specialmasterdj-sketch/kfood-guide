@@ -67,8 +67,12 @@
       const i = p.indexOf('/'), col = p.slice(0, i), id = p.slice(i + 1);
       return {
         async set(body){
-          await authReady;
-          const r = await fetch(FB + pathFor(col, id) + '.json', { method:'PUT', body: JSON.stringify(Object.assign({}, body, { _id: id })) });
+          /* ⏱ 2026-12-20 망이 멈추면 fetch 가 영영 안 끝나 '저장 중' 에 갇혔다 — 20초면 끊고 실패로 돌려준다 */
+          const ac = new AbortController(); let timer;
+          const late = new Promise((_, no) => { timer = setTimeout(() => { ac.abort(); const e = new Error('save timeout'); e.code = 'unavailable'; no(e); }, 20000); });
+          const put = (async () => { await authReady;
+            return fetch(FB + pathFor(col, id) + '.json', { method:'PUT', signal: ac.signal, body: JSON.stringify(Object.assign({}, body, { _id: id })) }); })();
+          let r; try { r = await Promise.race([put, late]); } finally { clearTimeout(timer); put.catch(() => {}); }
           if (!r.ok){ const e = new Error('save failed ' + r.status); e.code = (r.status === 401 || r.status === 403) ? 'invalid_argument' : 'unavailable'; throw e; }
           subs.forEach(poll);
         },

@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="./lang-sync.js?v=1"></script><script type="module" src="./fb-auth-fetch.js?v=7"></script><script type="module" src="./auth-gate.js?v=10"></script><script>window.KM_KEY={base:"inventory/keyItems/fresh",prefs:"kfd3-prefs"};</script><script src="./km-key-shim.js?v=1"></script><script src="./km-key-report.js?v=1"></script><style>.kmback{font-weight:700;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;white-space:nowrap}html.inframe .kmback{display:none}</style><script>if(window.top!==window)document.documentElement.classList.add("inframe")</script></head><body style="margin:0"><title>김치마트 신선 데일리</title>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="./lang-sync.js?v=1"></script><script type="module" src="./fb-auth-fetch.js?v=7"></script><script type="module" src="./auth-gate.js?v=10"></script><script>window.KM_KEY={base:"inventory/keyItems/fresh",prefs:"kfd3-prefs"};</script><script src="./km-key-shim.js?v=2"></script><script src="./km-key-report.js?v=1"></script><style>.kmback{font-weight:700;font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;white-space:nowrap}html.inframe .kmback{display:none}</style><script>if(window.top!==window)document.documentElement.classList.add("inframe")</script></head><body style="margin:0"><title>김치마트 신선 데일리</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
@@ -488,6 +488,7 @@ function setConn(on,m){$('#conn').classList.toggle('on',on);$('#conn').lastEleme
   if(!db){setConn(false,'Sign in to save · 로그인 필요');renderBar();return}
   setConn(true,isOwner?'Owner · 실시간':'Live · 실시간 연결');
   subscribe();subOstar();if(isOwner)renderSheet();
+  if(Object.keys(DR).length)flush();
 })();
 
 /* state */
@@ -495,17 +496,20 @@ const P=lsGet('kfd3-prefs')||{};
 /* 🔗 2026-10-30 Tasks 첫 화면에서 부문을 누르면 그 부문으로 바로 (?dept=) */
 {const qd=new URLSearchParams(location.search).get('dept');if(qd&&DEPTS.some(d=>d.key===qd))P.dept=qd}
 const G={date:today(),my:P.store||'',name:P.name||'',role:P.role||'Store Manager',dept:P.dept||'produce',filter:'all',docs:{},ready:false,unsub:null};
-let MY=null,pending=false,saveT=null,writing=null,status='';
+let MY=null,saveT=null,writing=null,status='',errAt=0;
+/* DR = 아직 서버에 못 올린 초안(이 기기에 보관, 3일) · SV = 방금 서버가 받은 값 (늦게 온 옛 값이 되돌리지 않게) */
+const DKEY='kfd3-drafts',DR=lsGet(DKEY)||{},SV={};
+for(const k in DR){if(!DR[k]?.body||Date.now()-DR[k].body.updatedAt>2592e5)delete DR[k];else DR[k].old=1}
 const myKey=()=>docId(G.date,G.my,G.dept);
 function blankMine(){return {s:{},r:{},n:{},t:{},q:{},done:false}}
-function syncMine(){const d=G.docs[myKey()];MY=d?{s:{...(d.s||{})},r:JSON.parse(JSON.stringify(d.r||{})),n:{...(d.n||{})},t:{...(d.t||{})},q:{...(d.q||{})},done:!!d.done,doneAt:d.doneAt}:blankMine()}
+function syncMine(){const k=myKey(),sv=SV[k];let d=G.docs[k];if(sv&&!(d&&d.updatedAt>=sv.updatedAt))d=sv;if(DR[k])d=DR[k].body;MY=d?{s:{...(d.s||{})},r:JSON.parse(JSON.stringify(d.r||{})),n:{...(d.n||{})},t:{...(d.t||{})},q:{...(d.q||{})},done:!!d.done,doneAt:d.doneAt}:blankMine()}
 function docFor(store,dept=G.dept){if(store===G.my&&dept===G.dept&&MY)return MY;return G.docs[docId(G.date,store,dept)]}
 
 function subscribe(){
   if(!db)return;if(G.unsub)G.unsub();G.ready=false;
   G.unsub=db.collection('checks').where('date','==',G.date).onSnapshot(snap=>{
     G.docs={};for(const d of snap.docs)G.docs[d.id]=d.data();G.ready=true;
-    if(!pending)syncMine();
+    syncMine();
     paintCells();renderLegend();renderBar();renderDtabs();if(!$('#v-sum').hidden)renderSum();
   },()=>{G.ready=true});
 }
@@ -791,7 +795,7 @@ function setMine(id,v){
 const vc=$('#v-check');
 async function jump(v){
   const [dept,id]=v.split('|');setTab('check');
-  if(dept!==G.dept){if(pending)flush();G.dept=dept;P.dept=dept;lsSet('kfd3-prefs',P);syncMine();G.filter='all';renderCheck()}
+  if(dept!==G.dept){G.dept=dept;P.dept=dept;lsSet('kfd3-prefs',P);syncMine();G.filter='all';renderCheck()}
   if(!document.getElementById('c-'+id+'-'+STORES[0].key)){G.filter='all';}
   await renderSheet();
   const row=document.querySelector(`.it[data-id="${id}"]`);if(!row)return;
@@ -800,9 +804,9 @@ async function jump(v){
 vc.addEventListener('click',e=>{
   const jr=e.target.closest('[data-jump]');if(jr){jump(jr.dataset.jump);return}
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.my!=null){G.my=b.dataset.my;P.store=G.my;lsSet('kfd3-prefs',P);if(pending)flush();syncMine();SALES=null;SNAMES=null;renderCheck();loadSide().then(paintCells);return}
+  if(b.dataset.my!=null){G.my=b.dataset.my;P.store=G.my;lsSet('kfd3-prefs',P);syncMine();SALES=null;SNAMES=null;renderCheck();loadSide().then(paintCells);return}
   if(b.dataset.role){G.role=b.dataset.role;P.role=G.role;lsSet('kfd3-prefs',P);for(const x of b.parentElement.children)x.setAttribute('aria-pressed',x===b);return}
-  if(b.dataset.dept){if(pending)flush();G.dept=b.dataset.dept;P.dept=G.dept;lsSet('kfd3-prefs',P);G.filter='all';syncMine();closePop();PAR={};LINK={};renderDtabs();renderLegend();renderSheet();renderBar();loadSide().then(paintCells);return}
+  if(b.dataset.dept){G.dept=b.dataset.dept;P.dept=G.dept;lsSet('kfd3-prefs',P);G.filter='all';syncMine();closePop();PAR={};LINK={};renderDtabs();renderLegend();renderSheet();renderBar();loadSide().then(paintCells);return}
   if(b.dataset.filter){G.filter=b.dataset.filter;renderSheet();return}
   if(b.dataset.link){openLink(b.dataset.link);return}
   if(b.dataset.ostar){toggleGold(b.dataset.ostar);return}
@@ -832,20 +836,55 @@ vc.addEventListener('input',e=>{
     MY.done=false;paintCells();renderLegend();renderBar();queueSave();
   }
 });
-vc.addEventListener('change',e=>{if(e.target.id==='c-date'&&e.target.value){if(pending)flush();G.date=e.target.value;G.docs={};syncMine();subscribe();renderCheck()}});
+vc.addEventListener('change',e=>{if(e.target.id==='c-date'&&e.target.value){G.date=e.target.value;G.docs={};syncMine();subscribe();renderCheck()}});
 
 /* save */
-function queueSave(){if(!db||!G.my)return;pending=true;status='Saving… · 저장 중';renderBar();clearTimeout(saveT);saveT=setTimeout(flush,800)}
-async function flush(){
-  clearTimeout(saveT);if(writing)await writing;if(!db||!G.my)return;
-  const items=catOf(G.dept)||[];const c=counts(items,MY.s);
-  const body={date:G.date,store:G.my,dept:G.dept,name:G.name.trim(),role:G.role,by:uid||null,updatedAt:Date.now(),
+/* 🛟 2026-12-20 라스올라스 Marlen: "정육 보고를 내려고 하면 지워진다" —
+   저장이 실패하거나 멈추면 적은 것이 화면에만 있다가, 8초마다 오는 서버 옛 값·다시 열기에 덮여 사라졌다.
+   이제 적는 즉시 이 기기에 초안(DR)으로 남기고, 서버가 받았다고 할 때만 지운다. 실패하면 10초마다 다시 보낸다.
+   old = 지난번에 화면을 닫기 전 못 보낸 것 → 그 사이 다른 사람이 저장했으면 빈칸만 채운다(덮지 않음). */
+function stash(rep){
+  const c=counts(catOf(G.dept)||[],MY.s);
+  DR[myKey()]={rep:rep||null,body:JSON.parse(JSON.stringify({date:G.date,store:G.my,dept:G.dept,name:G.name.trim(),role:G.role,by:uid||null,updatedAt:Date.now(),
     s:MY.s,r:MY.r,n:MY.n,t:MY.t||{},q:MY.q||{},done:!!MY.done,doneAt:MY.doneAt||null,
-    total:c.t,ok:c.o,low:c.w,no:c.x,na:c.n};
-  writing=db.doc('checks/'+docId(G.date,G.my,G.dept)).set(body).then(()=>{status='Saved · 저장됨 '+fmtTime(Date.now())},
-    e=>{status='';toast(e&&e.code==='invalid_argument'?'No permission to save. Log in to the Kimchi app again. · 저장 권한 없음':'Could not save. Check connection. · 저장 실패')});
-  await writing;writing=null;pending=false;renderBar();
+    total:c.t,ok:c.o,low:c.w,no:c.x,na:c.n}))};
+  lsSet(DKEY,DR);
 }
+function queueSave(){if(!db||!G.my)return;stash();status='Saving… · 저장 중';renderBar();clearTimeout(saveT);saveT=setTimeout(flush,800)}
+async function mergeOld(k,x){
+  const d=await db.doc('checks/'+k).get();const v=d.exists?d.data():null;
+  if(v&&v.error)throw Object.assign(new Error(v.error),{code:'invalid_argument'});
+  if(!v||!(v.updatedAt>x.body.updatedAt))return x;
+  const b={...x.body,...v};let add=0;
+  for(const f of ['s','r','n','t','q'])b[f]={...(v[f]||{})};
+  for(const id in x.body.s||{})if(!b.s[id]){add++;for(const f of ['s','r','n','t','q'])if(x.body[f]&&x.body[f][id]!=null)b[f][id]=x.body[f][id]}
+  if(!add)return null;
+  const L=Object.values(b.s),n=c=>L.filter(y=>y===c).length;
+  return {rep:null,body:{...b,updatedAt:Date.now(),ok:n('o'),low:n('w'),no:n('x'),na:n('n')}};
+}
+/* 초안을 하나씩 서버로. 지금 보던 칸(myKey)이 저장되면 true */
+function flush(){clearTimeout(saveT);return writing=(writing||Promise.resolve()).then(flushAll)}
+async function flushAll(){
+  if(!db)return false;let err=null;
+  for(const k of Object.keys(DR)){
+    let x=DR[k];
+    try{
+      if(x.old){const m=await mergeOld(k,x);if(DR[k]!==x)x=DR[k];else if(!m){delete DR[k];lsSet(DKEY,DR);continue}else DR[k]=x=m}
+      await db.doc('checks/'+k).set(x.body);
+      SV[k]=x.body;
+      if(DR[k]===x){delete DR[k];lsSet(DKEY,DR)}
+      if(x.rep&&window.kmKeyReportSent)window.kmKeyReportSent(x.rep);
+    }catch(e){err=e}
+  }
+  const mine=!DR[myKey()];
+  if(err){
+    status='⚠ Not saved yet — kept on this device, retrying · 아직 저장 안 됨, 이 기기에 보관 중';
+    if(Date.now()-errAt>60000){errAt=Date.now();toast(err.code==='invalid_argument'?'No permission to save. Log in to the Kimchi app again. Your entries are kept. · 저장 권한 없음 — 적은 것은 보관 중':'Could not save. Check connection. Your entries are kept. · 저장 실패 — 적은 것은 보관 중')}
+    clearTimeout(saveT);saveT=setTimeout(flush,10000);
+  }else if(mine){errAt=0;status='Saved · 저장됨 '+fmtTime(Date.now());syncMine();paintCells();renderLegend()}
+  renderBar();return mine&&!err;
+}
+window.addEventListener('online',()=>{if(Object.keys(DR).length)flush()});
 function renderBar(){
   const bar=$('#bar');const items=catOf(G.dept);const d=DK[G.dept];
   if(!G.my){bar.innerHTML=`<div class="wrap"><span class="saved">View only · 보기만 — choose <b>My store</b> at the top to check your column.</span></div>`;return}
@@ -856,16 +895,19 @@ function renderBar(){
   bar.innerHTML=`<div class="wrap"><span class="dot" style="background:var(--s-${G.my});width:12px;height:12px"></span><b>${esc(S[G.my].name)} · ${d.en}</b>
     <div class="stat"><b>${c.u}</b><span>미확인</span></div><div class="stat ok"><b>${c.o}</b><span>🟢 충분</span></div><div class="stat ${c.w?'low':''}"><b>${c.w}</b><span>🟡 적음</span></div><div class="stat ${c.x?'bad':''}"><b>${c.x}</b><span>🔴 없음</span></div>${gAll.length?`<div class="stat gold"><b>${gLeft}</b><span>필수 오더 미확인</span></div>`:''}
     <span class="saved">${esc(status)}</span>
-    <button class="primary ${MY.done?'done':''}" id="send" ${ready&&!MY.done?'':'disabled'}>${MY.done?`✓ Sent ${fmtTime(MY.doneAt)}<small>보고 완료</small>`:`Send ${d.en} report<small>${esc(why)||d.ko+' 보고 제출'}</small>`}</button></div>`;
+    <button class="primary ${MY.done?'done':''}" id="send" ${ready&&!MY.done?'':'disabled'}>${MY.done?(DR[myKey()]?`⏳ Sending…<small>보내는 중</small>`:`✓ Sent ${fmtTime(MY.doneAt)}<small>보고 완료</small>`):`Send ${d.en} report<small>${esc(why)||d.ko+' 보고 제출'}</small>`}</button></div>`;
 }
 $('#bar').addEventListener('click',async e=>{
   const b=e.target.closest('#send');if(!b)return;const items=catOf(G.dept)||[];const c=counts(items,MY.s);
   const gLeft=items.filter(it=>isGold(G.dept,it.id)&&!MY.s[it.id]);
   if(gLeft.length&&!b.dataset.sure){b.dataset.sure='1';b.innerHTML=`필수 오더 ${gLeft.length}개 미확인 — 그래도 제출?<small>${gLeft.length} must-order items unchecked</small>`;jump(G.dept+'|'+gLeft[0].id);return}
   if(c.u&&!b.dataset.sure){b.dataset.sure='1';b.innerHTML=`${c.u} unchecked — send anyway?<small>미확인 ${c.u}개 · 그래도 제출</small>`;return}
-  MY.done=true;MY.doneAt=Date.now();pending=true;await flush();toast(`${S[G.my].name} ${DK[G.dept].en} sent · 보고 완료`);
-  // 📨 2026-10-25 사장님: 제출하면 매니징 룸 + 보고 현황판으로
-  if(window.kmKeyReportSent){const c2=counts(catOf(G.dept)||[],MY.s,G.my);window.kmKeyReportSent({kind:'fresh',zone:G.dept,zoneKo:DK[G.dept].ko,store:G.my,date:G.date,typedName:G.name,top:c2.top,topDone:c2.topDone,total:c2.t,ok:c2.o,low:c2.w,no:c2.x})}renderLegend();renderDtabs();
+  // 📨 2026-10-25 사장님: 제출하면 매니징 룸 + 보고 현황판으로 — 서버가 받은 뒤에만 (flushAll 의 rep)
+  const sName=S[G.my].name,dName=DK[G.dept].en;
+  MY.done=true;MY.doneAt=Date.now();status='Sending… · 보내는 중';
+  stash({kind:'fresh',zone:G.dept,zoneKo:DK[G.dept].ko,store:G.my,date:G.date,typedName:G.name,total:c.t,ok:c.o,low:c.w,no:c.x});renderBar();
+  if(await flush())toast(`${sName} ${dName} sent · 보고 완료`);
+  renderLegend();renderDtabs();
 });
 
 /* ================= SUMMARY ================= */

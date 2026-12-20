@@ -5,7 +5,7 @@
 <script type="module" src="./auth-gate.js?v=10"></script>
 <!-- 신선 데일리(key-fresh.html)와 같은 곳에 저장한다 — 두 화면이 따로 놀지 않게 -->
 <script>window.KM_KEY={base:"inventory/keyItems/fresh",prefs:"kfd3-prefs"};</script>
-<script src="./km-key-shim.js?v=1"></script><script src="./km-key-report.js?v=1"></script>
+<script src="./km-key-shim.js?v=2"></script><script src="./km-key-report.js?v=1"></script>
 <script src="./km-back-button.js?v=7"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -619,13 +619,14 @@ async function saveOrder(list){
 /* ── 저장 ─────────────────────────────────────────────────── */
 function queueSave(){ if(!db)return; pending=true; status=t('saving'); paintFoot(); clearTimeout(saveT); saveT=setTimeout(flush,700); }
 async function flush(){
-  clearTimeout(saveT); if(!db)return;
+  clearTimeout(saveT); saveT=null; if(!db)return;
   const c=counts();
   const body={date:G.date,store:G.my,dept:DEPT,name:(G.name||'').trim(),by:uid||null,updatedAt:Date.now(),
     s:MY.s,r:MY.r,n:MY.n,t:MY.t,q:MY.q,a:MY.a,done:!!MY.done,doneAt:MY.doneAt,
     total:c.t,ok:c.o,low:c.w,no:c.x};
-  try{ await db.doc('checks/'+docId(G.date,G.my)).set(body); status=t('saved'); }
-  catch(e){ status=''; toast(t('saveFail')); }
+  try{ await db.doc('checks/'+docId(G.date,G.my)).set(body); if(saveT)return; status=t('saved'); }
+  catch(e){ /* 🛟 2026-12-20 실패하면 적은 것을 쥐고 10초 뒤 다시 — 전에는 20초마다 오는 옛 값이 덮어 지웠다 */
+    toast(t('saveFail')); if(!saveT)saveT=setTimeout(flush,10000); return; }
   pending=false; paintFoot();
 }
 function counts(){ const it=ITEMS?allItems().filter(i=>!isHidden(i.id)):[]; let o=0,w=0,x=0;
