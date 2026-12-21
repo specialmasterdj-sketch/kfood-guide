@@ -1435,16 +1435,23 @@ function updateStatLine(d){
 async function loadState(){
   if (!BRANCH) return;
   loadOrd();
+  // 2026-12-21: 로그인 토큰이 늦게 붙으면 401 → 한 번에 포기해 '오늘 점검한 것' 이 0 으로 보이던 것 수정 — 0.7초 간격으로 다시 읽는다
+  const br = BRANCH;
+  const load = async inv => { for (let i = 0; i < 10; i++) {
+    const r = await fetch(`${FB_DB}/inventory/${inv}/${br}.json?t=` + Date.now(), { cache:'no-store' });
+    if (r.ok) return (await r.json()) || {};
+    if (r.status !== 401) break;
+    await new Promise(z => setTimeout(z, 700));
+  } throw new Error('state ' + inv); };
   try {
-    const r = await fetch(`${FB_DB}/inventory/${INV}/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
-    STATE = (r.ok && await r.json()) || {};
+    const st = await load(INV);
     if (T1SET.size) {   // Top 1000 품목은 Top 1000 기록에서
-      for (const c of T1SET) delete STATE[c];
-      const r1 = await fetch(`${FB_DB}/inventory/top500/${BRANCH}.json?t=` + Date.now(), { cache:'no-store' });
-      const s1 = (r1.ok && await r1.json()) || {};
-      for (const [c, v] of Object.entries(s1)) if (T1SET.has(c)) STATE[c] = v;
+      for (const c of T1SET) delete st[c];
+      const s1 = await load('top500');
+      for (const [c, v] of Object.entries(s1)) if (T1SET.has(c)) st[c] = v;
     }
-  } catch(e) { STATE = {}; console.warn(e); }
+    if (BRANCH === br) STATE = st;
+  } catch(e) { if (BRANCH === br) STATE = {}; console.warn(e); }
 }
 
 async function saveState(code, qty){
