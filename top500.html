@@ -1862,7 +1862,25 @@ function askRcv(kind, nm, ts){
   });
 }
 const MK_UNDO = {};   // 방금 ✅ 로 닫은 주문 — 다시 눌러 취소하면 그대로 되살린다
+// 2026-12-21: 한 번 누르면 바로 표시 · 저장 중 다시 눌러도 취소되지 않음 · 누른 카드만 다시 그림 (화면이 넘어가지 않게)
+const MK_BUSY = {}, MK_AT = {};
+function renderOne(code){
+  const p = TOP500.find(x => x.code === code);
+  let els = []; try { els = Array.from(document.querySelectorAll('#list .pcard')).filter(e => e.dataset.pc === String(code)); } catch(e){}
+  if (!p || !els.length) { const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  els.forEach(el => { el.outerHTML = renderRow(p); });
+  try { computeKpis(); renderCatBar(); } catch(e){}
+}
 async function setMark(code, k){
+  const uk = BRANCH + '|' + code, ev = window.event, btn = ev && ev.target && ev.target.closest ? ev.target.closest('.mb') : null;
+  if (MK_BUSY[uk]) return;                                                    // 저장 중 — 다시 누른 것은 무시
+  if (mkOf(code) === k && Date.now() - (MK_AT[uk] || 0) < 1500) return;       // 방금 누른 같은 버튼 — 실수로 취소되지 않게
+  MK_BUSY[uk] = 1;
+  if (btn) { btn.style.opacity = '.55'; btn.style.outline = '3px solid #86efac'; }
+  try { await setMark0(code, k); }
+  finally { delete MK_BUSY[uk]; MK_AT[uk] = Date.now(); if (btn && btn.isConnected) { btn.style.opacity = ''; btn.style.outline = ''; } }
+}
+async function setMark0(code, k){
   if (window.kmBranchPref) kmBranchPref.use(BRANCH);
   if (!BRANCH || !ME) { showToast((MKL[LANG]||MKL.ko).login); return; }
   const br = BRANCH, t = RCT[LANG] || RCT.ko, cur = mkOf(code), uk = br + '|' + code;
@@ -1892,14 +1910,14 @@ async function setMark(code, k){
   }
   const st = Object.assign({}, prev, patch); Object.keys(st).forEach(x => { if (st[x] === null) delete st[x]; });
   STATE[code] = st;
-  render();
+  renderOne(code);
   try {
     const r = await fetch(`${FB_DB}/inventory/${invOf(code)}/${br}/${encodeURIComponent(code)}.json`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error(r.status);
     if (k === 'have' && closed) MK_UNDO[uk] = prev; else delete MK_UNDO[uk];
     if (msg) showToast(msg);
     if (window.kmMust && invOf(code) === 'top500') kmMust.saveSoon(br);   // 📋 하루 요약 → 매니징 룸·보고 현황판
-  } catch(e){ if (BRANCH === br) { STATE[code] = prev; render(); } showToast((MKL[LANG]||MKL.ko).fail); }
+  } catch(e){ if (BRANCH === br) { STATE[code] = prev; renderOne(code); } showToast((MKL[LANG]||MKL.ko).fail); }
 }
 
 // 2026-12-07 사장님 "종류 별로 묶어야 된다니까" — 부문 안을 종류별로 (top1000/*.json 의 sub, 이름 하나씩 검토)
@@ -2258,7 +2276,7 @@ function renderRow(p){
     ? `<img loading="lazy" src="${escHtml(photo)}" alt="" data-code="${codeEsc}" data-emoji="${emoji}" onerror="handleThumbError(this)">`
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
   const by = s && s.kby && mk && mk === s.k ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
-  return `<div class="pcard mk-${mk||'none0'}">
+  return `<div class="pcard mk-${mk||'none0'}" data-pc="${codeEsc}">
     <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${(LIST === 'route' || (!LIST && !T1K && !p.base1k)) && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}${!LIST && T1K && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();hideMs('${codeEsc}',1)">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
     <div class="pmeta">${p.alc ? '🍶 ' + escHtml(({ko:'이 매장 주류 판매 #',en:'Store alcohol rank #',es:'Licor #'})[LANG] || '이 매장 주류 판매 #') + p.arank : escHtml(T().sales90(p.qty))} · <a onclick="openQtyOv('${codeEsc}')">${qty===null?'🔢':'🔢 '+qty}</a></div>${LIST && !p.t1 ? listInfo(p) : ''}
