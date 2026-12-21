@@ -57,14 +57,17 @@
   // 이 지점의 아직 안 들어온 주문 { 코드: 주문 시각 } — 오더센터 주문 기록(expiry/<지점>/ordRecent) ↔ 연결표(top1000-map.json)
   let MAP = null;
   async function orders(br, items, marks){
-    if (!MAP) MAP = fetch('https://specialmasterdj-sketch.github.io/kimchi-mart-order/top1000-map.json?v=20261218b').then(r => { if (!r.ok) throw new Error('map'); return r.json(); }).then(j => {
-      const rev = {}; Object.entries(j.vendors || {}).forEach(([v, m]) => Object.entries(m).forEach(([p, i]) => { (rev[i] = rev[i] || []).push((v + '::' + p).replace(/[.#$\[\]\/]/g, '_')); }));
-      return { rev, codes: j.codes || {} }; });
+    if (!MAP) MAP = fetch('https://specialmasterdj-sketch.github.io/kimchi-mart-order/top1000-map.json?v=20261221a').then(r => { if (!r.ok) throw new Error('map'); return r.json(); }).then(j => {
+      const rev = {}; const put = (i, v, p) => { (rev[i] = rev[i] || []).push((v + '::' + p).replace(/[.#$\[\]\/]/g, '_')); };
+      Object.entries(j.vendors || {}).forEach(([v, m]) => Object.entries(m).forEach(([p, i]) => put(i, v, p)));
+      Object.entries(j.more || {}).forEach(([v, m]) => Object.entries(m).forEach(([p, a]) => a.forEach(i => put(i, v, p))));   // 한 벤더 품번이 여러 상품(낱개·묶음)을 채울 때
+      return { rev, codes: j.codes || {}, same: j.same || {} }; });
     let m, o;
     try { [m, o] = await Promise.all([MAP, get('expiry/' + br + '/ordRecent')]); } catch(e){ MAP = null; console.warn('[must-stock] orders', e); return {}; }
     const inv = {}, out = {}; Object.keys(m.codes).forEach(i => { if (m.codes[i][br] != null) inv[m.codes[i][br]] = i; });
     items.forEach(p => { let t = 0; const rcv = +((marks || {})[p.code] || {}).rcv || 0;
-      (m.rev[inv[p.code] || ('c' + String(p.code).replace(/\D/g, ''))] || []).forEach(k => { const x = (o || {})[k]; if (x && +x.ts > rcv && +x.ts > t) t = +x.ts; });
+      const i0 = inv[p.code] || ('c' + dg(p.code));
+      (m.rev[m.same[i0.slice(1)] || i0] || []).forEach(k => { const x = (o || {})[k]; if (x && +x.ts > rcv && +x.ts > t) t = +x.ts; });
       if (t) out[p.code] = t; });
     return out;
   }

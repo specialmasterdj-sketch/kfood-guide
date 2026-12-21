@@ -296,7 +296,7 @@ async function loadPhotos(){
 }
 async function loadMap(){
   if (MAP) return MAP;
-  var j = await fetch(ORDER_APP + 'top1000-map.json?v=20261218b').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
+  var j = await fetch(ORDER_APP + 'top1000-map.json?v=20261221a').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
   MAP = { codes:{}, alias:{}, names:{}, rev:{}, byCode:{} };
   if (!j) return MAP;
   MAP.codes = j.codes || {}; MAP.alias = j.alias || {}; MAP.names = j.names || {};
@@ -304,6 +304,9 @@ async function loadMap(){
     var item = j.vendors[v][pid];
     (MAP.rev[item] = MAP.rev[item] || []).push({ v:v, pid:pid, k:(v + '::' + pid).replace(/[.#$\[\]\/]/g, '_') });
   }
+  // 한 벤더 품번이 여러 상품(낱개·묶음)을 채울 때(more) · 끝자리만 다른 같은 상품(same)
+  for (var v2 in (j.more || {})) for (var p2 in j.more[v2]) j.more[v2][p2].forEach(function(i2){ (MAP.rev[i2] = MAP.rev[i2] || []).push({ v:v2, pid:p2, k:(v2 + '::' + p2).replace(/[.#$\[\]\/]/g, '_') }); });
+  MAP.same = j.same || {};
   for (var iid in MAP.codes) for (var br in MAP.codes[iid]) {
     var bm = MAP.byCode[br] = MAP.byCode[br] || {};
     bm[MAP.codes[iid][br]] = iid;
@@ -398,8 +401,8 @@ function compute(br, checks, counts, ordered, sales, signs){
     if (v2) MK[mc] = { k:v2, ts:+o2.kts, by:o2.kby || '' }; }
   sales.list.forEach(function(it){ var m = MK[it.code];
     // 🚚 2026-12-21 주문해서 아직 안 들어온 품목은 점검한 것으로 센다 (Must-Stock Items 화면과 같은 규칙 — km-must-stock.js mark)
-    if (!m || ((m.k === 'none' || m.k === 'low'))) { var oi = codeMap[it.code] || ('c' + digits(it.code)), rcv0 = +((counts[it.code] || {}).rcv) || 0, ot = 0;
-      (MAP.rev[oi] || []).forEach(function(r){ var o3 = ordered[r.k]; if (o3 && +o3.ts > rcv0 && +o3.ts > ot) ot = +o3.ts; });
+    if (!m || ((m.k === 'none' || m.k === 'low'))) { var oi = codeMap[it.code] || ('c' + String(it.code).replace(/\D/g, '').replace(/^0+/, '')), rcv0 = +((counts[it.code] || {}).rcv) || 0, ot = 0;
+      (MAP.rev[MAP.same[oi.slice(1)] || oi] || []).forEach(function(r){ var o3 = ordered[r.k]; if (o3 && +o3.ts > rcv0 && +o3.ts > ot) ot = +o3.ts; });
       if (ot && now - ot < WAIT && (!m || ot > m.ts)) m = { k:'ord' }; }
     if (m) { cov++; mk[m.k] = (mk[m.k] || 0) + 1; } });
   for (var c in counts) { var ts = +(counts[c] || {}).ts || 0; if (now - ts < 7 * 86400000) cnt7++; if (ts > lastCnt) lastCnt = ts; }

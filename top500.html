@@ -13,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./km-must-stock.js?v=4"></script>
+<script src="./km-must-stock.js?v=5"></script>
 <script src="./nav-sidebar.js?v=54-vip" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
@@ -128,6 +128,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .vlinks{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
 .vlinks a{font-size:.76em;font-weight:800;text-decoration:none;border-radius:999px;padding:3px 9px;background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7;white-space:nowrap}
 .vlinks a.st{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+.vlinks .dupi{flex-basis:100%;font-size:.76em;font-weight:800;color:#1e40af}
 .vlinks .nov{font-size:.74em;color:#94a3b8}
 /* 📍 오더처 — 오더센터에 없는 품목은 사장님·김병호 전무가 어디서 오더할지 적어 둔다 (2026-12-06) */
 .rnote{margin-top:5px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:4px 7px;font-size:.76em;color:#1e3a8a;line-height:1.35}
@@ -2029,13 +2030,16 @@ const ORDER_APP = 'https://specialmasterdj-sketch.github.io/kimchi-mart-order/';
 const OPAGE = { rhee_full:'rheebros.html', wismettac:'wismettac.html', wang:'hanmi.html', namdaemun:'namdaemun.html' };
 const OVN = { rhee_full:'Rhee Bros', wismettac:'Wismettac', wang:'Wang·Hanmi', jfc:'JFC', eastland:'Eastland', seoul_trading:'Seoul Trading',
   well_luck:'Well Luck', walong:'Walong', ocm:'OCM', eastern_wine:'Eastern Wine', faf:'FAF', aaf:'AAF', pocas:'Pocas', two_bros_food:'Two Bros',
-  haitai:'Haitai', link:'Link', freshpoint:'FreshPoint' };
+  haitai:'Haitai', link:'Link', freshpoint:'FreshPoint',
+  gold_coast:'Gold Coast', kc_trading:'KC Trading', weichuan:'Wei Chuan', namdaemun:'Namdaemun', koco_trading:'KOCO', jb:'JB', fiko:'FIKO', lucky8:'Lucky 8', pulmuone:'Pulmuone', eden:'Eden' };
 let OMAP = null;
-fetch(ORDER_APP + 'top1000-map.json?v=20261218b').then(r => r.ok ? r.json() : null).then(j => {
+fetch(ORDER_APP + 'top1000-map.json?v=20261221a').then(r => r.ok ? r.json() : null).then(j => {
   if (!j) return;
   const vend = {};
   for (const [v, m] of Object.entries(j.vendors || {})) for (const [pid, item] of Object.entries(m)) (vend[item] = vend[item] || []).push({ v, pid });
-  OMAP = { codes: j.codes || {}, vend, byBr: {} };
+  // 2026-12-21 more = 한 벤더 품번이 낱개·묶음 여러 상품을 채움 · same = 끝자리만 다른 같은 상품 (만들기: kimchi-mart-order/_Claude_Tools/build_must_links.js)
+  for (const [v, m] of Object.entries(j.more || {})) for (const [pid, a] of Object.entries(m)) a.forEach(item => (vend[item] = vend[item] || []).push({ v, pid }));
+  OMAP = { codes: j.codes || {}, vend, same: j.same || {}, byBr: {} };
   try { render(); } catch(e){}
 }).catch(() => {});
 function vendorsFor(code){
@@ -2043,7 +2047,7 @@ function vendorsFor(code){
   let m = OMAP.byBr[BRANCH];
   if (!m) { m = OMAP.byBr[BRANCH] = {}; for (const [iid, by] of Object.entries(OMAP.codes)) if (by[BRANCH] != null) m[by[BRANCH]] = iid; }
   const iid = m[code] || ('c' + String(code).replace(/\D/g, '').replace(/^0+/, ''));   // 앞 0 은 뗀다 (연결표 열쇠와 같게)
-  return OMAP.vend[iid] || [];
+  return OMAP.vend[OMAP.same[iid.slice(1)] || iid] || [];
 }
 // 📍 오더처 메모 — inventory/top1000Route/<품목키> = { w, by, ts, name }. 전 지점 공통 (같은 제품은 같은 곳에서 오더).
 //   쓰기 = DJ · 김병호 전무 (2026-12-06 사장님: "나하고 김병호 전무가 어디다 오더하면 된다는 것을 기입할 수 있도록")
@@ -2170,7 +2174,7 @@ function rnVendorLink(w){
   return '';
 }
 function routeNoteHtml(p, noVendor){
-  const L = RNL[LANG] || RNL.ko, n = RNOTE[rnKey(p.code)], ed = canRouteNote();
+  const L = RNL[LANG] || RNL.ko, n = RNOTE[rnKey(p.code)] || RNOTE['c' + String(p.code).replace(/\D/g, '').replace(/^0+/, '')], ed = canRouteNote();
   const codeEsc = escHtml(p.code);
   if (n && n.w) {
     const url = rnVendorLink(n.w);
@@ -2199,7 +2203,10 @@ function vendorLinks(p, status){
   const vs = vendorsFor(p.code);
   if (!vs) return '';
   if (!vs.length) return routeNoteHtml(p, true);
-  return routeNoteHtml(p, false) + `<div class="vlinks" onclick="event.stopPropagation()">` + vs.map(x => {
+  // 🔁 중복 아이템 — 2026-12-21 사장님: 여러 벤더가 파는 상품은 모두에게 연결, 한 곳에서 주문하면 나머지에서 자동으로 사라진다
+  const nv = new Set(vs.map(x => x.v)).size, on = T1K && (status === 'crit' || status === 'low' || status === 'none');
+  const dup = T1K && nv > 1 ? `<span class="dupi">🔁 ${({ko:`중복 아이템 · 벤더 ${nv}곳 — 한 곳에서만 주문`,en:`Duplicate item · ${nv} vendors — order from one only`,es:`Duplicado · ${nv} proveedores — pedir a uno solo`})[LANG] || ''}</span>` : '';
+  return routeNoteHtml(p, false) + `<div class="vlinks" onclick="event.stopPropagation()">` + dup + vs.map(x => {
     const page = OPAGE[x.v] || 'index.html';
     const url = ORDER_APP + page + '?' + (page === 'index.html' ? 'vendor=' + encodeURIComponent(x.v) + '&' : '') + 't5q=' + encodeURIComponent(x.pid) + '&branch=' + encodeURIComponent(BRANCH);
     return `<a class="${status === 'crit' || status === 'low' ? 'st' : ''}" href="${url}" target="_blank" rel="noopener">🛒 ${escHtml(OVN[x.v] || x.v)}</a>`;
