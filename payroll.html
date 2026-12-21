@@ -435,7 +435,7 @@ const PAYROLL_ROSTER_CPA = {
     { name:'JOSTHIN BRAVO',                      rate:null, defaultAmount:800, memo:'$800에서 세금적용' },
     { name:'MARIANA OSORIO',                     rate:14, memo:'' },
     { name:'JOSE BLANCO',                        rate:null, defaultAmount:900, memo:'$900에서 세금적용' },
-    { name:'PRISCILLA FERNANDEZ',                rate:14, memo:'New (SSN: 769-70-5441)' }
+    { name:'PRISCILLA FERNANDEZ',                rate:14, memo:'New' }
   ]
 };
 
@@ -1370,7 +1370,12 @@ async function captureReportImage(){
   const prev = hidden.map(h => h.style.display);
   hidden.forEach(h => { h.style.display = 'none'; });
   try {
-    const canvas = await html2canvas(el, { backgroundColor:'#ffffff', scale:2, useCORS:true, logging:false });
+    const canvas = await html2canvas(el, { backgroundColor:'#ffffff', scale:2, useCORS:true, logging:false,
+      onclone: doc => {   // 이미지에도 소셜번호가 찍히지 않게 (복사본만 고친다)
+        const w = doc.createTreeWalker(doc.getElementById('report'), 4);
+        let n; while ((n = w.nextNode())){ const v = stripSsn(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+        doc.querySelectorAll('#report input').forEach(i => { const v = stripSsn(i.value); if (v !== i.value){ i.value = v; i.setAttribute('value', v); } });
+      } });
     return await new Promise(res => canvas.toBlob(b => res(b), 'image/jpeg', 0.92));
   } finally {
     hidden.forEach((h, i) => { h.style.display = prev[i] || ''; });
@@ -1513,6 +1518,14 @@ function fetchEmailListFromFirebase(){
       return loadEmailList();
     }).catch(() => loadEmailList());
 }
+// 🔒 2026-12-21 사장님: 급여 메일에 소셜번호(SSN)가 나가면 안 된다 — 메일 글·이미지에서만 지운다 (저장된 메모는 그대로)
+function stripSsn(s){
+  const src = String(s == null ? '' : s);
+  const out = src.replace(/(^|[^0-9])(?:(?:SSN|SS|ITIN|Social(?: Security)?(?: Number)?)\s*#?\s*[:：]?\s*)?[0-9]{3}([-. \u2010-\u2015]?)[0-9]{2}\2[0-9]{4}(?![0-9])/gi, '$1');
+  if (out === src) return src;
+  return out.replace(/(?:SSN|ITIN|Social Security(?: Number)?)\s*#?\s*[:：]?\s*(?=[)\]]|$)/gi, '').replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/\s{2,}/g, ' ').replace(/^[\s,;:\/-]+|[\s,;:\/-]+$/g, '');
+}
 function buildMailContent(){
   const branch = BRANCHES.find(x => x.id === BRANCH) || BRANCHES[0];
   const branchLabel = (TYPE==='cpa' && branch.cpaLabel) ? branch.cpaLabel : branch.label;
@@ -1523,7 +1536,8 @@ function buildMailContent(){
     const rt = r.rate==null?'':'$'+r.rate;
     const cur = parseFloat(r.current||0);
     const calc = (rt&&hr) ? rt+'*'+hr+'=' : '';
-    return (i+1)+') '+r.name+' '+calc+'$'+cur.toLocaleString('en-US')+(r.memo?' ('+r.memo+')':'');
+    const memo = stripSsn(r.memo);
+    return (i+1)+') '+stripSsn(r.name)+' '+calc+'$'+cur.toLocaleString('en-US')+(memo?' ('+memo+')':'');
   }).join('\n');
   const subject = WEEK + ' ' + branchLabel + ' PAYROLL ' + weekRange(WEEK);
   const tEmail = payT();

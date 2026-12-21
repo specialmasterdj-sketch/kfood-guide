@@ -1,5 +1,5 @@
 // 상품조회: 풀바코드 우선 (2026-12-18 "이앱 풀바코드로 조회하게해줘")
-const fs=require('fs'),path=require('path'); const s=fs.readFileSync(path.join(__dirname,'..','lookup.html'),'utf8'); let fail=0; const ok=(c,m)=>{ if(!c){fail++;console.log('FAIL',m);} };
+const fs=require('fs'),path=require('path'); const s=fs.readFileSync(path.join(__dirname,'..','lookup.html'),'utf8').replace(/\r\n/g,'\n'); let fail=0; const ok=(c,m)=>{ if(!c){fail++;console.log('FAIL',m);} };
 const grab=(re)=>{ const m=s.match(re); if(!m) throw new Error('not found '+re); return m[0]; };
 const src=[ grab(/function exactKey\(raw\)\{[^\n]*\}/), grab(/function eanCheckDigit\(digits12\)\{[\s\S]*?\n\}/), grab(/function barcodeKeys\(raw\)\{[\s\S]*?\n\}/),
   grab(/function buildIndexes\(\) \{[\s\S]*?\n\}/), grab(/function findProducts\(query\) \{[\s\S]*?\n  return \[\];\n\}/) ].join('\n');
