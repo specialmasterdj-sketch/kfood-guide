@@ -765,11 +765,26 @@ function renderHome(){
     `<div class="summary-row" style="border-top:2px solid #1a5c3a;margin-top:6px;padding-top:8px"><span style="font-weight:800">${({ko:'총합',en:'Total',es:'Total'}[LANG])}</span><b style="font-size:1.05em">${fmt$(total)}</b></div>` +
     `<div class="summary-row" style="font-size:.78em;color:#6b7280;border:0;padding:4px 0"><span>${monthExp.length} ${({ko:'건',en:'entries',es:'registros'}[LANG])}</span></div>`;
 
+  // ── 📥 최근 7일 안에 입력했지만 날짜가 이번 달이 아닌 건 (2026-12-14, 다니엘 12/7 "2건만 보임")
+  //    홈 목록은 '이번 달 날짜'만 보여서, 지난 달 영수증을 몰아 입력하면 사라진 것처럼 보였음.
+  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  const pastDated = EXPENSES.filter(e => e.branch === BRANCH && (e.createdAt || 0) >= weekAgo && !(e.date || '').startsWith(monthPrefix));
+  let pastBanner = '';
+  if (pastDated.length) {
+    const pdTotal = pastDated.reduce((s, e) => s + (Number(e.amount)||0), 0);
+    const pdTxt = {
+      ko: `📥 최근 7일 동안 입력한 <b>지난 날짜</b> 지출 <b>${pastDated.length}건</b> (${fmt$(pdTotal)}) — 이번 달 목록에는 안 보여요. 눌러서 전체 보기`,
+      en: `📥 You entered <b>${pastDated.length}</b> expense${pastDated.length>1?'s':''} with <b>past dates</b> in the last 7 days (${fmt$(pdTotal)}) — not shown in this month's list. Tap to see all`,
+      es: `📥 Ingresaste <b>${pastDated.length}</b> gasto${pastDated.length>1?'s':''} con <b>fechas pasadas</b> en los últimos 7 días (${fmt$(pdTotal)}) — no aparecen en la lista de este mes. Toca para ver todo`
+    }[LANG];
+    pastBanner = `<div class="card" id="pastDatedBanner" onclick="document.getElementById('listBranchFilter').value=BRANCH;document.getElementById('listDateFilter').value='all';goView('list')" style="cursor:pointer;background:#fffbeb;border:1.5px solid #f59e0b;color:#78350f;font-size:.84em;line-height:1.45;padding:10px 12px;margin-bottom:8px;word-break:break-word">${pdTxt}</div>`;
+  }
+
   // ── Month list grouped by date (newest day first), entry order asc within each day
   const list = document.getElementById('homeList');
   if (!list) return;
   if (monthExp.length === 0) {
-    list.innerHTML = `<div class="card" style="text-align:center;color:#9ca3af;font-size:.9em;padding:24px">${({ko:'이번 달 입력 내역이 없습니다',en:'No entries this month yet',es:'Sin registros este mes'}[LANG])}</div>`;
+    list.innerHTML = pastBanner + `<div class="card" style="text-align:center;color:#9ca3af;font-size:.9em;padding:24px">${({ko:'이번 달 입력 내역이 없습니다',en:'No entries this month yet',es:'Sin registros este mes'}[LANG])}</div>`;
     return;
   }
   const grouped = {};
@@ -781,7 +796,7 @@ function renderHome(){
     const w = ({ko:['일','월','화','수','목','금','토'],en:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],es:['Dom','Lun','Mar','Mié','Jue','Vie','Sáb']}[LANG])[d.getDay()];
     return iso + '  (' + w + ')';
   };
-  list.innerHTML = dates.map(d => {
+  list.innerHTML = pastBanner + dates.map(d => {
     const dayTotal = grouped[d].reduce((s, e) => s + (Number(e.amount)||0), 0);
     const items = grouped[d].map((e, idx) => {
       const t = new Date(e.createdAt || 0);
