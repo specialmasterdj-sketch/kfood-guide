@@ -39,18 +39,39 @@
     return [...out.values()];
   }
   // 그날 기준 표시: 'have' | 'low' | 'none' | 'ord' | ''
-  function mark(s, d){
-    if (!s || !s.k || !s.kts) return '';
+  // ordTs = 오더센터에서 주문한 시각(아직 입고 확인 전, 없으면 0) — 2026-12-21 직원 불만: "주문한 물건은 올 때까지 점검할 필요가 없다"
+  //   오늘 직접 누른 표시가 없거나, ❌·🔸 를 누른 뒤에 주문했으면 → 🛒 (7일)
+  function mark(s, d, ordTs){
     d = d || day(Date.now());
+    if (ordTs && d === day(Date.now()) && Date.now() - ordTs < WEEK) {
+      const m = mark(s, d);
+      if (!m || ((m === 'none' || m === 'low') && ordTs > +s.kts)) return 'ord';
+      return m;
+    }
+    if (!s || !s.k || !s.kts) return '';
     if (s.k === 'ord') return day(s.kts) <= d && Date.parse(d + 'T23:59:59-05:00') - s.kts < WEEK + 864e5 && (d !== day(Date.now()) || Date.now() - s.kts < WEEK) ? 'ord' : '';
     return day(s.kts) === d ? s.k : '';
   }
-  function count(items, marks, d){
+  // 이 지점의 아직 안 들어온 주문 { 코드: 주문 시각 } — 오더센터 주문 기록(expiry/<지점>/ordRecent) ↔ 연결표(top1000-map.json)
+  let MAP = null;
+  async function orders(br, items, marks){
+    if (!MAP) MAP = fetch('https://specialmasterdj-sketch.github.io/kimchi-mart-order/top1000-map.json?v=20261218b').then(r => { if (!r.ok) throw new Error('map'); return r.json(); }).then(j => {
+      const rev = {}; Object.entries(j.vendors || {}).forEach(([v, m]) => Object.entries(m).forEach(([p, i]) => { (rev[i] = rev[i] || []).push((v + '::' + p).replace(/[.#$\[\]\/]/g, '_')); }));
+      return { rev, codes: j.codes || {} }; });
+    let m, o;
+    try { [m, o] = await Promise.all([MAP, get('expiry/' + br + '/ordRecent')]); } catch(e){ MAP = null; console.warn('[must-stock] orders', e); return {}; }
+    const inv = {}, out = {}; Object.keys(m.codes).forEach(i => { if (m.codes[i][br] != null) inv[m.codes[i][br]] = i; });
+    items.forEach(p => { let t = 0; const rcv = +((marks || {})[p.code] || {}).rcv || 0;
+      (m.rev[inv[p.code] || ('c' + String(p.code).replace(/\D/g, ''))] || []).forEach(k => { const x = (o || {})[k]; if (x && +x.ts > rcv && +x.ts > t) t = +x.ts; });
+      if (t) out[p.code] = t; });
+    return out;
+  }
+  function count(items, marks, d, ord){
     const c = { total:items.length, chk:0, have:0, low:0, none:0, ord:0, at:0, name:'', people:{} };
     d = d || day(Date.now());
-    items.forEach(p => { const s = (marks || {})[p.code], m = mark(s, d); if (!m) return;
+    items.forEach(p => { const s = (marks || {})[p.code], m = mark(s, d, (ord || {})[p.code]); if (!m) return;
       c[m] = (c[m] || 0) + 1; c.chk++;
-      if (day(s.kts) === d) { if (s.kby) c.people[s.kby] = (c.people[s.kby] || 0) + 1; if (s.kts > c.at) { c.at = s.kts; c.name = s.kby || ''; } } });
+      if (s && s.kts && day(s.kts) === d) { if (s.kby) c.people[s.kby] = (c.people[s.kby] || 0) + 1; if (s.kts > c.at) { c.at = s.kts; c.name = s.kby || ''; } } });
     return c;
   }
   /* 📦 2026-12-19 사장님 "3단계 시작" — 주문한 품목에 ✅ 있음 을 누르면 입고 완료.
@@ -73,7 +94,7 @@
     return { patch, ask, ts, closed: !!patch.rcv };
   }
   const isDone = r => !!(r && r.total && r.chk / r.total >= DONE);
-  async function live(br, d){ const [l, m] = await Promise.all([list(br), get('inventory/top500/' + br)]); return count(l, m, d); }
+  async function live(br, d){ const [l, m] = await Promise.all([list(br), get('inventory/top500/' + br)]); return count(l, m, d, await orders(br, l, m)); }
   // 오늘 요약 저장 — 여러 명이 나눠 점검하므로 서버 표시를 다시 읽어 센다
   async function save(br){
     if (BRS.indexOf(br) < 0) return null;
@@ -97,5 +118,5 @@
     }
     throw new Error('must-stock sent');
   }
-  window.kmMust = { BRS, DONE, day, list, mark, next, count, isDone, live, save, saveSoon, sent, marks: br => get('inventory/top500/' + br) };
+  window.kmMust = { BRS, DONE, day, list, mark, next, count, orders, isDone, live, save, saveSoon, sent, marks: br => get('inventory/top500/' + br) };
 })();

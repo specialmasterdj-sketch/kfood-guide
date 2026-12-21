@@ -13,7 +13,7 @@
      2026-05-16 데이터 손실 사건 후 도입. localStorage 와 mirror 로 동작. -->
 <script src="./km-storage.js?v=1"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
-<script src="./km-must-stock.js?v=2"></script>
+<script src="./km-must-stock.js?v=3"></script>
 <script src="./nav-sidebar.js?v=54-vip" defer></script>
 <script src="./back-nav.js?v=1"></script>
 <script src="./lang-sync.js?v=2" defer></script>
@@ -45,6 +45,11 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 .cov.done{border-color:#16a34a}
 .cov .ct{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:800}
 .cov .ct b{font-size:1.9em;line-height:1}
+.cov .res{display:flex;align-items:stretch;gap:6px;margin-top:10px}.cov .res>div,.cov .res>a{flex:1;min-width:0;border-radius:10px;background:#f8fafc;padding:8px;text-align:center;font-size:.92em;font-weight:700;color:#334155;text-decoration:none}.cov .res b{display:block;font-size:1.6em;line-height:1.15}.cov .res .r1{background:#fef2f2;color:#991b1b}.cov .res u{display:block;margin-top:2px}.cov .res .ar{align-self:center;color:#94a3b8;font-weight:800}
+.cov .flow{margin-top:8px;padding:8px 10px;border-radius:9px;background:#f0fdf4;color:#14532d}
+.wtr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:10px 12px;border-radius:11px;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:.92em}
+.wtr button{flex:none;border:1.5px solid #1e3a8a;background:#fff;color:#1e3a8a;border-radius:9px;padding:7px 12px;font-weight:800;font-family:inherit;cursor:pointer}
+.rcv.wt{background:#eff6ff;color:#1e3a8a}.wtr.lt,.rcv.wt.lt{background:#fff7ed;color:#9a3412}.wtr.lt button{border-color:#9a3412;color:#9a3412}
 .cov .bar{height:10px;border-radius:6px;background:#f1f5f9;margin:8px 0 6px;overflow:hidden}
 .cov .bar i{display:block;height:100%;background:#dc2626}
 .cov.done .bar i{background:#16a34a}
@@ -1673,6 +1678,7 @@ function render(){
   if (FILTER === 'nophoto') list = list.filter(p => !photoFor(p.code));
   else if (['have','none','ord'].includes(FILTER)) list = list.filter(p => mkOf(p.code) === FILTER);
   else if (FILTER === 'mklow') list = list.filter(p => mkOf(p.code) === 'low');
+  else if (FILTER === 'late') list = list.filter(p => isLate(p.code));
   else if (FILTER === 'unmk') list = list.filter(p => !mkOf(p.code));
   else if (FILTER !== 'all') list = list.filter(p => statusOf(p.code) === FILTER);
   if (!list.length){
@@ -1687,6 +1693,15 @@ function render(){
       $('list').innerHTML = `<div class="empty"><div class="emoji">✨</div>${escHtml(T().noMatch)}</div>`;
     }
     return;
+  }
+  // 🚚 입고 대기 품목은 점검 목록에서 뺀다 (검색하거나 🛒 칸을 누르면 보인다)
+  let wtr = '';
+  if (T1K && !LIST && !q && FILTER === 'all') {
+    const wn = list.filter(p => isWait(p.code)).length, W = WTL[LANG] || WTL.ko;
+    if (wn) wtr = `<div class="wtr"><span>${W.n.replace('{n}', wn)}</span><button onclick="toggleWait()">${SHOW_WAIT ? W.h : W.s}</button></div>`;
+    const ln = list.filter(p => isLate(p.code)).length;
+    if (ln) wtr = `<div class="wtr lt"><span>${W.ln.replace('{n}', ln)}</span><button onclick="setFilter('late',null)">${W.s}</button></div>` + wtr;
+    if (wn && !SHOW_WAIT && wn < list.length) list = list.filter(p => !isWait(p.code));
   }
   // 검색·카테고리 선택이 없으면 부문별로 묶어서 (오더센터처럼) — 부문 안은 순위순
   const gb = $('grpBar');
@@ -1708,7 +1723,7 @@ function render(){
   const msr = msn ? `<div style="text-align:right;margin:4px 2px 0"><a onclick="msRestore()" style="cursor:pointer;color:#b91c1c;font-weight:800;font-size:.85em;text-decoration:underline">🗑 ${({ko:'Must-Stock 에서 뺀 상품',en:'Removed from Must-Stock',es:'Quitados'})[L0]||''} ${msn} — ${({ko:'되돌리기',en:'restore',es:'restaurar'})[L0]||''}</a></div>` : '';
   const t5n = (!LIST && !T1K && isDJme()) ? Object.keys(T5HIDE).length : 0;
   const t5r = t5n ? `<div style="text-align:right;margin:4px 2px 0"><a onclick="t5Restore()" style="cursor:pointer;color:#b91c1c;font-weight:800;font-size:.85em;text-decoration:underline">🗑 ${({ko:'TOP 5000 에서 뺀 상품',en:'Removed from TOP 5000',es:'Quitados del TOP 5000'})[L0]||''} ${t5n} — ${({ko:'되돌리기',en:'restore',es:'restaurar'})[L0]||''}</a></div>` : '';
-  if ($('vwBar')) $('vwBar').innerHTML = vwBar + time3 + t5r + msr;
+  if ($('vwBar')) $('vwBar').innerHTML = wtr + vwBar + time3 + t5r + msr;
   if (!q && CATEGORY === 'all' && VW === 'time') {
     // ⏱ 2026-12-13 사장님 "1개월 내로 다 팔 수 있는 리스트, 3개월 내로…" — 이 매장이 한 박스를 다 파는 데 걸리는 시간으로 나눈다
     const tg = {}; list.forEach(p => { const k = timeOf(p); (tg[k] = tg[k] || []).push(p); });
@@ -1792,16 +1807,26 @@ const MKL = { ko:{have:'✅ 있음',low:'🔸 조금 남음',none:'❌ 없음',o
   es:{have:'✅ Hay',low:'🔸 Queda poco',none:'❌ No hay',ord:'🛒 Pedido en curso',unmk:'⬜ Sin revisar hoy',saved:'Guardado',fail:'Error — toque otra vez',login:'Inicie sesión'} };
 function nyDay(ts){ return new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
 function mkOf(code){
-  const s = STATE[code]; if (!s || !s.k || !s.kts) return '';
-  if (s.k === 'ord') return Date.now() - s.kts < 7*86400000 ? 'ord' : '';
-  return nyDay(s.kts) === nyDay(Date.now()) ? s.k : '';
+  return kmMust.mark(STATE[code], null, INV === 'top500' ? openOrd(code) : 0);   // 규칙은 km-must-stock.js 한 곳 — 주문한 품목은 입고까지(7일) 🛒
 }
+// 🚚 입고 대기 = 오늘 점검할 필요 없음 (2026-12-21) — 방금 이 화면에서 🛒 를 누른 카드는 바로 사라지지 않게 남긴다
+const JUST = {};
+let SHOW_WAIT = false;
+const isWait = code => mkOf(code) === 'ord' && !JUST[BRANCH + '|' + code];
+// 🟠 최대 1주일 기다림 — 주문한 지 7일이 지났는데 아직 입고 확인이 없는 것 (14일까지). 2026-12-21 사장님 "구분이 있어야 한다 · 최대 기다림은 1주일"
+const isLate = code => { if (INV !== 'top500' || mkOf(code)) return false; const t = waitTs(code), a = Date.now() - t; return !!t && a >= 7 * 864e5 && a < 14 * 864e5; };
+const WTL = {
+  ko:{ n:'🚚 주문해서 입고 대기 중 {n}개 — 오늘 점검 안 해도 됩니다', s:'보기', h:'숨기기', ln:'🟠 주문한 지 1주일 지났는데 아직 안 온 것 {n}개 — 먼저 확인하세요. 왔으면 ✅ 있음, 안 왔으면 ❌ 없음', lc:'🟠 {d} 주문 · 1주일 지남, 안 왔나요?', c:'🚚 {d} 주문 · 입고 대기', keep:'🚚 주문한 물건입니다. 도착하면 ✅ 있음을 눌러 주세요' },
+  en:{ n:'🚚 {n} ordered, waiting for delivery — no need to check today', s:'Show', h:'Hide', ln:'🟠 {n} ordered over 1 week ago, not received — check these first. Arrived: ✅ Have. Not here: ❌ Out', lc:'🟠 Ordered {d} · over 1 week, arrived?', c:'🚚 Ordered {d} · waiting', keep:'🚚 Already ordered. Tap ✅ Have when it arrives' },
+  es:{ n:'🚚 {n} pedidos, en espera de entrega — no hace falta revisarlos hoy', s:'Ver', h:'Ocultar', ln:'🟠 {n} pedidos hace más de 1 semana, sin recibir — revise estos primero. Llegó: ✅ Hay. No llegó: ❌ No hay', lc:'🟠 Pedido {d} · más de 1 semana, ¿llegó?', c:'🚚 Pedido {d} · en espera', keep:'🚚 Ya está pedido. Toque ✅ Hay cuando llegue' } };
+window.toggleWait = () => { SHOW_WAIT = !SHOW_WAIT; render(); };
+const waitTs = code => { const s = STATE[code] || {}; return Math.max(openOrd(code), s.k === 'ord' ? +s.kts || 0 : 0); };
 // 📦 2026-12-19 사장님 "3단계 시작" — 이 지점의 주문 기록(오더센터가 남긴 것). 주문한 품목에 ✅ 있음 → 입고 완료로 닫는다
 let ORDR = null, ORDR_B = '', ORDR_AT = 0, ORDR_P = null;
 function loadOrd(){
   const b = BRANCH; if (ORDR_B !== b) { ORDR = null; ORDR_B = b; }
   ORDR_AT = Date.now();
-  return ORDR_P = (async () => { for (let i = 0; i < 8; i++) { try { const r = await fetch(`${FB_DB}/expiry/${b}/ordRecent.json?t=` + Date.now(), { cache:'no-store' }); if (r.ok) { const j = (await r.json()) || {}; if (BRANCH === b) ORDR = j; return; } if (r.status !== 401) return; } catch(e){} await new Promise(z => setTimeout(z, 700)); } })();
+  return ORDR_P = (async () => { for (let i = 0; i < 8; i++) { try { const r = await fetch(`${FB_DB}/expiry/${b}/ordRecent.json?t=` + Date.now(), { cache:'no-store' }); if (r.ok) { const j = (await r.json()) || {}; if (BRANCH === b) { ORDR = j; try { render(); } catch(e){} } return; } if (r.status !== 401) return; } catch(e){} await new Promise(z => setTimeout(z, 700)); } })();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && BRANCH && Date.now() - ORDR_AT > 60000) loadOrd(); });
 // 아직 안 닫힌(입고 확인 뒤의) 2주 안 주문 시각
@@ -1835,6 +1860,9 @@ async function setMark(code, k){
   if (!BRANCH || !ME) { showToast((MKL[LANG]||MKL.ko).login); return; }
   const br = BRANCH, t = RCT[LANG] || RCT.ko, cur = mkOf(code), uk = br + '|' + code;
   const prev = Object.assign({}, STATE[code] || {});
+  const auto = prev.k !== 'ord' && (cur === 'ord' || (!cur && openOrd(code) > 0));   // 오더센터 주문 기록으로 저절로 🛒(또는 🟠 1주일 지남) 가 된 품목
+  if (auto && cur === 'ord' && k === 'ord') { showToast((WTL[LANG] || WTL.ko).keep); return; }
+  if (k === 'ord') JUST[uk] = 1;
   let patch, msg = '', closed = false;
   if (cur === k) {      // 같은 버튼을 다시 누르면 취소
     const u = k === 'have' && prev.rcv && prev.rcv === prev.kts && MK_UNDO[uk];
@@ -1843,12 +1871,14 @@ async function setMark(code, k){
     if (ORDR_P) await ORDR_P;
     if (Date.now() - ORDR_AT > 300000) loadOrd();
     const open = openOrd(code), now = Date.now();
-    let n = kmMust.next(prev, k, open, now);
+    // 저절로 🛒 가 된 품목에 ✅ → '들어왔나요?' 를 묻는다 (비어 있던 ❌ 는 기존 규칙대로 바로 입고 완료)
+    const pv = auto && prev.k !== 'none' ? { k:'ord', kts:open, was:'low' } : prev;
+    let n = kmMust.next(pv, k, open, now);
     if (n.ask) {
       const a = await askRcv(n.ask, (TOP500.find(x => x.code === code) || {}).name || code, n.ts);
       if (!a || BRANCH !== br) return;
       if (a === 'no' && n.ask === 'came' && cur === 'ord') { showToast(t.keep); return; }   // 아직 안 들어왔으면 🛒 표시를 지우지 않는다
-      n = kmMust.next(prev, k, open, now, a);
+      n = kmMust.next(pv, k, open, now, a);
     }
     patch = Object.assign(n.patch, { kby:ME.name || '' }); closed = n.closed;
     if (k === 'have' && closed && (n.ts || prev.k === 'ord')) msg = t.done;
@@ -2172,6 +2202,16 @@ function computeKpis(){
       en:{t:'📋 Checked today',f:`checked today (have / out) or order in progress · ${ever} with any record`,w:'The TOP 5000 is not fully checked today — tap ✅ Have / 🔸 Low / ❌ Out / 🛒 Ordering for each item, by section. If Out, order right away with the vendor button.',ok:'Almost all of the TOP 5000 is checked today — open ❌ Out and finish the orders.'},
       es:{t:'📋 Revisado hoy',f:`revisados hoy o pedido en curso · ${ever} con registro`,w:'El TOP 5000 no está revisado hoy — toque ✅ Hay / 🔸 Queda poco / ❌ No hay / 🛒 Pedido en curso por sección. Si no hay, pida con el botón del proveedor.',ok:'Casi todo revisado hoy — abra ❌ No hay y termine los pedidos.'}})[LANG] || null;
     if (L && T1K) for (const k of ['w', 'ok']) L[k] = L[k].replace(/TOP 5000/g, ({ ko:'Must-Stock Items', en:'Must-Stock Items', es:'Must-Stock Items' })[LANG] || 'Must-Stock Items');
+    // 2026-12-21 직원 질문 "이걸 누르면 어디로 가나" → 화면에 흐름을 그대로 적는다
+    // 📈 점검한 결과 — 누른 것이 주문·입고로 이어진 숫자 (2026-12-21 사장님 "효율성 있게 하게 할 명분과 이해")
+    if (L && T1K) { let sh = 0, wt = 0, rc = 0;
+      TOP500.forEach(p => { const x = STATE[p.code] || {}, m = mkOf(p.code); if (m === 'ord') wt++; else if ((x.k === 'none' || x.k === 'low') && now - x.kts < WK) sh++; if (x.rcv && now - x.rcv < WK) rc++; });
+      const R = ({ ko:['❌🔸 부족 · 아직 주문 안 함','🚚 주문함 · 오는 중','📦 최근 7일 들어옴','주문하러 가기'], en:['❌🔸 Short · not ordered yet','🚚 Ordered · on the way','📦 Arrived in last 7 days','Go order'], es:['❌🔸 Falta · sin pedir','🚚 Pedido · en camino','📦 Llegó en 7 días','Ir a pedir'] })[LANG];
+      L.f += `<div class="res"><a class="r1" href="./vendor-order-center.html"><b>${sh}</b>${R[0]}${sh ? `<u>${R[3]} ›</u>` : ''}</a><span class="ar">→</span><div><b>${wt}</b>${R[1]}</div><span class="ar">→</span><div><b>${rc}</b>${R[2]}</div></div>`; }
+    if (L && T1K) L.f += '<div class="flow">' + ({
+      ko:'<b>누르면 이렇게 됩니다</b> ① ❌ 없음 · 🔸 조금 남음 → 오더센터 주문 목록에 뜹니다 ② 주문을 보내면 → 여기서 빠지고 🚚 입고 대기 (최대 7일, 점검 안 함) ③ 물건이 오면 ✅ 있음 → 끝 ④ 7일이 지나도 안 오면 → 🟠 로 다시 뜹니다',
+      en:'<b>What happens when you tap</b> ① ❌ Out · 🔸 Low → shows on the Order Center list ② Order is sent → item leaves this check, 🚚 waiting (up to 7 days) ③ It arrives → tap ✅ Have → done ④ Not here after 7 days → comes back in 🟠',
+      es:'<b>Qué pasa al tocar</b> ① ❌ No hay · 🔸 Queda poco → aparece en la lista del Order Center ② Se envía el pedido → sale de esta revisión, 🚚 en espera (hasta 7 días) ③ Llega → toque ✅ Hay → listo ④ Si no llega en 7 días → vuelve en 🟠' })[LANG] + '</div>';
     const c = $('cov');
     if (c && L) {
       c.className = 'cov' + (done ? ' done' : '');
@@ -2210,7 +2250,7 @@ function renderRow(p){
   const thumbInner = photo
     ? `<img loading="lazy" src="${escHtml(photo)}" alt="" data-code="${codeEsc}" data-emoji="${emoji}" onerror="handleThumbError(this)">`
     : `<span class="ph">${emoji}</span><span class="cam-badge">📷</span>`;
-  const by = s && s.kby && mk ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
+  const by = s && s.kby && mk && mk === s.k ? `<div class="kby">${escHtml(s.kby)} · ${new Date(s.kts).toLocaleTimeString(LANG==='ko'?'ko-KR':'en-US',{hour:'numeric',minute:'2-digit'})}</div>` : '';
   return `<div class="pcard mk-${mk||'none0'}">
     <div class="pimg" data-code="${codeEsc}" onclick="openPhotoModal('${codeEsc}')">${thumbInner}<span class="prk ${p.rank<=50?'hot':''}">#${p.rank}</span>${(LIST === 'route' || (!LIST && !T1K && !p.base1k)) && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();xMenu('${codeEsc}')">✕</button>` : ''}${!LIST && T1K && isDJme() ? `<button class="pdel" title="✕" onclick="event.stopPropagation();hideMs('${codeEsc}',1)">✕</button>` : ''}</div>
     <div class="pnm" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
@@ -2220,7 +2260,7 @@ function renderRow(p){
       <button class="mb low ${mk==='low'?'on':''}" onclick="setMark('${codeEsc}','low')">${K.low}</button>
       <button class="mb none ${mk==='none'?'on':''}" onclick="setMark('${codeEsc}','none')">${K.none}</button>
       <button class="mb ord ${mk==='ord'?'on':''}" onclick="setMark('${codeEsc}','ord')">${K.ord}</button>
-    </div>${mk === 'have' && s.rcv && s.rcv === s.kts ? `<div class="rcv">${escHtml((RCT[LANG]||RCT.ko).tag)}</div>` : ''}${by}
+    </div>${mk === 'have' && s.rcv && s.rcv === s.kts ? `<div class="rcv">${escHtml((RCT[LANG]||RCT.ko).tag)}</div>` : ''}${(mk === 'ord' && waitTs(p.code)) || isLate(p.code) ? `<div class="rcv wt${mk ? '' : ' lt'}">${escHtml((WTL[LANG]||WTL.ko)[mk ? 'c' : 'lc'].replace('{d}', new Date(waitTs(p.code)).toLocaleDateString('en-US', { timeZone:'America/New_York', month:'numeric', day:'numeric' })))}</div>` : ''}${by}
     ${vendorLinks(p, mk==='none'?'crit':mk==='low'?'low':'')}
     ${routeBtnHtml(p)}${addBtnHtml(p)}
   </div>`;
