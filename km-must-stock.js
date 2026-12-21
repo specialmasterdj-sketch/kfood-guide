@@ -13,7 +13,9 @@
   const FB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
   const DONE = 0.9, WEEK = 7 * 864e5;
   const BRS = ['MIAMI', 'PEMBROKE_PINES', 'HOLLYWOOD', 'CORAL_SPRINGS', 'LASOLAS'];
-  const day = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone:'America/New_York' });
+  // 2026-12-21: toLocaleDateString 을 매번 부르면 품목 2천 개에 몇 초가 걸려 버튼이 늦게 눌렸다 → 포맷터 한 번만 만들고 결과를 기억
+  const DAY_F = new Intl.DateTimeFormat('en-CA', { timeZone:'America/New_York' }), DAY_M = new Map();
+  const day = ts => { const k = Math.floor(+ts / 60000); let v = DAY_M.get(k); if (v === undefined) { if (DAY_M.size > 20000) DAY_M.clear(); v = DAY_F.format(new Date(ts)); DAY_M.set(k, v); } return v; };
   const dg = c => String(c).replace(/\D/g, '').replace(/^0+/, '');
   const hk = c => 'c' + String(c).replace(/\D/g, '');
   async function get(path){   // 로그인 토큰이 늦게 붙으면 401 → 다시
