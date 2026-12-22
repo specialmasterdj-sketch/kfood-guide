@@ -23,4 +23,14 @@ try { list.sort(c.cmpRoute); } catch (e) {}
 ok(list.map(x => x.branch[0] + x.at).join() === 'H5,H2,P9,P7,C8,M9,H1', '목록 순서: ' + list.map(x => x.branch[0] + x.at).join());
 ok(c.brNorm && c.brNorm('CORAL_SPRINGS') === 'CORAL SPRINGS' && c.brNorm('LASOLAS') === 'LAS OLAS', '내 지점이 받을 지점으로 자동 선택되는 이름 맞춤');
 ok(/fetch\('\.\/dispatch-lasolas\.html/.test(lo), '자동 새로고침이 자기 파일의 버전을 봄');
+console.log('3) Route to Las Olas 요청이 함께 나옴 (받은 것·취소·라스올라스 자기 것 제외, 매장 순서)');
+const r3 = { JSON, console, LANG: 'ko', localStorage: { getItem: () => JSON.stringify(r3.me) }, me: { name: 'DJ', role: 'OWNER', branch: 'MIAMI' } }; vm.createContext(r3);
+vm.runInContext(['BRANCHES', 'ROUTE', 'brNorm', 'stopOf', 'ROUTE_ROUNDS', 'L3', 'seesRoute', 'routeStage'].map(g).join('\n') + '\n' + (lo.replace(/\r/g, '').match(/^function routeLines\(\)\{[\s\S]*?^\}/m) || [''])[0], r3);
+const w = (...a) => Object.fromEntries(a.map(b => [b, { qty: 2 }]));
+r3.ROUTE_ROUNDS = { _items: { x: {} }, a: { hub: true, name: 'A', status: 'open', wants: w('MIAMI', 'CORAL_SPRINGS', 'PEMBROKE_PINES', 'HOLLYWOOD', 'LASOLAS'), received: { CORAL_SPRINGS: { by: 'x' } } },
+  b: { hub: true, name: 'B', status: 'cancelled', wants: w('HOLLYWOOD') }, c: { hub: true, name: 'C', status: 'shipping', wants: w('HOLLYWOOD') }, d: { name: 'D', status: 'open', wants: w('HOLLYWOOD') }, e: { hub: true, name: 'E', status: 'open', wants: { HOLLYWOOD: { qty: 0 } } } };
+const rl = () => { try { return r3.routeLines().map(x => x.branch[0] + x.name + ':' + x.st).join(); } catch (e) { return String(e); } };
+ok(rl() === 'HC:shipping,HA:requested,PA:requested,MA:requested', '임원: ' + rl());
+r3.me = { name: 'X', role: 'MANAGER', branch: 'PEMBROKE_PINES' }; ok(rl() === 'PA:requested', '펨브록 매니저는 자기 지점만: ' + rl());
+r3.me = { name: 'X', role: 'STAFF', branch: 'LASOLAS' }; ok(rl().split(',').length === 4, '라스올라스는 전부');
 if (fail) { console.error('❌ ' + fail + '건 실패'); process.exit(1); } console.log('🎉 전부 통과');
