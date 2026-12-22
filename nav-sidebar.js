@@ -744,7 +744,7 @@
 
       let unreadRooms = 0;
       for (const id of ids) {
-        if (/^(bakery|bakery_eval|closing|google_review_praise|stock_count)$/.test(id)) continue;   // 🚫 목록에서 숨긴 방은 안 읽음 숫자에도 안 셈 (2026-12-20)
+        if (/^(bakery|bakery_eval|closing|google_review_praise|stock_count|general)$/.test(id)) continue;   // 🚫 목록에서 숨긴 방은 안 읽음 숫자에도 안 셈 (2026-12-20)
         const r = rooms[id] || {};
         if (r.executiveOnly && !exec) continue;
         if (r.managersOnly && !mgr) continue;
