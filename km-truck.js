@@ -22,11 +22,14 @@
     (talk || []).forEach(function(m){ var ph = (m.photos || []).map(function(p){ return typeof p === 'string' ? p : (p && p.url) || ''; }).filter(Boolean), tx = String(m.text || '').replace(/^🙋\s*/, '').trim(), b = brN(m.senderBranch);
       if (now - m.ts > 36 * 3600000 || SHOPS.indexOf(b) < 0 || /^(OWNER|EXECUTIVE)$/i.test(m.senderRole || '') || /^(DJ|HQ)\b/i.test(m.sender || '')) return;
       var d = nextTruck(m.ts); (ph.length ? ph : ['']).forEach(function(u, i){ var id = 'c' + m.ts + (i ? '_' + i : ''); if ((all[d] || {})[id]) return;
-        var x = { item:(tx || 'See photo') + (ph.length > 1 ? ' (' + (i + 1) + '/' + ph.length + ')' : ''), qty:0, unit:'EA', branch:b, by:m.sender, at:m.ts, chat:1 }; if (u) x.u = u; (all[d] = all[d] || {})[id] = x; }); });
+        var x = { item:(tx || 'See photo') + (ph.length > 1 ? ' (' + (i + 1) + '/' + ph.length + ')' : ''), qty:0, unit:'EA', branch:b, by:m.sender, at:m.ts, chat:1 }; if (u) x.u = u; if (m.rm) x.rm = m.rm; (all[d] = all[d] || {})[id] = x; }); });
     return all;
   }
+  // 🧺 Supply Request · 📦 Need and over stock 채팅방에 사람이 쓴 글도 여기로 (2026-12-22 사장님 "반드시 이쪽으로 모이도록"). 앱이 자동으로 올린 글(meta.kind: Route·재고 스캔)은 제외
+  var ROOMS = { supply_req:'🧺 Supply Request', need_overstock:'📦 Need and over stock' };
+  function roomPosts(rm, v){ return Object.keys(v || {}).map(function(k){ return v[k]; }).filter(function(m){ return m && m.ts && !(m.meta && m.meta.kind) && KMDelivery.isTalk(m); }).map(function(m){ return Object.assign({}, m, { rm:rm }); }); }
   function brN(b){ b = String(b || '').toUpperCase().replace(/_/g, ' ').trim(); return b === 'LASOLAS' ? 'LAS OLAS' : b === 'PEMBROKE' ? 'PEMBROKE PINES' : b; }
-  window.KMTruck = { count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, SHOPS:SHOPS };
+  window.KMTruck = { count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
   var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
@@ -43,7 +46,8 @@
   function qs(x){ return +x.qty > 0 ? ' x' + x.qty + (x.unit && x.unit !== 'EA' ? ' ' + x.unit : '') : ''; }
   function parse(s){ var m = /^(.+?)\s*(?:[x×]\s*(\d+(?:\.\d+)?)|\s(\d+(?:\.\d+)?)\s*(ea|box|boxes|lb|lbs))$/i.exec(s); return m ? { item:m[1].trim(), qty:+(m[2] || m[3]), unit:/^b/i.test(m[4] || '') ? 'BOX' : /^l/i.test(m[4] || '') ? 'LB' : 'EA' } : { item:s, qty:'', unit:'EA' }; }
 
-  function mix(){ ALL = withTalk(RAW, TALK, Date.now()); }
+  function mix(){ ALL = withTalk(RAW, ROOMS_NOW.supply_req.concat(ROOMS_NOW.need_overstock, TALK), Date.now()); }
+  var ROOMS_NOW = { supply_req:[], need_overstock:[] };
   // 채팅에서 온 줄은 처음 누를 때 요청으로 저장된다
   function base(d, id){ return (RAW[d] || {})[id] ? {} : Object.assign({}, (ALL[d] || {})[id]); }
   function boxes(){
@@ -53,7 +57,7 @@
   function row(x, d, drv, me){
     var s = x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : null;
     var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬</button>';
-    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
+    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + '</div>'; }).join('') +
       (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
          : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + (x.chat ? '<button class="r" data-rm="1"' + a + '>✕</button>' : '') + '</div>'
@@ -67,7 +71,7 @@
       var c = count(ALL, SEL, Date.now()); $('tkOvT').innerHTML = esc(SEL) + '<small>' + (c.n ? L3('요청 ' + c.n + '개', c.n + ' requests', c.n + ' pedidos') + (c.wait ? ' · ' + L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : ' · ✓') : '') + '</small>'; }
     $('truckList').innerHTML = h; $('tkOv').style.display = SEL ? 'block' : 'none'; document.body.style.overflow = SEL || $('invOv').style.display === 'block' ? 'hidden' : '';
     var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir') + ' (' + od.length + ')', od.map(function(x){ return '<div class="tkr">' + pic(x, 'tkp') + '<div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div><b class="tkq">' + qt(x) + '</b>' + (drv ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join(''));
-    boxes();
+    boxes(); if (window.calDraw) calDraw();
   }
 
   function form(){
@@ -164,12 +168,13 @@
     w.document.write('<meta charset="utf-8"><title>Store Delivery</title><style>body{font-family:Arial,"Malgun Gothic",sans-serif}h2{font-size:17px;margin:14px 0 4px}table{width:100%;border-collapse:collapse}td{border:1px solid #999;padding:4px 7px;font-size:15px;font-weight:700}.c{width:26px;font-size:20px}.i{width:54px}.im{width:48px;height:48px;object-fit:contain}.q{width:90px;text-align:right}tr{page-break-inside:avoid}</style>' + h); w.document.close(); setTimeout(function(){ try { w.print(); } catch(e){} }, 700);
   };
   var OFF = null;
-  window.KMTruck.ui = { pic:pic, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
+  window.KMTruck.ui = { pic:pic, ok:function(){ return OK; }, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
   window.addEventListener('popstate', function(){ if (SEL) { SEL = ''; list(); } });   // 폰의 뒤로 버튼으로도 닫힌다
   window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
-    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); }); };
+    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
+    Object.keys(ROOMS).forEach(function(r){ FB.onValue(FB.query(FB.ref(FB.db, 'chat/messages/' + r), FB.orderByKey(), FB.limitToLast(40)), function(s){ ROOMS_NOW[r] = roomPosts(r, s.val()); truckTalk(); }, function(e){ console.warn('[truck room]', r, e && e.message); }); }); };
   fetch('./km-truck-items.json?v=2').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
   if (boss()) { $('daily').classList.add('drv'); $('daily').parentNode.insertBefore($('secTrip'), $('daily')); } else $('tkForm').open = true;
   setInterval(function(){ $('tkFor') && form.day !== truckDay() && !document.activeElement.closest('#tkForm') && (form.day = truckDay(), form(), list()); }, 30000);
