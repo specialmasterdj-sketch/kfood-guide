@@ -5,8 +5,8 @@
    · 알림   요청한 사람 ↔ DJ 1:1 방에 한 줄 → 이미 돌고 있는 chatPush 가 사장님 폰을 울린다 */
 (function(){
   'use strict';
-  var STOPS = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS'];
-  var DRIVE = { HOLLYWOOD:16, PEMBROKE_PINES:30, CORAL_SPRINGS:35 };   // 구글 지도 12/22 오전 (앞 매장에서 오는 분)
+  var STOPS = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS','BACK'];   // BACK = 라스올라스 복귀
+  var DRIVE = { HOLLYWOOD:16, PEMBROKE_PINES:30, CORAL_SPRINGS:35, BACK:35 };   // 구글 지도 12/22 오전 (앞 매장에서 오는 분)
   var UNLOAD = 20;                                                      // 매장마다 내리는 시간(가정)
   var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
@@ -68,12 +68,13 @@
   function msg(text, meta){ var m = me(), ts = Date.now(); return { id:'m' + ts + Math.floor(Math.random() * 900), v:{ sender:m.name, senderBranch:m.branch || '', senderRole:m.role || '', isManager:!!m.isManager, color:'#1b5e20', text:text, ts:ts, photos:[], files:[], meta:meta || {} } }; }
   function dmRoom(name){ return 'dm__' + [norm(name), norm(OWNER)].sort().join('__'); }
   // 사장님께 바로 한 줄. 성공하면 true
-  function alertOwner(text){
-    var m = me(); if (!m.name || !norm(m.name) || norm(m.name) === norm(OWNER)) return Promise.resolve(true);
-    var room = dmRoom(m.name), x = msg(text, { kind:'delivery_need' });
+  function alertOwner(text){ return dm(OWNER, text, 'delivery_need'); }
+  function dm(to, text, kind){
+    var m = me(); if (!m.name || !norm(m.name) || !norm(to) || norm(m.name) === norm(to)) return Promise.resolve(true);
+    var room = 'dm__' + [norm(m.name), norm(to)].sort().join('__'), x = msg(text, { kind:kind });
     return fetch(DB + '/chat/rooms/' + room + '.json', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(old){
       var p = { lastMsg:text.split('\n')[0].slice(0, 40), lastTs:x.v.ts, lastSender:m.name };
-      if (!old) { p.name = OWNER; p.private = true; p.members = [m.name, OWNER]; p.created = x.v.ts; }
+      if (!old) { p.name = to; p.private = true; p.members = [m.name, to]; p.created = x.v.ts; }
       return put('chat/rooms/' + room, 'PATCH', p);
     }).then(function(){ return put('chat/messages/' + room + '/' + x.id, 'PUT', x.v); }).then(function(){ return true; }, function(e){ console.warn('[delivery alert]', e); return false; });
   }
@@ -85,5 +86,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();
