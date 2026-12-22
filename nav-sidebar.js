@@ -89,6 +89,7 @@
     { ic: '🐢', lbl: { ko:'느린 상품 · 라스올라스에서 받기', en:'Slow Sellers · Get from Las Olas', es:'Productos Lentos · Recibir de Las Olas' }, href: './top500.html?list=route', highlight: true, dj: true },   // 2026-12-13 사장님: 나만 보면 됨 + 여기서 라우트로 보내기   // 2026-12-14 사장님: 주문 센터 밑으로
     // 🏬 2026-10-29 사장님: "오더 센터 밑에 Route to Las Olas" — 지점별 경유 요청 모음·진행 추적·✅ Received
     { ic: '🏬', lbl: { ko:'Route to Las Olas', en:'Route to Las Olas', es:'Route to Las Olas' }, href: './hollywood-route.html', highlight: true },
+    { ic: '🚚', lbl: { ko:'지점간 배송', en:'Store Delivery', es:'Entrega entre Tiendas' }, href: './dispatch-lasolas.html', highlight: true },   // 2026-12-22 사장님
     // 📅 2026-12-06 사장님: "이 란으로 엑스파이어리 트래커도 밑으로 모아줘 — 한번에 업무할 수 있도록" (Route to Las Olas ⛔ 오더 금지와 한 묶음)
     { ic: '📅', lbl: { ko:'유통기한 관리',  en:'Expiry tracker', es:'Caducidad' },        href: './expiry.html', highlight: true },
     // 🧾 2026-12-07 사장님: "밴더 크레딧을 엑스파이어 트래커 밑으로 — 서로 연결돼 보이도록"
