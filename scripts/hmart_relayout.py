@@ -209,3 +209,4 @@ for c in index:
             for x in r: b[(x['c'], x['n'], x['q'], x.get('i'))] += 1; shr += x['f']
 assert a == b, 'SKU mismatch'; assert not over, over; L = [x[2] for x in search]; assert len(L) == len(set(L))
 print('OK', len(items), 'items ·', sum(c['sections'] for c in index), 'sections · facings', sum(x['f'] for _, x in items), '->', shr)
+print('다음: python scripts/planogram_fixed.py (사람이 정한 단별 진열표 적용)')
