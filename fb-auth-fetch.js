@@ -525,6 +525,66 @@ if ('serviceWorker' in navigator) {
   setTimeout(pushRegister, 6000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(pushRegister, 2000); });
 
+  /* 🔔 2026-12-22 사장님: "내가 답을 하면 글을 올린 사람에게 알림이 가도록" — 배송 요청의 답 (km-delivery.js 의 notify)
+     inventory/notify/{내 이름}/{id} = { from, text, ts, url }. 화면을 보는 중이면 위에 띠 + 소리·진동,
+     앱을 내려 둔 상태면 폰 알림. 누르거나 닫으면 지운다. 앱을 완전히 끈 폰은 울리지 않고 다음에 열 때 뜬다(8/30 정책). */
+  const NOTE = 'https://kimchi-mart-order-default-rtdb.firebaseio.com/inventory/notify/';
+  const NKEEP = 3 * 86400000, NT = { ko: ['🔔 %s 님의 답', '보기'], en: ['🔔 %s answered', 'Open'], es: ['🔔 %s respondió', 'Abrir'] };
+  const nRang = new Set(), nGone = new Set();
+  const noteUrl = v => { try { const u = new URL(v.url || 'chat.html', MEET); return u.origin === new URL(MEET).origin ? u.href : ''; } catch (_) { return ''; } };
+  function noteOnce(id){   // 이 기기에서 폰 알림은 한 번만 (화면을 옮겨 다녀도)
+    try { const a = JSON.parse(localStorage.getItem('km.note.sys') || '[]'); if (a.includes(id)) return false; a.push(id); localStorage.setItem('km.note.sys', JSON.stringify(a.slice(-50))); } catch (_) {}
+    return true;
+  }
+  function noteBeep(){
+    try { navigator.vibrate && navigator.vibrate([200, 80, 200]); } catch (_) {}
+    const c = ac(); if (!c || c.state !== 'running') return;
+    try { const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime; o.frequency.value = 880; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(.25, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + .4); o.start(); o.stop(t0 + .4); } catch (_) {}
+  }
+  async function noteSys(id, v){
+    try {
+      if (!('Notification' in window) || Notification.permission !== 'granted' || !noteOnce(id)) return;
+      const opt = { body: String(v.text || ''), tag: 'km-note-' + id, vibrate: [200, 80, 200], icon: new URL('pwa-assets/icon-192.png', MEET).href, data: { url: noteUrl(v) || MEET } };
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(), ttl = NT[L()][0].replace('%s', v.from || '');
+      if (reg && reg.showNotification) await reg.showNotification(ttl, opt); else new Notification(ttl, opt);
+    } catch (_) {}
+  }
+  function noteBar(key, id, v){
+    let box = document.getElementById('__kmNotes');
+    if (!box) { box = document.createElement('div'); box.id = '__kmNotes'; box.style.cssText = 'position:fixed;top:10px;left:10px;right:10px;max-width:460px;margin:0 auto;z-index:2147483500;display:flex;flex-direction:column;gap:8px;max-height:70vh;overflow:auto'; (document.body || document.documentElement).appendChild(box); }
+    if ([...box.children].some(e => e.dataset.id === id)) return false;
+    const T = NT[L()], el = document.createElement('div'); el.dataset.id = id;
+    el.style.cssText = 'background:#1b5e20;color:#fff;border-radius:14px;padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.35);display:flex;gap:10px;align-items:center;font:15px/1.4 -apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Malgun Gothic\',sans-serif';
+    el.innerHTML = '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + esc(T[0].replace('%s', v.from || '')) + '</b><br>' + esc(v.text) + '</div>'
+      + '<button data-go style="background:#fff;color:#1b5e20;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:800">' + esc(T[1]) + '</button><button data-x aria-label="close" style="background:none;color:#fff;border:0;padding:10px 6px;font:inherit;font-weight:800">✕</button>';
+    const done = () => { nGone.add(id); el.remove(); askNotifyOnce(); return window.fetch(NOTE + key + '/' + id + '.json', { method: 'DELETE', keepalive: true }).catch(() => {}); };
+    el.querySelector('[data-x]').onclick = done;
+    el.querySelector('[data-go]').onclick = async () => { const to = noteUrl(v); await Promise.race([done(), new Promise(r => setTimeout(r, 1500))]); if (to) location.href = to; };
+    box.appendChild(el); return true;
+  }
+  async function notePoll(){
+    try {
+      if (!auth.currentUser) return;
+      const me = JSON.parse(localStorage.getItem('chat.me') || 'null') || {};
+      const key = String(me.name || '').trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_가-힣]/g, '').toUpperCase(); if (!key) return;
+      const r = await window.fetch(NOTE + encodeURIComponent(key) + '.json', { cache: 'no-store' }); if (!r.ok) return;
+      const m = (await r.json()) || {}, now = Date.now(), hidden = document.visibilityState !== 'visible';
+      // 다른 기기에서 이미 본 것은 여기서도 닫는다
+      document.querySelectorAll('#__kmNotes > div').forEach(e => { if (!m[e.dataset.id]) e.remove(); });
+      let beep = false;
+      for (const id of Object.keys(m).sort()) {
+        const v = m[id]; if (!v || nGone.has(id)) continue;
+        if (now - (v.ts || 0) > NKEEP) { nGone.add(id); window.fetch(NOTE + encodeURIComponent(key) + '/' + id + '.json', { method: 'DELETE' }).catch(() => {}); continue; }
+        if (hidden) { noteSys(id, v); continue; }
+        if (noteBar(encodeURIComponent(key), id, v) && !nRang.has(id)) { nRang.add(id); beep = beep || noteOnce('b' + id); }
+      }
+      if (beep) noteBeep();
+    } catch (_) {}
+  }
+  setTimeout(notePoll, 3000);
+  setInterval(notePoll, 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(notePoll, 500); });
+
   setTimeout(poll, 2500);
   setInterval(poll, 8000);
   // 벨 창이 떠 있을 때는 더 자주 본다 — 거는 쪽이 끝내면 벨이 바로 멈추게
