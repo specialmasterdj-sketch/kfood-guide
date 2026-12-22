@@ -6,7 +6,7 @@ rd = lambda k: [x for s in json.load(open(D + k + '.json', encoding='utf-8'))['s
 P = {k: sorted(rd(k), key=lambda x: -x['q']) for k in ('MEAT', 'SEAFOOD', 'DELI', 'PRODUCE')}
 def im(cat, pre):
     for x in P[cat]:
-        if x.get('i') and x['n'].upper().startswith(pre): return x['i']
+        if x.get('i') and x['n'].upper().startswith(pre): return [x['i'], x['n']]   # 사진, POS 이름(판매가 찾기용)
     raise SystemExit('사진 없음: ' + pre)
 C = [
  ('beef', '🥩', ['소고기', 'Beef', 'Res'], 'MEAT', [
@@ -30,12 +30,12 @@ C = [
   ('Kimchi small', '김치 소', 'KIMCHI (SMALL)'), ('Kimchi regular', '김치 중', 'KIMCHI (REGULAR)'), ('Kimchi large', '김치 대', 'KIMCHI (LARGE)'), ('Cucumber kimchi', '오이김치', 'CUCUMBER KIMCHI'), ('Radish kimchi', '깍두기', 'K RADISH KIMCHI'), ('Seaweed salad', '해초 무침', 'SEAWEED SALAD'),
   ('Seasoned fish cake', '어묵 볶음', 'FISHCAKE SEASONED'), ('Seasoned anchovy', '멸치 볶음', 'SEASONED ANCHOVY'), ('Seasoned squid', '오징어채', 'SEASONED SQUID'), ('Pickled radish', '무말랭이', 'RADISH PICKLED'), ('Garlic stem', '마늘쫑', 'SEASONED GARLIC STEM'), ('Seasoned octopus', '낙지 젓갈', 'OCTOPUS SEASONED')]),
 ]
-cats = [dict(id=i, ic=ic, n=n, items=[[en, ko, im(cat, pre)] for en, ko, pre in its]) for i, ic, n, cat, its in C]
+cats = [dict(id=i, ic=ic, n=n, items=[[en, ko] + im(cat, pre) for en, ko, pre in its]) for i, ic, n, cat, its in C]
 seen, prod = set(), []
 for x in P['PRODUCE']:
     n = x['n'].split('/')[0].strip().capitalize()
     if x['n'].upper().startswith(('KFOOD', 'MUNG BEAN')): continue   # 같은 물건 두 번 안 보이게
-    if x.get('i') and n not in seen and len(prod) < 16: seen.add(n); prod.append([n, '', x['i']])
+    if x.get('i') and n not in seen and len(prod) < 16: seen.add(n); prod.append([n, '', x['i'], x['n']])
 cats.append(dict(id='produce', ic='🥦', n=['야채·과일', 'Produce', 'Verduras'], items=prod))
 E = lambda en, ko, e: [en, ko, 'e:' + e]
 cats.append(dict(id='supply', ic='🧻', n=['매장 용품', 'Supplies', 'Suministros'], items=[E('Garbage bag', '쓰레기봉투', '🗑️'), E('Shopping bag', '쇼핑백', '🛍️'), E('Gloves', '장갑', '🧤'), E('Paper towel', '페이퍼타월', '🧻'), E('Napkins', '냅킨', '🧻'),
