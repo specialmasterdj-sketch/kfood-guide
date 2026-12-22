@@ -14,14 +14,19 @@
   // 구글 지도 좌표
   var PLACES = { OUT:{ lat:26.12802, lng:-80.15027 }, HOLLYWOOD:{ lat:26.03303, lng:-80.15097 }, PEMBROKE_PINES:{ lat:26.00657, lng:-80.29670 }, CORAL_SPRINGS:{ lat:26.26379, lng:-80.24930 } }; PLACES.BACK = PLACES.OUT;
   function km(a, b){ var r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; }
-  // 위치로 자동 기록: 다음 매장 200m 안 = 도착, 있던 매장에서 400m 밖 = 출발
-  function autoStep(trip, me, now){ var n = plan(trip, now).next; if (!n || n.stop === 'OUT') return null; var d = km(me, PLACES[n.stop]); return (n.kind === 'arrive' ? d < .2 : d > .4) ? n : null; }
+  // 위치로 자동 기록: 다음 매장 200m 안 = 도착, 있던 매장에서 400m 밖 = 출발 (도착을 누른 지 5분도 안 됐는데 8km 넘게 떨어져 있으면 잘못 누른 것이라 출발로 적지 않는다)
+  function autoStep(trip, me, now){ var n = plan(trip, now).next; if (!n || n.stop === 'OUT') return null; var d = km(me, PLACES[n.stop]); return (n.kind === 'arrive' ? d < .2 : d > .4 && !(d > 8 && now - trip.arrive[n.stop].at < 5 * MIN)) ? n : null; }
   // "15분 뒤 도착" → 저장할 값
   function etaPatch(trip, min, now, by){ var n = plan(trip, now).next, u = {}, i, to, lv; if (!n || !(trip.leave || {}).OUT) return null;
     if (n.kind === 'leave'){ i = STOPS.indexOf(n.stop); to = STOPS[i + 1]; lv = now; u['leave/' + n.stop] = { at:now, by:by }; } else { to = n.stop; i = STOPS.indexOf(to); lv = trip.leave[i ? STOPS[i - 1] : 'OUT']; if (!lv) return null; lv = lv.at; }
     u.late = Math.round((min + (now - lv) / MIN - DRIVE[to]) * 10) / 10 || .1; return u; }
   // 기록된 시각 고치기: "10:41" → 같은 날 그 시각
   function atTime(at, s){ var m = /^(\d{1,2}):?(\d{2})\s*(am|pm|오전|오후)?$/i.exec(String(s || '').trim()); if (!m) return 0; var p = new Date(at).toLocaleTimeString('en-GB', { timeZone:'America/New_York', hour:'2-digit', minute:'2-digit' }).split(':'), h = +m[1], x = (m[3] || '').toLowerCase(); if (h > 23 || +m[2] > 59) return 0; if (/pm|오후/.test(x) && h < 12) h += 12; if (/am|오전/.test(x) && h === 12) h = 0; return at + ((h * 60 + +m[2]) - (+p[0] * 60 + +p[1])) * MIN; }
+  // 기록 고치기 (2026-12-22 사장님 "시간이 안 고쳐져"): 지난 시각이면 그대로, 앞으로의 시각이면 '아직 안 함' + 예상 도착으로
+  var ORDER = ['leave/OUT']; STOPS.forEach(function(s){ ORDER.push('arrive/' + s); if (s !== 'BACK') ORDER.push('leave/' + s); });
+  function clearFrom(trip, key){ var u = { late:null }, i = ORDER.indexOf(key); if (i < 0) return null; ORDER.slice(i).forEach(function(k){ var p = k.split('/'); if (((trip || {})[p[0]] || {})[p[1]]) u[k] = null; }); return u; }
+  function setTime(trip, key, at, now, by){ var p = key.split('/'), u = {}, t; if (!at) return null; if (at <= now + MIN) { u[key + '/at'] = at; return u; } if (key === 'leave/OUT') return null;
+    u = clearFrom(trip, key); if (p[0] === 'arrive') { t = JSON.parse(JSON.stringify(trip)); Object.keys(u).forEach(function(k){ var q = k.split('/'); if (q[1]) delete t[q[0]][q[1]]; }); t.late = 0; var n = plan(t, now).next; if (n && n.kind === 'arrive' && n.stop === p[1]) Object.assign(u, etaPatch(t, (at - now) / MIN, now, by)); } return u; }
   function dayKey(now){ return new Date(now).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
   // 각 매장: 도착했으면 실제 시각, 아니면 예상. 출발 전이면 eta 없음.
   function plan(trip, now){
@@ -99,5 +104,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();
