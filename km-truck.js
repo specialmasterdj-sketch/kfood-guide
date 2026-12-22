@@ -12,6 +12,9 @@
   // 보여 줄 날: 오늘·다음 차 + 아직 답 안 한 지난 날
   function showDays(all, now){ var cur = KMDelivery.dayKey(now); return Object.keys(all || {}).filter(function(d){ var v = live(all[d]); return v.length && (d >= cur || v.some(function(x){ return !x.st; })); }).sort(); }
   function live(day){ return Object.keys(day || {}).map(function(k){ return Object.assign({ id:k }, day[k]); }).filter(function(x){ return x.item && !x.del; }).sort(function(a, b){ return (a.st ? 1 : 0) - (b.st ? 1 : 0) || a.at - b.at; }); }
+  // 첫 화면은 지점마다 개수만, 누르면 그 지점 목록 (2026-12-22 사장님 "너무 길게 늘어질 거야"). 지난 날은 답 안 한 것만 센다
+  function pickDay(all, d, b, cur){ return live(all[d]).filter(function(x){ return x.branch === b && (d >= cur || !x.st); }); }
+  function count(all, b, now){ var cur = KMDelivery.dayKey(now), n = 0, w = 0; showDays(all, now).forEach(function(d){ pickDay(all, d, b, cur).forEach(function(x){ n++; if (!x.st) w++; }); }); return { n:n, wait:w }; }
   function toOrder(all){ var o = []; Object.keys(all || {}).sort().forEach(function(d){ live(all[d]).forEach(function(x){ if (x.st === 'order' && !x.ord) o.push(Object.assign({ day:d }, x)); }); }); return o; }
   // 채팅으로 온 요청도 그 지점 칸에: 사진마다 한 줄, 글만 있으면 한 줄 (사장님·본사 글은 제외)
   function withTalk(raw, talk, now){
@@ -23,7 +26,7 @@
     return all;
   }
   function brN(b){ b = String(b || '').toUpperCase().replace(/_/g, ' ').trim(); return b === 'LASOLAS' ? 'LAS OLAS' : b === 'PEMBROKE' ? 'PEMBROKE PINES' : b; }
-  window.KMTruck = { withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, SHOPS:SHOPS };
+  window.KMTruck = { count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
   var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
@@ -44,9 +47,8 @@
   // 채팅에서 온 줄은 처음 누를 때 요청으로 저장된다
   function base(d, id){ return (RAW[d] || {})[id] ? {} : Object.assign({}, (ALL[d] || {})[id]); }
   function boxes(){
-    var days = showDays(ALL, Date.now()), xs = []; days.forEach(function(d){ xs = xs.concat(live(ALL[d])); });
-    $('truckBoxes').innerHTML = SHOPS.map(function(b){ var m = xs.filter(function(x){ return x.branch === b; }), w = m.filter(function(x){ return !x.st; }).length;
-      return '<button class="tkb' + (w ? ' w' : m.length ? ' d' : '') + (SEL === b ? ' sel' : '') + '" data-go="' + b + '"><span>' + b + '</span><b>' + (!m.length ? '0' : w ? w : '✓') + '</b><i>' + (!m.length ? L3('요청 없음','no request','sin pedidos') : w ? L3('답 기다림','waiting','en espera') : L3(m.length + '개 끝', m.length + ' done', m.length + ' listos')) + '</i></button>'; }).join('');
+    $('truckBoxes').innerHTML = SHOPS.map(function(b){ var c = count(ALL, b, Date.now());
+      return '<button class="tkb' + (c.wait ? ' w' : c.n ? ' d' : '') + '" data-go="' + b + '"><span>' + b + '</span><b>' + (OK ? c.n : ERR ? '!' : '…') + '</b><i>' + (ERR && !OK ? L3('다시 열어 주세요','reopen page','abra de nuevo') : !OK ? '&nbsp;' : !c.n ? L3('요청 없음','no request','sin pedidos') : c.wait ? L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : L3('✓ 모두 답함','✓ all done','✓ listo')) + '</i></button>'; }).join('');
   }
   function row(x, d, drv, me){
     var s = x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : null;
@@ -59,13 +61,11 @@
   }
   function list(){
     var drv = isDrv(), me = meName(), days = showDays(ALL, Date.now()), cur = KMDelivery.dayKey(Date.now()), h = '';
-    days.forEach(function(d){ var xs = live(ALL[d]).filter(function(x){ return !SEL || x.branch === SEL; }); if (!xs.length) return;
-      h += '<div class="tkd">🚚 ' + (d === cur ? L3('오늘 차','Today\'s truck','Camión de hoy') : d > cur ? L3('다음 차','Next truck','Próximo camión') : L3('답 안 한 지난 요청','Still not answered','Sin respuesta')) + ' · ' + dayName(d) + '</div>';
-      SHOPS.concat(xs.map(function(x){ return x.branch; }).filter(function(b, i, a){ return SHOPS.indexOf(b) < 0 && a.indexOf(b) === i; })).forEach(function(b){ var m = xs.filter(function(x){ return x.branch === b; }); if (!m.length) return;
-        h += '<div class="tkh" data-shop="' + esc(b) + '">' + esc(b) + '</div>' + m.map(function(x){ return row(x, d, drv, me); }).join(''); }); });
-    if (h && SEL) h += '<button class="tkall" data-go="' + esc(SEL) + '">' + L3('모든 지점 보기','Show all stores','Ver todas') + '</button>';
-    if (!h) h = '<div class="empty">' + (SEL ? esc(SEL) + '<br>' : '') + (ERR ? '⚠️ ' + L3('요청을 불러오지 못했습니다. 화면을 새로 열어 주세요.','Could not load the requests. Please reopen this page.','No se pudieron cargar los pedidos. Abra de nuevo.') : !OK ? '⏳' : L3('아직 들어온 요청이 없습니다','No requests yet','Aún no hay pedidos')) + '</div>';
-    $('truckList').innerHTML = h;
+    if (SEL) { days.forEach(function(d){ var m = pickDay(ALL, d, SEL, cur); if (!m.length) return;
+        h += '<div class="tkd">🚚 ' + (d === cur ? L3('오늘 차','Today\'s truck','Camión de hoy') : d > cur ? L3('다음 차','Next truck','Próximo camión') : L3('답 안 한 지난 요청','Still not answered','Sin respuesta')) + ' · ' + dayName(d) + '</div>' + m.map(function(x){ return row(x, d, drv, me); }).join(''); });
+      if (!h) h = '<div class="empty">' + (ERR ? '⚠️ ' + L3('요청을 불러오지 못했습니다. 화면을 새로 열어 주세요.','Could not load the requests. Please reopen this page.','No se pudieron cargar los pedidos. Abra de nuevo.') : !OK ? '⏳' : L3('아직 들어온 요청이 없습니다','No requests yet','Aún no hay pedidos')) + '</div>';
+      var c = count(ALL, SEL, Date.now()); $('tkOvT').innerHTML = esc(SEL) + '<small>' + (c.n ? L3('요청 ' + c.n + '개', c.n + ' requests', c.n + ' pedidos') + (c.wait ? ' · ' + L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : ' · ✓') : '') + '</small>'; }
+    $('truckList').innerHTML = h; $('tkOv').style.display = SEL ? 'block' : 'none'; document.body.style.overflow = SEL || $('invOv').style.display === 'block' ? 'hidden' : '';
     var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir') + ' (' + od.length + ')', od.map(function(x){ return '<div class="tkr">' + pic(x, 'tkp') + '<div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div><b class="tkq">' + qt(x) + '</b>' + (drv ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join(''));
     boxes();
   }
@@ -134,8 +134,9 @@
   function patch(d, id, p){ FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), Object.assign(base(d, id), p)).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
 
   document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('[data-go],[data-rep],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
-    if (g('go')) { SEL = SEL === g('go') ? '' : g('go'); list(); if (SEL) seen(SEL); }
+    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
+    if (g('go')) { SEL = g('go'); list(); $('tkOv').scrollTop = 0; try { history.pushState({ tk:1 }, ''); } catch(e){} seen(SEL); }
+    else if (g('bk')) { if (history.state && history.state.tk) history.back(); else { SEL = ''; list(); } }
     else if (g('rep')) reply(d, id);
     else if (b.hasAttribute('data-ans')) answer(d, id, g('ans'));
     else if (g('rm')) { if (confirm(L3('이 요청을 지울까요?','Cancel this request?','¿Cancelar este pedido?'))) patch(d, id, { del:{ by:meName(), at:Date.now() } }); }
@@ -162,12 +163,13 @@
   };
   var OFF = null;
   window.KMTruck.ui = { pic:pic, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
+  window.addEventListener('popstate', function(){ if (SEL) { SEL = ''; list(); } });   // 폰의 뒤로 버튼으로도 닫힌다
   window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
     OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); }); };
   fetch('./km-truck-items.json?v=1').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
-  if (boss()) $('daily').classList.add('drv'); else $('tkForm').open = true;
+  if (boss()) { $('daily').classList.add('drv'); $('daily').parentNode.insertBefore($('secTrip'), $('daily')); } else $('tkForm').open = true;
   setInterval(function(){ $('tkFor') && form.day !== truckDay() && !document.activeElement.closest('#tkForm') && (form.day = truckDay(), form(), list()); }, 30000);
   truckRender(); subscribeTruck();
 })();
