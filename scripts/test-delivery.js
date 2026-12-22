@@ -47,6 +47,10 @@ assert(!K.isTalk({text:'🚚 [발송완료] x'})); assert(K.isTalk({text:'hola'}
   const vs=[{no:'A',date:'2026-12-22',from:'LAS OLAS',to:'HOLLYWOOD',driver:'DJ',lines:[L('Kimchi',2.1),L('kimchi ',1.2),L('Kimchi',3,'BOX')]},{no:'B',from:'LAS OLAS',to:'HOLLYWOOD',void:{by:'x'},lines:[L('Kimchi',99)]},{no:'C',date:'d',from:'HOLLYWOOD',to:'LAS OLAS',driver:'=x',lines:[L('Kimchi',5)]}];
   assert.deepEqual(J(I.sum(vs)).map(r=>[r.from,r.qty,r.unit]),[['HOLLYWOOD',5,'EA'],['LAS OLAS',3,'BOX'],['LAS OLAS',3.3,'EA']],'방향·단위별 합계, 취소 제외');
   const ok={from:'LAS OLAS',to:'MIAMI',driver:'DJ',lines:[L('a',1)]}; assert.equal(I.check(ok),''); assert.equal(I.check({...ok,to:'LAS OLAS'}),'same'); assert.equal(I.check({...ok,lines:[]}),'empty'); assert.equal(I.check({...ok,lines:[L('a','')]}),'qty'); assert.equal(I.check({...ok,lines:[L(' ',1)]}),'name');
+  const P=(n,qty,p,unit='EA')=>({n,qty,unit,p}), pv=[{no:'1',at:1,from:'LAS OLAS',to:'HOLLYWOOD',lines:[P('Kimchi',3,1.15),P('Beef',2.5,4),L('Tofu',1)]},{no:'2',at:2,from:'HOLLYWOOD',to:'LAS OLAS',lines:[P('kimchi',10,2)]},{no:'3',at:3,from:'LAS OLAS',to:'HOLLYWOOD',void:{},lines:[P('Kimchi',1,999)]}];
+  assert.deepEqual(J(I.net(pv)),[{a:'HOLLYWOOD',b:'LAS OLAS',ab:20,ba:13.45,noP:1,net:6.55,owe:'LAS OLAS',pay:'HOLLYWOOD'}],'서로 보낸 금액 상계, 취소 제외, 받은 쪽이 준다');
+  assert.equal(I.last(pv,' KIMCHI','EA'),2); assert.equal(I.last(pv,'Kimchi','BOX'),''); assert.equal(I.total([P('x',1.1,1.1)]),1.21); assert.equal(I.price('$1,234.50'),'1234.50'); assert.equal(I.price('1,5'),'1.5'); assert.equal(I.usd(1234567.5),'$1,234,567.50'); assert.equal(I.check({...ok,lines:[P('a',1,'abc')]}),'price'); assert.equal(I.check({...ok,lines:[P('a',1,'')]}),'');
+  assert.equal(J(I.sum(pv)).find(r=>r.n==='Kimchi').amt,3.45); assert(I.csv(pv).includes('"EA",1.15,3.45'));
   assert.equal(I.newNo('2026-12-22','PEMBROKE PINES',['SD-261222-PP-1']),'SD-261222-PP-2'); const x=I.csv(vs); assert(!x.includes('99')&&x.includes('"\'=x"')&&x.split('\r\n').length===5); }
  console.log('🎉 전부 통과');
 })().catch(x=>{console.error(x);process.exit(1);});
