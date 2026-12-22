@@ -8,7 +8,7 @@
 <link rel="icon" href="./pwa-assets/icon-192.png" type="image/png">
 <script>
 (function(){
-  var BUST='dispatch_lo_2026_12_22_name';
+  var BUST='dispatch_lo_2026_12_22_live';
   try{
     var KEY='dispatch-lo.bust'; if(localStorage.getItem(KEY)!==BUST) localStorage.setItem(KEY,BUST);
     var last=Date.now();
@@ -29,6 +29,7 @@
   window.dispatchEvent(new Event('fb-ready'));
 </script>
 <script src="./lang-sync.js?v=1"></script>
+<script src="./km-delivery.js?v=1"></script>
 <script type="module" src="./fb-auth-fetch.js?v=7"></script>
 <script type="module" src="./auth-gate.js?v=10"></script>
 <script src="./me-persist.js?v=1"></script>
@@ -121,6 +122,15 @@
   .lightbox .lb-close{position:absolute;top:14px;right:18px;color:#fff;font-size:2em;cursor:pointer;background:0;border:0}
   .lightbox .lb-cap{color:#fff;font-size:.95em;margin-top:14px;text-align:center;line-height:1.5}
   .lightbox .lb-cap .stg{font-weight:800}
+  .ld{background:#1b5e20;color:#fff;border:0;border-radius:9px;padding:9px 10px;font-weight:800;font-size:.86em;white-space:nowrap;cursor:pointer;flex:none}
+  .ld.un{background:#e5e7eb;color:#374151}
+  .ts{display:flex;align-items:center;gap:9px;padding:6px 0}.ts i{width:12px;height:12px;border-radius:50%;background:#d1d5db;flex:none}.ts b{flex:1}.ts span{color:var(--mute);font-weight:700;text-align:right}
+  .ts.ok i{background:#16a34a}.ts.ok span{color:#15803d}.ts.go{background:#fff7ed;border-radius:9px;margin:0 -8px;padding:8px}.ts.go i{background:#ea580c}.ts.go span{color:#c2410c}
+  .tb{display:flex;gap:7px;align-items:center;margin-top:9px}.tb button{border:0;border-radius:11px;padding:12px;font-weight:800;background:#e5e7eb;color:#374151;cursor:pointer;font-size:.88em}.tb .main{flex:1;background:#ea580c;color:#fff;font-size:1.05em}
+  .tn{font-size:.76em;color:var(--mute);margin-top:8px}
+  #talkList{max-height:240px;overflow-y:auto;margin:8px 0}.tm{background:#f3f4f6;border-radius:11px;padding:7px 11px;margin:0 36px 6px 0}.tm.me{background:#dcfce7;margin:0 0 6px 36px}.tm.nd{background:#fef3c7;border:1px solid #f59e0b}.tm small{color:var(--mute)}.tm div{white-space:pre-wrap;overflow-wrap:anywhere}
+  .tr{display:flex;gap:7px}#talkIn{flex:1;min-width:0;border:1px solid var(--line);border-radius:11px;padding:11px;font:inherit;font-size:16px;resize:none}#talkSend{background:#1b5e20;color:#fff;border:0;border-radius:11px;padding:0 16px;font-weight:800;cursor:pointer}
+  #talkNeed{width:100%;margin-top:7px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:11px;padding:11px;font-weight:800;cursor:pointer}
 </style>
 </head>
 <body>
@@ -185,6 +195,11 @@
 
   <div id="routeStrip" style="background:#e8f5e9;border:1px solid #a5d6a7;color:#1b5e20;border-radius:12px;padding:11px 13px;margin:0 0 12px;font-weight:700;line-height:1.6">🚚 LAS OLAS → HOLLYWOOD → PEMBROKE PINES → CORAL SPRINGS</div>
 
+  <div class="card" id="tripBox"></div>
+  <div class="card" id="talkBox"><b id="talkHd">💬</b><div id="talkList"></div>
+    <div class="tr"><textarea id="talkIn" rows="1" maxlength="1000"></textarea><button id="talkSend" onclick="talkSend(false)"></button></div>
+    <button id="talkNeed" onclick="talkSend(true)"></button></div>
+
   <div class="stats" id="stats">
     <div class="stat s-all"><div class="n" id="st-all">0</div><div class="l" data-i="fAll">전체</div></div>
     <div class="stat s-requested"><div class="n" id="st-requested">0</div><div class="l" data-i="fReq">요청됨</div></div>
@@ -224,20 +239,19 @@ function brNorm(b){ b=String(b||'').toUpperCase().replace(/_/g,' ').trim(); retu
 function stopOf(b){ var i=BRANCHES.indexOf(brNorm(b)); return i<0?99:i; }
 function cmpRoute(a,b){ var ra=orderRank(a),rb=orderRank(b); if(ra!==rb) return ra-rb; if(ra<2){ var d=stopOf(a.branch)-stopOf(b.branch); if(d) return d; } return (b.at||0)-(a.at||0); }
 // 매장이 바뀔 때마다 들어가는 제목 줄 (1 · HOLLYWOOD …)
-function stopHead(o,prev){ var r=orderRank(o); if(r===2) return ''; if(prev&&orderRank(prev)===r&&brNorm(prev.branch)===brNorm(o.branch)) return ''; var i=ROUTE.indexOf(brNorm(o.branch)); return '<div style="background:#1b5e20;color:#fff;font-weight:800;border-radius:10px;padding:9px 13px;margin:12px 0 8px">'+(i>=0?(i+1)+' · ':'')+esc(brNorm(o.branch)||'?')+(r===1?' · ⚠️ '+t('fDelay'):'')+'</div>'; }
+function stopHead(o,prev,tail){ var r=orderRank(o); if(r===2) return ''; if(prev&&orderRank(prev)===r&&brNorm(prev.branch)===brNorm(o.branch)) return ''; var i=ROUTE.indexOf(brNorm(o.branch)); return '<div style="background:#1b5e20;color:#fff;font-weight:800;border-radius:10px;padding:9px 13px;margin:12px 0 8px">'+(i>=0?(i+1)+' · ':'')+esc(brNorm(o.branch)||'?')+(r===1?' · ⚠️ '+t('fDelay'):'')+(tail?'<span style="float:right;font-size:.92em">'+tail+'</span>':'')+'</div>'; }
 // 🏬 2026-12-22 사장님 "함께 나오게 해줘": Route to Las Olas(hollywood-route.html, shareOrders) 요청도 매장별로 같이 보여 준다.
-//   여기서는 보기만 한다 — 주문함·트럭 출발·Received 는 Route 화면에서. 보는 범위도 Route 화면과 같다(라스올라스·임원=전 지점, 다른 지점=자기 것).
+//   사장님 "모두가 다 확인하고 볼 수 있어야 해" → 누구나 전 지점을 본다. 🚚 실었음은 여기서, Received 는 받는 매장이 Route 화면에서.
 var ROUTE_ROUNDS={}, ROUTE_ITEMS={}, ROUTE_ERR=false;
 function L3(ko,en,es){ return LANG==='en'?en:LANG==='es'?es:ko; }
-function seesRoute(b){ var m={}; try{ m=JSON.parse(localStorage.getItem('chat.me')||'null')||{}; }catch(e){} return /^(OWNER|EXECUTIVE)$/.test(String(m.role||'').trim().toUpperCase())||['KWANGHONOH','노광호'].indexOf(String(m.name||'').replace(/\s+/g,'').toUpperCase())>=0||brNorm(m.branch)==='LAS OLAS'||brNorm(m.branch)===b; }
 function routeStage(o,b){ if((o.received||{})[b]) return ''; return o.status==='shipping'||o.status==='done'?'shipping':o.status==='ordered'?'ordered':o.status==='open'?((o.confirmed||{})[b]?'confirmed':'requested'):''; }
 function routeLines(){
-  var out=[], rank={shipping:0,ordered:1,confirmed:2,requested:3};
+  var out=[], rank={ordered:0,confirmed:1,requested:2,shipping:3};
   Object.keys(ROUTE_ROUNDS).forEach(function(id){ var o=ROUTE_ROUNDS[id]; if(id.charAt(0)==='_'||!o||!o.hub) return;
     Object.keys(o.wants||{}).forEach(function(b){ var w=o.wants[b]||{}, st=routeStage(o,b), br=brNorm(b);
-      if(!(+w.qty>0)||!st||br==='LAS OLAS'||!seesRoute(br)) return;
+      if(!(+w.qty>0)||!st||br==='LAS OLAS') return;
       var it=ROUTE_ITEMS[o.itemKey]||{};
-      out.push({ branch:br, st:st, qty:+w.qty, by:w.by||'', at:w.at||'', name:(LANG==='ko'&&(o.nameKr||it.nameKr))||o.name||it.name||'?', img:o.image||it.image||'', vendor:o.vendor||it.vendorName||'' }); }); });
+      out.push({ id:id, raw:b, undo:!!o.loadPrev, branch:br, st:st, qty:+w.qty, by:w.by||'', at:w.at||'', name:(LANG==='ko'&&(o.nameKr||it.nameKr))||o.name||it.name||'?', img:o.image||it.image||'', vendor:o.vendor||it.vendorName||'' }); }); });
   return out.sort(function(a,b){ return stopOf(a.branch)-stopOf(b.branch)||rank[a.st]-rank[b.st]||String(a.vendor).localeCompare(String(b.vendor))||String(a.name).localeCompare(String(b.name)); });
 }
 function routeStageTxt(st){ return st==='shipping'?L3('🚚 트럭에 실음','🚚 On the truck','🚚 En el camión'):st==='ordered'?L3('🔵 벤더에 주문함','🔵 Ordered from vendor','🔵 Pedido al proveedor'):L3('🟡 라스올라스가 아직 주문 안 함','🟡 Not ordered by Las Olas yet','🟡 Las Olas aún no lo pidió'); }
@@ -247,10 +261,80 @@ function routeCard(ls){
     ls.map(function(x){ return '<div class="rt-row" style="display:flex;gap:10px;align-items:center;border-top:1px solid #eef0f3;padding:8px 0">'+
       (x.img?'<img loading="lazy" src="'+esc(x.img)+'" alt="" onerror="this.style.visibility=\'hidden\'" style="width:42px;height:42px;object-fit:contain;flex:none">':'<span style="width:42px;text-align:center;flex:none">📦</span>')+
       '<div style="flex:1;min-width:0"><b>'+esc(x.name)+'</b><div style="font-size:.85em;color:var(--mute)">'+esc(x.vendor)+(x.by?' · '+esc(x.by):'')+(x.at?' '+esc(typeof x.at==='number'?fmtTime(x.at):String(x.at).slice(5).replace('-','/')):'')+'</div><div style="font-size:.85em;font-weight:700">'+routeStageTxt(x.st)+'</div></div>'+
-      '<b style="font-size:1.1em;white-space:nowrap">'+x.qty+' '+L3('개','EA','un')+'</b></div>'; }).join('')+'</div>';
+      '<b style="font-size:1.1em;white-space:nowrap">'+x.qty+' '+L3('개','EA','un')+'</b>'+loadBtn(x)+'</div>'; }).join('')+'</div>';
 }
+function loadBtn(x){
+  if(!KMDelivery.canDrive()) return '';
+  var a=' data-id="'+esc(x.id)+'" data-b="'+esc(x.raw)+'"';
+  if(x.st!=='shipping') return '<button class="ld"'+a+' data-ld="1">🚚 '+L3('실었음','Loaded','Cargado')+'</button>';
+  return x.undo?'<button class="ld un"'+a+' data-ld="0">↩</button>':'<span style="width:30px;text-align:center">✅</span>';
+}
+var LD_BUSY=false;
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-ld]'); if(!b||LD_BUSY||!FB) return;
+  var id=b.getAttribute('data-id'), br=b.getAttribute('data-b'), on=b.getAttribute('data-ld')==='1'; LD_BUSY=true; b.disabled=true; b.textContent='…';
+  var rd=function(k){ return FB.get(FB.ref(FB.db,'shareOrders/'+k)).then(function(s){ return s.val(); }); };
+  rd(id).then(function(o){
+    if(on) return KMDelivery.loadPatch(id,o,br,Date.now(),meName(),Math.floor(Math.random()*9000+1000));
+    return (o&&o.splitFrom?rd(o.splitFrom):Promise.resolve(null)).then(function(or){ return KMDelivery.unloadPatch(id,o,br,or); });
+  }).then(function(u){ if(!u) throw new Error(L3('이미 바뀐 품목입니다. 다시 확인해 주세요.','This item already changed. Please check again.','Este artículo ya cambió. Revise de nuevo.')); return FB.update(FB.ref(FB.db,'shareOrders'),u); })
+  .catch(function(e){ alert('❌ '+(e.message||e)); }).then(function(){ LD_BUSY=false; render(); });
+});
+function leftOf(b,arr,rl){ var o=arr.filter(function(x){ return brNorm(x.branch)===b&&x.status!=='sent'; }).length, r=rl.filter(function(x){ return x.branch===b; }), l=r.filter(function(x){ return x.st!=='shipping'; }).length; return { left:o+l, all:o+r.length }; }
+function leftTxt(n){ return !n.all?'':n.left?L3('남은 '+n.left+' / 전체 '+n.all,n.left+' left of '+n.all,'faltan '+n.left+' de '+n.all):'✅ '+L3('다 실었음','All loaded','Todo cargado'); }
+
+/* 🗺 동선 + 예상 도착 */
+var TRIP={}, TRIP_DAY='', TRIP_OFF=null;
+var STOP_KO={OUT:['라스올라스','Las Olas','Las Olas'],HOLLYWOOD:['할리우드','Hollywood','Hollywood'],PEMBROKE_PINES:['펨브록','Pembroke','Pembroke'],CORAL_SPRINGS:['코럴스프링','Coral Springs','Coral Springs']};
+function stopNm(k){ return L3.apply(null,STOP_KO[k]); }
+function clock(ts){ return new Date(ts).toLocaleTimeString(LANG==='ko'?'ko-KR':LANG==='es'?'es-US':'en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'}); }
+function tripPath(p){ return FB.ref(FB.db,'dispatch/lasolas/trip/'+TRIP_DAY+(p?'/'+p:'')); }
+function subscribeTrip(){ if(!FB) return; var d=KMDelivery.dayKey(Date.now()); if(d===TRIP_DAY&&TRIP_OFF) return; if(TRIP_OFF) TRIP_OFF(); TRIP_DAY=d; TRIP={}; TRIP_OFF=FB.onValue(tripPath(),function(s){ TRIP=s.val()||{}; renderTrip(); },function(e){ TRIP_OFF=null; console.warn('[trip]',e&&e.message); }); }
+function renderTrip(){
+  var el=document.getElementById('tripBox'); if(!el) return; var now=Date.now(), p=KMDelivery.plan(TRIP,now), drv=KMDelivery.canDrive(), out=(TRIP.leave||{}).OUT, h='';
+  var row=function(cls,nm,tx){ return '<div class="ts '+cls+'"><i></i><b>'+nm+'</b><span>'+tx+'</span></div>'; };
+  h+=row(out?'ok':'',stopNm('OUT'),out?L3(clock(out.at)+' 출발','left '+clock(out.at),'salió '+clock(out.at)):L3('출발 전','not left yet','aún no sale'));
+  p.stops.forEach(function(s){ var tx, c='';
+    if(s.arrived){ c='ok'; tx='✅ '+L3(clock(s.arrived)+' 도착','arrived '+clock(s.arrived),'llegó '+clock(s.arrived)); }
+    else if(s.eta){ c=s.driving?'go':''; tx=(s.driving?'🚚 ':'')+(s.driving&&s.eta<=now?L3('곧 도착','arriving soon','llega pronto'):L3('예상 도착 '+clock(s.eta),'ETA '+clock(s.eta),'llega aprox. '+clock(s.eta))); }
+    else tx=L3('출발하면 시간이 나옵니다','time shows after departure','hora al salir');
+    h+=row(c,(KMDelivery.STOPS.indexOf(s.id)+1)+' '+stopNm(s.id),tx); });
+  if(drv){ h+='<div class="tb">';
+    if(p.next){ var nm=stopNm(p.next.stop); h+='<button class="main" onclick="tripStep()">'+(p.next.kind==='leave'?'▶ '+L3(nm+' 출발','Leave '+nm,'Salir de '+nm):'📍 '+L3(nm+' 도착','Arrived at '+nm,'Llegué a '+nm))+'</button>'; }
+    else h+='<b style="flex:1;color:#1b5e20">🎉 '+L3('오늘 배송 끝','All stops done','Entregas terminadas')+'</b>';
+    if(p.started&&p.next) h+='<button onclick="tripLate()">+10'+L3('분 늦음',' min late',' min tarde')+(+TRIP.late?' ('+TRIP.late+')':'')+'</button>';
+    if(KMDelivery.lastStep(TRIP)) h+='<button onclick="tripUndo()">↩</button>';
+    h+='</div>'; }
+  h+='<div class="tn">'+L3('예상 시간 = 구글 지도 운전 시간 + 매장마다 내리는 시간 20분','ETA = Google Maps drive time + 20 min unloading per store','Hora = Google Maps + 20 min de descarga por tienda')+'</div>';
+  el.innerHTML=h;
+}
+var TRIP_BUSY=false;
+function tripSave(u){ if(!FB||TRIP_BUSY) return; TRIP_BUSY=true; subscribeTrip(); FB.update(tripPath(),u).catch(function(e){ alert('❌ '+(e.message||e)); }).then(function(){ TRIP_BUSY=false; renderTrip(); }); }
+function tripStep(){ var n=KMDelivery.plan(TRIP,Date.now()).next, u={}; if(!n) return; u[n.kind+'/'+n.stop]={at:Date.now(),by:meName()}; if(n.kind==='arrive') u.late=null; tripSave(u); }
+function tripLate(){ tripSave({late:(+TRIP.late||0)+10}); }
+function tripUndo(){ var l=KMDelivery.lastStep(TRIP), u={}; if(!l||!confirm(L3('마지막에 누른 것을 되돌릴까요?','Undo the last step?','¿Deshacer el último paso?'))) return; u[l.kind+'/'+l.stop]=null; u.late=null; tripSave(u); }
+
+/* 💬 실시간 채팅 */
+var TALK=[], TALK_ON=false;
+function subscribeTalk(){ if(!FB||TALK_ON) return; TALK_ON=true; FB.onValue(FB.query(FB.ref(FB.db,'chat/messages/'+KMDelivery.ROOM),FB.orderByKey(),FB.limitToLast(120)),function(s){ var v=s.val()||{}; TALK=Object.keys(v).map(function(k){ return v[k]; }).filter(KMDelivery.isTalk).sort(function(a,b){ return a.ts-b.ts; }).slice(-40); renderTalk(); },function(e){ TALK_ON=false; console.warn('[talk]',e&&e.message); }); }
+function renderTalk(){
+  var el=document.getElementById('talkList'); if(!el) return; var my=meName(), end=el.scrollHeight-el.scrollTop-el.clientHeight<60;
+  document.getElementById('talkHd').textContent='💬 '+L3('실시간 채팅 · 누구나','Live chat · everyone','Chat en vivo · todos'); document.getElementById('talkIn').placeholder=L3('메시지 쓰기…','Write a message…','Escriba un mensaje…');
+  document.getElementById('talkSend').textContent=L3('보내기','Send','Enviar'); document.getElementById('talkNeed').textContent='🙋 '+L3('이 물건 필요해요 → 사장님께 바로','We need this → straight to DJ','Necesitamos esto → directo a DJ');
+  el.innerHTML=TALK.length?TALK.map(function(m){ return '<div class="tm'+(m.sender===my?' me':'')+(/^🙋/.test(m.text)?' nd':'')+'"><small>'+esc(m.sender)+' · '+esc(brNorm(m.senderBranch))+' · '+fmtTime(m.ts)+'</small><div>'+esc(m.text)+'</div></div>'; }).join(''):'<div class="tn" style="text-align:center;padding:14px">'+L3('첫 메시지를 남겨 보세요','Write the first message','Escriba el primer mensaje')+'</div>';
+  if(end||!el._did){ el.scrollTop=el.scrollHeight; el._did=true; }
+}
+var TALK_BUSY=false;
+function talkSend(need){
+  var i=document.getElementById('talkIn'), tx=(i.value||'').trim(); if(!tx){ i.focus(); return; } if(TALK_BUSY) return; TALK_BUSY=true;
+  KMDelivery.say(tx,need).then(function(){ i.value=''; document.getElementById('talkList')._did=false; renderTalk();
+    if(need) return KMDelivery.alertOwner('🙋 '+brNorm(meBranch())+': '+tx+'\n🚚 '+L3('지점간 배송','Store Delivery','Entrega entre Tiendas')).then(alertDone); })
+  .catch(function(e){ alert(e.message==='login'?t('mustLogin'):'❌ '+(e.message||e)); }).then(function(){ TALK_BUSY=false; });
+}
+function alertDone(ok){ if(!ok) alert(L3('사장님께 메시지가 가지 않았습니다. 다시 눌러 주세요.','The message did not reach DJ. Please try again.','El mensaje no llegó a DJ. Intente de nuevo.')); }
+setInterval(function(){ if(FB) subscribeTrip(); renderTrip(); },30000);
 function subscribeRoute(){ if(!FB) return; FB.onValue(FB.ref(FB.db,'shareOrders'), function(s){ var v=s.val()||{}; ROUTE_ITEMS=v._items||{}; ROUTE_ROUNDS=v; ROUTE_ERR=false; render(); }, function(e){ console.warn('[route] read fail', e&&e.message); ROUTE_ERR=true; render(); }); }
-function routeStrip(arr,rl){ return '🚚 LAS OLAS'+ROUTE.map(function(b,i){ var n=arr.filter(function(o){ return o.status!=='sent'&&brNorm(o.branch)===b; }).length+rl.filter(function(x){ return x.branch===b; }).length; return ' → <span style="white-space:nowrap">'+(i+1)+' '+b+' <b>('+n+')</b></span>'; }).join('')+(ROUTE_ERR?'<br><span style="color:#b91c1c">⚠️ '+L3('Route 요청을 불러오지 못했어요','Could not load Route requests','No se pudieron cargar los pedidos Route')+'</span>':''); }
+function routeStrip(arr,rl){ return '🚚 LAS OLAS'+ROUTE.map(function(b,i){ var q=leftOf(b,arr,rl), n=q.all&&!q.left?'✅':q.left; return ' → <span style="white-space:nowrap">'+(i+1)+' '+b+' <b>('+n+')</b></span>'; }).join('')+(ROUTE_ERR?'<br><span style="color:#b91c1c">⚠️ '+L3('Route 요청을 불러오지 못했어요','Could not load Route requests','No se pudieron cargar los pedidos Route')+'</span>':''); }
 /* 보고 방 라우팅 — 2026-07-26 수정: 키워드 '평가'가 이름에 '평가' 들어간 모든 방과
    매칭돼 (알파벳순 첫 방인) 베이커리 평가방에 기타 발송 보고가 잘못 꽂히던 버그.
    → chat.html DEFAULT_ROOMS 의 정확한 방 ID 를 1순위로 쓰고, 키워드는 방 ID 가
@@ -283,7 +367,7 @@ function applyLang(){
   document.querySelectorAll('[data-i]').forEach(function(el){ el.textContent=t(el.getAttribute('data-i')); });
   document.querySelectorAll('[data-iph]').forEach(function(el){ el.placeholder=t(el.getAttribute('data-iph')); });
   document.querySelectorAll('.langs button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-lang')===LANG); });
-  render();
+  render(); renderTrip(); renderTalk();
 }
 function setLang(l){ LANG=l; try{ localStorage.setItem('km.lang',l);}catch(e){} applyLang(); }
 
@@ -301,7 +385,7 @@ function submitOrder(){
   var r=FB.push(FB.ref(FB.db,'dispatch/lasolas/orders')); var oid=r.key;
   FB.set(r, order).then(function(){ return pics.reduce(function(p,url){ return p.then(function(){ return pushPhoto(oid,url,'order'); }); }, Promise.resolve()); })
   .then(function(){ if(pics.length) return FB.update(FB.ref(FB.db,'dispatch/lasolas/orders/'+oid), {photoCount:pics.length, lastPhotoAt:Date.now()}); })
-  .then(function(){ PENDING_PICS=[]; renderOrderPics(); busy(false); document.getElementById('fItem').value=''; document.getElementById('fQty').value=''; document.getElementById('fNeed').value=''; document.getElementById('fNote').value=''; toggleForm(false); })
+  .then(function(){ PENDING_PICS=[]; renderOrderPics(); busy(false); document.getElementById('fItem').value=''; document.getElementById('fQty').value=''; document.getElementById('fNeed').value=''; document.getElementById('fNote').value=''; toggleForm(false); return KMDelivery.alertOwner('🛒 '+brNorm(order.branch)+': '+order.item+(order.qty?' ('+order.qty+')':'')+(order.need?' · '+order.need:'')+(order.note?'\n'+order.note:'')).then(alertDone); })
   .catch(function(e){ busy(false); alert('❌ '+(e.message||e)); });
 }
 
@@ -508,7 +592,7 @@ function render(){
   var now=arr.filter(function(o){ return orderRank(o)===0; }), rest=arr.filter(function(o){ return orderRank(o)>0; }), stops=[];
   now.concat(rl).forEach(function(o){ var b=brNorm(o.branch); if(stops.indexOf(b)<0) stops.push(b); });
   stops.sort(function(a,b){ return stopOf(a)-stopOf(b); });
-  list.innerHTML=stops.map(function(b){ return stopHead({branch:b,status:'requested'})+now.filter(function(o){ return brNorm(o.branch)===b; }).map(card).join('')+routeCard(rl.filter(function(x){ return x.branch===b; })); }).join('')+
+  list.innerHTML=stops.map(function(b){ return stopHead({branch:b,status:'requested'},null,leftTxt(leftOf(b,now,rl)))+now.filter(function(o){ return brNorm(o.branch)===b; }).map(card).join('')+routeCard(rl.filter(function(x){ return x.branch===b; })); }).join('')+
     rest.map(function(o,i){ return stopHead(o,rest[i-1])+card(o); }).join('') + (total>SHOW_N
     ? '<button class="a-prog" style="width:100%;padding:12px;margin-top:6px" onclick="showMore()">⬇ '+t('more')+' ('+SHOW_N+'/'+total+')</button>'
     : '');
@@ -551,7 +635,7 @@ function subscribeDeleted(){
 }
 function subscribe(){
   if(!FB) return;
-  subscribeDeleted(); subscribeRoute();
+  subscribeDeleted(); subscribeRoute(); subscribeTrip(); subscribeTalk();
   var node=FB.ref(FB.db,'dispatch/lasolas/orders');
   var q=node;
   try { if(FB.query&&FB.orderByKey&&FB.limitToLast) q=FB.query(node, FB.orderByKey(), FB.limitToLast(300)); } catch(e){}

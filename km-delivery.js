@@ -1,0 +1,89 @@
+/* 🚚 지점간 배송 — 2026-12-22 사장님
+   "실시간 채팅, 나의 동선, 예상 도착 시간, 지점에서 물건이 필요하다고 하면 곧바로 내가 메시지를 받게"
+   · 동선   dispatch/lasolas/trip/{뉴욕 날짜} = { leave:{OUT|지점: {at,by}}, arrive:{지점:{at,by}}, late:분 }
+   · 채팅   chat/messages/dispatch_log (채팅 앱의 '경유 발송 기록' 방과 같은 글 — 자동 기록은 이 화면에서 뺀다)
+   · 알림   요청한 사람 ↔ DJ 1:1 방에 한 줄 → 이미 돌고 있는 chatPush 가 사장님 폰을 울린다 */
+(function(){
+  'use strict';
+  var STOPS = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS'];
+  var DRIVE = { HOLLYWOOD:16, PEMBROKE_PINES:30, CORAL_SPRINGS:35 };   // 구글 지도 12/22 오전 (앞 매장에서 오는 분)
+  var UNLOAD = 20;                                                      // 매장마다 내리는 시간(가정)
+  var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
+  var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
+
+  function dayKey(now){ return new Date(now).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
+  // 각 매장: 도착했으면 실제 시각, 아니면 예상. 출발 전이면 eta 없음.
+  function plan(trip, now){
+    trip = trip || {}; var lv = trip.leave || {}, ar = trip.arrive || {}, late = +trip.late || 0;
+    var t = lv.OUT ? lv.OUT.at : 0, next = lv.OUT ? null : { kind:'leave', stop:'OUT' }, prev = 'OUT';
+    var stops = STOPS.map(function(s, i){
+      var r = { id:s, arrived: ar[s] ? ar[s].at : 0, left: lv[s] ? lv[s].at : 0, eta:0, driving:false };
+      if (r.arrived){ t = r.arrived; }
+      else if (t){
+        if (prev !== 'OUT' && !lv[prev] && ar[prev]) t = Math.max(t, now);          // 아직 앞 매장에 있음
+        r.driving = !!lv[prev]; r.eta = t + DRIVE[s] * MIN;
+        if (r.driving) r.eta = Math.max(r.eta + late * MIN, now);                     // 이미 지났으면 '곧 도착'
+        t = r.eta;
+      }
+      if (!next && !r.arrived) next = { kind:'arrive', stop:s };
+      if (!next && !r.left && i < STOPS.length - 1) next = { kind:'leave', stop:s };
+      if (t) t = r.left ? r.left : (r.arrived ? Math.max(r.arrived + UNLOAD * MIN, now) : t + UNLOAD * MIN);
+      prev = s; return r;
+    });
+    return { stops:stops, next:next, started:!!lv.OUT, done: !!lv.OUT && !next };
+  }
+  // 마지막에 누른 것 (되돌리기용)
+  function lastStep(trip){
+    var best = null; ['leave','arrive'].forEach(function(k){ var o = (trip || {})[k] || {}; Object.keys(o).forEach(function(s){ if (o[s] && (!best || o[s].at > best.at)) best = { kind:k, stop:s, at:o[s].at }; }); });
+    return best;
+  }
+
+  // ── 🚚 실었음: 회차 전체가 아니라 그 매장 몫만 트럭에. 다른 매장 몫이 남아 있으면 그 매장 것만 새 회차로 떼어 낸다
+  //    → Route 화면·공동 오더 앱은 고치지 않아도 그대로 '배송 중' · Received 로 이어진다
+  function isHub(b){ return /^LAS[_ ]?OLAS$/i.test(b); }
+  function loadPatch(id, o, b, now, by, rnd){
+    var u = {}, w = o && (o.wants || {})[b];
+    if (!w || !(+w.qty > 0) || (o.received || {})[b] || (o.status !== 'open' && o.status !== 'ordered')) return null;
+    var others = Object.keys(o.wants).filter(function(x){ return x !== b && !isHub(x) && +(o.wants[x] || {}).qty > 0 && !(o.received || {})[x]; });
+    if (!others.length){ u[id + '/status'] = 'shipping'; u[id + '/arrivedBy'] = by; u[id + '/arrivedAt'] = now; u[id + '/loadPrev'] = o.status; return u; }
+    var c = JSON.parse(JSON.stringify(o)); delete c.received; delete c.orderCs; c.wants = {}; c.wants[b] = w;
+    c.confirmed = {}; if ((o.confirmed || {})[b]) c.confirmed[b] = o.confirmed[b];
+    c.status = 'shipping'; c.arrivedBy = by; c.arrivedAt = now; c.loadPrev = o.status; c.splitFrom = id;
+    u['s' + now + '_' + rnd] = c; u[id + '/wants/' + b] = null; u[id + '/confirmed/' + b] = null;
+    return u;
+  }
+  function unloadPatch(id, o, b, origin){
+    var u = {}; if (!o || o.status !== 'shipping' || !o.loadPrev || (o.received || {})[b]) return null;
+    if (o.splitFrom && origin && origin.status === o.loadPrev && !(origin.wants || {})[b]){
+      u[o.splitFrom + '/wants/' + b] = o.wants[b]; if ((o.confirmed || {})[b]) u[o.splitFrom + '/confirmed/' + b] = o.confirmed[b]; u[id] = null; return u;
+    }
+    u[id + '/status'] = o.loadPrev; u[id + '/loadPrev'] = null; u[id + '/arrivedBy'] = null; u[id + '/arrivedAt'] = null; return u;
+  }
+
+  function me(){ try { return JSON.parse(localStorage.getItem('chat.me') || 'null') || {}; } catch(e){ return {}; } }
+  function norm(s){ return String(s || '').trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_가-힣]/g, '').toUpperCase(); }
+  function canDrive(m){ m = m || me(); var n = String(m.name || '').replace(/\s+/g, '').toUpperCase(), r = String(m.role || '').trim().toUpperCase();
+    return /^(OWNER|EXECUTIVE)$/.test(r) || n === 'KWANGHONOH' || n === '노광호' || (isHub(m.branch || '') && /MANAGER|SUPERVISOR|ASST|GERENTE|매니저|점장/.test(r)); }
+  function put(path, method, body){ return fetch(DB + '/' + path + '.json', { method:method, headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) }).then(function(r){ if (!r.ok) throw new Error(r.status); return r; }); }
+  function msg(text, meta){ var m = me(), ts = Date.now(); return { id:'m' + ts + Math.floor(Math.random() * 900), v:{ sender:m.name, senderBranch:m.branch || '', senderRole:m.role || '', isManager:!!m.isManager, color:'#1b5e20', text:text, ts:ts, photos:[], files:[], meta:meta || {} } }; }
+  function dmRoom(name){ return 'dm__' + [norm(name), norm(OWNER)].sort().join('__'); }
+  // 사장님께 바로 한 줄. 성공하면 true
+  function alertOwner(text){
+    var m = me(); if (!m.name || !norm(m.name) || norm(m.name) === norm(OWNER)) return Promise.resolve(true);
+    var room = dmRoom(m.name), x = msg(text, { kind:'delivery_need' });
+    return fetch(DB + '/chat/rooms/' + room + '.json', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(old){
+      var p = { lastMsg:text.split('\n')[0].slice(0, 40), lastTs:x.v.ts, lastSender:m.name };
+      if (!old) { p.name = OWNER; p.private = true; p.members = [m.name, OWNER]; p.created = x.v.ts; }
+      return put('chat/rooms/' + room, 'PATCH', p);
+    }).then(function(){ return put('chat/messages/' + room + '/' + x.id, 'PUT', x.v); }).then(function(){ return true; }, function(e){ console.warn('[delivery alert]', e); return false; });
+  }
+  function isTalk(m){ return !!m && !m.deleted && !!String(m.text || '').trim() && !/^🚚 \[/.test(m.text); }
+  function say(text, need){
+    var m = me(); if (!m.name) return Promise.reject(new Error('login'));
+    var x = msg((need ? '🙋 ' : '') + text, { kind: need ? 'delivery_need' : 'delivery_talk' });
+    return put('chat/messages/' + ROOM + '/' + x.id, 'PUT', x.v).then(function(){
+      put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
+    });
+  }
+  window.KMDelivery = { STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, isTalk:isTalk, say:say, dmRoom:dmRoom };
+})();
