@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_22_logistics';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
+    var BUST = 'chat_2026_12_22_drafts';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -1788,7 +1788,7 @@ function openHRInquiryModal(){
     }
     return;
   }
-  document.getElementById('hrMessage').value = '';
+  document.getElementById('hrMessage').value = getDraft('hrform');   // ✍️ 쓰던 건의 이어쓰기
   document.getElementById('hrAnonymous').checked = false;
   HR_ATTACH = [];
   renderHRPreviews();
@@ -1853,6 +1853,7 @@ async function submitHRInquiry(){
       method:'PATCH', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ lastMsg: '📨 New HR inquiry', lastTs: ts })
     }).catch(()=>{});
+    setDraft('hrform', '');
     HR_ATTACH = [];
     renderHRPreviews();
     hideStatus();
@@ -2393,6 +2394,7 @@ function openRoom(id){
   localStorage.setItem('chat.activeRoom', id);
   try { updateHrPersonaChatBtn(); } catch(e){}   // 🎭 방마다 기본 명의가 달라 방 확정 후 다시 갱신
   // 이 방을 마지막으로 본 시각 기록 — 안 읽은 메시지 카운트의 기준
+  const _prevOpen = window.__kmRoomOpen;
   window.__kmRoomOpen = id;   // 🔔 실제로 화면에 연 방 (ACTIVE_ROOM 은 새로고침 때 복원만 되고 안 열린 채일 수 있다)
   setLastVisit(id);
   if (ROOMS[id]) ROOMS[id].unread = 0;
@@ -2450,6 +2452,12 @@ function openRoom(id){
   // the input prompts the user to pick a name (instead of vanishing).
   document.getElementById('composer').style.display = '';
   const input = document.getElementById('msgInput');
+  // ✍️ 방마다 쓰던 글 이어쓰기 — 전에는 A방에서 쓰던 글이 B방 입력창에 그대로 남아 있었다
+  if (_prevOpen !== id) {
+    if (_prevOpen && input.value.trim()) setDraft(_prevOpen, input.value);
+    input.value = getDraft(id);
+    try { autoGrow(input); } catch(_){}
+  }
   const phNoMe = {ko:'메시지 보내려면 우측 상단 "이름 선택"을 먼저 눌러주세요', en:'Select your name (top right) to send messages', es:'Selecciona tu nombre (arriba a la derecha) para enviar'};
   if (!me) input.placeholder = phNoMe[LANG] || phNoMe.ko;
   else input.placeholder = (CHAT_T.msg_ph && CHAT_T.msg_ph[LANG]) || '메시지 입력…';
@@ -3739,6 +3747,7 @@ function renderMessages(){
       if (t) { try { t.focus({preventScroll:true}); } catch(_) { t.focus(); } try { t.setSelectionRange(_dSelS, _dSelE); } catch(_){} }
     }
   } catch(_){}
+  restoreReplyDrafts(cont);
   if (window.__kmPinBottom || wasNearBottom) cont.scrollTop = cont.scrollHeight;
   else cont.scrollTop = prevScrollTop;
   _kmTryResumeScroll(cont);   // 📍 버전 업데이트 리로드 후 보던 자리 복귀 (1회)
@@ -4086,6 +4095,32 @@ window.openExpModal = openExpModal;
 window.closeExpModal = closeExpModal;
 
 // ============ COMPOSER ============
+// ✍️ 2026-12-22 사장님 "모든 메세지가 작성 중에는 (자동 저장돼서) 바로 이어서 할 수 있어야지"
+//   방·답글·편집·HR 건의마다 따로 저장. 앱을 나갔다 오거나 새로고침돼도 그 자리에 그대로. 보내면 지운다.
+//   HR·급여 방 글은 공용 기기에 남지 않게 sessionStorage(창을 닫으면 사라짐)에만 둔다.
+function _draftStore(slot){ return /^(hr_inquiries|payroll|hrform)(\.|$)/.test(slot) ? sessionStorage : localStorage; }
+function _draftKey(slot){ return 'chat.draft.' + normName((me && me.name) || '') + '.' + slot; }
+function getDraft(slot){ try { return _draftStore(slot).getItem(_draftKey(slot)) || ''; } catch(_){ return ''; } }
+function setDraft(slot, v){
+  try { if (v && v.trim()) _draftStore(slot).setItem(_draftKey(slot), v); else _draftStore(slot).removeItem(_draftKey(slot)); } catch(_){}
+}
+function restoreReplyDrafts(root){
+  try {
+    if (!ACTIVE_ROOM) return;
+    (root || document).querySelectorAll('.reply-input textarea').forEach(t => {
+      if (t.value || !(t.id || '').startsWith('reply-')) return;
+      const d = getDraft(ACTIVE_ROOM + '.r.' + t.id.slice(6));
+      if (d) { t.value = d; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+    });
+  } catch(_){}
+}
+document.addEventListener('input', e => {
+  const t = e.target; if (!t || t.tagName !== 'TEXTAREA') return;
+  if (t.id === 'hrMessage') { setDraft('hrform', t.value); return; }
+  if (t.dataset && t.dataset.draft) { setDraft(t.dataset.draft, t.value); return; }   // 글·답글 편집 창
+  if (t.id === 'msgInput') { if (window.__kmRoomOpen) setDraft(window.__kmRoomOpen, t.value); return; }
+  if (t.closest('.reply-input') && (t.id || '').startsWith('reply-') && ACTIVE_ROOM) setDraft(ACTIVE_ROOM + '.r.' + t.id.slice(6), t.value);
+});
 function autoGrow(t){
   t.style.height = 'auto';
   t.style.height = Math.min(t.scrollHeight, 120) + 'px';
@@ -4538,6 +4573,8 @@ async function sendMessage(){
   const _mi = document.getElementById('msgInput');
   _mi.value = '';
   _mi.style.height = 'auto';
+  const _draftRoom = ACTIVE_ROOM;
+  setDraft(_draftRoom, '');
 
   const ts = Date.now();
   const msgId = 'm' + ts + Math.floor(Math.random()*900);
@@ -4638,7 +4675,9 @@ async function sendMessage(){
     showStatus('❌ 전송 실패 (' + stage + '): ' + detail.slice(0, 80));
     setTimeout(hideStatus, 6000);
     // ATTACH 보존 — 사용자가 다시 시도 가능 (success path 만 ATTACH 비움)
-    if (_mi && !_mi.value) _mi.value = text;   // 실패 시 쓰던 글 복구
+    // 실패 시 쓰던 글 복구 — 그 사이 다른 방으로 갔으면 원래 방 초안으로만 돌려놓는다
+    if (!getDraft(_draftRoom)) setDraft(_draftRoom, text);
+    if (_mi && !_mi.value && window.__kmRoomOpen === _draftRoom) _mi.value = text;
     alert('전송 실패\n\n단계: ' + stage + '\n방: ' + room + '\n사용자: ' + sender + '\n오류: ' + detail + '\n\n사진은 보존됩니다. 다시 시도하거나 캐시 새로고침 후 시도하세요.');
   } finally {
     sendBtn.disabled = false;
@@ -4797,6 +4836,8 @@ async function sendReply(parentMsgId){
   //   복원 → 이후의 inp.value='' 는 이미 교체된 옛 엘리먼트만 비움. 캡처 즉시 비우고 실패 시 복구.
   inp.value = '';
   inp.style.height = 'auto';
+  const _rSlot = ACTIVE_ROOM + '.r.' + parentMsgId;
+  setDraft(_rSlot, '');
   const ts = Date.now();
   const replyId = 'r' + ts + Math.floor(Math.random()*900);
   const _hr2 = hrSender();
@@ -4818,9 +4859,10 @@ async function sendReply(parentMsgId){
       }
       hideStatus();
     }
-    await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${parentMsgId}/replies/${replyId}.json`, {
+    const _rr = await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${parentMsgId}/replies/${replyId}.json`, {
       method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(reply)
     });
+    if (!_rr.ok) throw new Error('HTTP ' + _rr.status);   // 저장이 거절됐는데 보낸 것처럼 보이고 글이 없어지지 않게
     const inpNow = document.getElementById('reply-' + parentMsgId);
     if (inpNow) { inpNow.value = ''; inpNow.style.height = 'auto'; }
     delete REPLY_ATTACH[parentMsgId];
@@ -4844,6 +4886,7 @@ async function sendReply(parentMsgId){
     } catch(_){}
   } catch(e){
     hideStatus();
+    if (!getDraft(_rSlot)) setDraft(_rSlot, text);
     const inpFail = document.getElementById('reply-' + parentMsgId);
     if (inpFail && !inpFail.value) inpFail.value = text;   // 실패 시 쓰던 글 복구
     alert('답글 전송 실패: ' + (e.message||''));
@@ -5194,6 +5237,7 @@ function _patchMsgReplies(m){
     tog.replaceWith(frag);
     const newInp = document.getElementById('reply-' + m.id);
     if (newInp && oldVal) newInp.value = oldVal;
+    restoreReplyDrafts(row);
     if (newInp && hadFocus) { try { newInp.focus({preventScroll:true}); } catch(_) { newInp.focus(); } try { newInp.setSelectionRange(selS, selE); } catch(_){} }
     // 새로 들어온 답글 사진(base64 placeholder) lazy load 연결
     try { applyHugePhotos(document.getElementById('msgs')); } catch(_){}
@@ -5379,18 +5423,22 @@ async function editMessage(msgId){
   `;
   document.body.appendChild(ov);
   const ta = ov.querySelector('#__editMsgTa');
+  ta.dataset.draft = ACTIVE_ROOM + '.e.' + msgId;
+  { const _d = getDraft(ta.dataset.draft); if (_d) ta.value = _d; }
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
-  ov.querySelector('#__editMsgCancel').onclick = () => ov.remove();
-  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  ov.querySelector('#__editMsgCancel').onclick = () => { setDraft(ta.dataset.draft, ''); ov.remove(); };
+  // ✍️ 바깥을 눌러도 닫히지 않음(글자 선택하다 닫히던 문제) + 고치던 글 자동 저장
   ov.querySelector('#__editMsgSave').onclick = async () => {
     const newText = ta.value;
-    if (newText.trim() === (m.text || '').trim()) { ov.remove(); return; }
+    if (newText.trim() === (m.text || '').trim()) { setDraft(ta.dataset.draft, ''); ov.remove(); return; }
     try {
-      await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${msgId}.json`, {
+      const _er = await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${msgId}.json`, {
         method:'PATCH', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ text: newText, editedAt: Date.now() })
       });
+      if (!_er.ok) throw new Error('HTTP ' + _er.status);
+      setDraft(ta.dataset.draft, '');
       // 마지막 메시지였으면 룸 미리보기도 갱신
       const r = ROOMS[ACTIVE_ROOM];
       if (r && r.lastTs === m.ts) {
@@ -5445,18 +5493,22 @@ async function editReply(parentMsgId, replyId){
   `;
   document.body.appendChild(ov);
   const ta = ov.querySelector('#__editReplyTa');
+  ta.dataset.draft = ACTIVE_ROOM + '.e.' + parentMsgId + '.' + replyId;
+  { const _d = getDraft(ta.dataset.draft); if (_d) ta.value = _d; }
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
-  ov.querySelector('#__editReplyCancel').onclick = () => ov.remove();
-  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  ov.querySelector('#__editReplyCancel').onclick = () => { setDraft(ta.dataset.draft, ''); ov.remove(); };
+  // ✍️ 바깥을 눌러도 닫히지 않음 + 고치던 글 자동 저장
   ov.querySelector('#__editReplySave').onclick = async () => {
     const newText = ta.value;
-    if (newText.trim() === (r.text || '').trim()) { ov.remove(); return; }
+    if (newText.trim() === (r.text || '').trim()) { setDraft(ta.dataset.draft, ''); ov.remove(); return; }
     try {
-      await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${parentMsgId}/replies/${replyId}.json`, {
+      const _er = await fetch(`${FB_DB_URL}/chat/messages/${ACTIVE_ROOM}/${parentMsgId}/replies/${replyId}.json`, {
         method:'PATCH', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ text: newText, editedAt: Date.now() })
       });
+      if (!_er.ok) throw new Error('HTTP ' + _er.status);
+      setDraft(ta.dataset.draft, '');
       r.text = newText;
       r.editedAt = Date.now();
       try { renderMessages(); } catch(_){}
@@ -5657,7 +5709,7 @@ function linkifyText(s){
   });
 }
 function closeOverlay(id){ document.getElementById(id).classList.remove('show'); }
-document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) o.classList.remove('show'); }));
+document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o && o.id !== 'hrOverlay') o.classList.remove('show'); }));
 
 // expose
 window.openMeModal = openMeModal;
