@@ -62,5 +62,9 @@ assert(!K.isTalk({text:'🚚 [발송완료] x'})); assert(K.isTalk({text:'hola'}
   assert.equal(I.last(pv,' KIMCHI','EA'),2); assert.equal(I.last(pv,'Kimchi','BOX'),''); assert.equal(I.total([P('x',1.1,1.1)]),1.21); assert.equal(I.price('$1,234.50'),'1234.50'); assert.equal(I.price('1,5'),'1.5'); assert.equal(I.usd(1234567.5),'$1,234,567.50'); assert.equal(I.check({...ok,lines:[P('a',1,'abc')]}),'price'); assert.equal(I.check({...ok,lines:[P('a',1,'')]}),'');
   assert.equal(J(I.sum(pv)).find(r=>r.n==='Kimchi').amt,3.45); assert(I.csv(pv).includes('"EA",1.15,3.45'));
   assert.equal(I.newNo('2026-12-22','PEMBROKE PINES',['SD-261222-PP-1']),'SD-261222-PP-2'); const x=I.csv(vs); assert(!x.includes('99')&&x.includes('"\'=x"')&&x.split('\r\n').length===5); }
+ { const Q=c.window.KMPos, J=x=>JSON.parse(JSON.stringify(x));
+  assert.deepEqual(J(Q.codes('8935360700715')),['8935360700715','893536070071']); assert.deepEqual(J(Q.codes('0049000055436')),['049000055436','04900005543','0049000055436','4900005543']); assert(J(Q.codes('18935360700712')).includes('8935360700715')); assert(J(Q.codes('04252614')).includes('042100005264'));
+  assert.deepEqual(J(Q.scale('207087105995')),{c:'7087',t:5.99}); assert.equal(Q.scale('209914512345').t,12.34); assert.equal(Q.scale('209914123455').t,123.45); assert.equal(Q.scale('8935360700715'),null);
+  assert.deepEqual(J(Q.buildCodes([{NAME:'A',CODE:'9914'},{NAME:'B',CODE:'X1'},{NAME:'C',CODE:'8935360700715'}])),{9914:0,'8935360700715':2}); }
  console.log('🎉 전부 통과');
 })().catch(x=>{console.error(x);process.exit(1);});

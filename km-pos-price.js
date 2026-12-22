@@ -24,12 +24,36 @@
     q.catch(function(){ delete MEM[k]; delete MEM['d|' + br]; }); return q;
   }
   function build(rows, mains){ var o = {}; rows.forEach(function(x, i){ if (!x || !nn(x.NAME) || !(+x.PRICE > 0)) return; var k = key(x.NAME), c = code(x), m = mains[nn(x.NAME)] === c; (o[k] = o[k] || [])[m ? 'unshift' : 'push']((m ? '*' : '') + i); }); Object.keys(o).forEach(function(k){ o[k] = o[k].slice(0, 8).join(','); }); return o; }
+  // 📷 바코드 → 상품. POS 코드는 끝 확인숫자가 있는 것·없는 것이 섞여 있어 둘 다 찾는다
+  function chk(s){ for (var t = 0, i = 0; i < s.length; i++) t += +s.charAt(s.length - 1 - i) * (i % 2 ? 1 : 3); return String((10 - t % 10) % 10); }
+  function codes(s){ s = String(s).replace(/\D/g, ''); if (s.length === 13 && s.charAt(0) === '0') s = s.slice(1); var o = [s];
+    if (s.length === 14) { o.push(s.slice(0, 13)); codes(s.slice(1, 13) + chk(s.slice(1, 13))).forEach(function(c){ o.push(c); }); }
+    else if (s.length === 13) o.push(s.slice(0, 12));
+    else if (s.length === 12) { o.push(s.slice(0, 11), '0' + s); if (s.charAt(0) === '0') o.push(s.slice(1, 11)); }
+    else if (s.length === 8) { o.push(s.slice(0, 7)); if (/^[01]/.test(s)) { var d = s.slice(1, 7), e = d.charAt(5), b = s.charAt(0) + (e < 3 ? d.slice(0, 2) + e + '0000' + d.slice(2, 5) : e === '3' ? d.slice(0, 3) + '00000' + d.slice(3, 5) : e === '4' ? d.slice(0, 4) + '00000' + d.charAt(4) : d.slice(0, 5) + '0000' + e); if (chk(b) === s.charAt(7)) o = o.concat(codes(b + s.charAt(7))); } }
+    return o.filter(function(c, i, a){ return a.indexOf(c) === i; }); }
+  // 저울 라벨(고기·생선): 2 + 상품 5자리 + 확인 1 + 금액 4 + 확인 1. 금액이 100달러를 넘으면 금액 5자리
+  function scale(s){ s = String(s); if (s.length === 13 && s.charAt(0) === '0') s = s.slice(1); if (!/^2\d{11}$/.test(s)) return null; var p = s.slice(7, 11), t = function(d){ d = d * 2; return (d - Math.floor(d / 10)) % 10; }, f = (+p.charAt(3)) * 5, v = (t(+p.charAt(0)) + t(+p.charAt(1)) + +p.charAt(2) * 3 + (f - Math.floor(f / 10))) * 3 % 10; return { c:String(+s.slice(1, 6)), t:(v === +s.charAt(6) || +s.charAt(6) > 3 ? +p : +s.slice(6, 11)) / 100 }; }
+  function buildCodes(rows){ var o = {}; rows.forEach(function(x, i){ var c = x && code(x); if (c && /^\d{4,14}$/.test(c) && nn(x.NAME) && o[c] === undefined) o[c] = i; }); return o; }
+  function rowC(br, c){ return get('dispatch/posIdx/b/' + c + '.json').then(function(i){ if (i == null) return null; return get('products/' + br + '/rows/' + i + '.json').then(function(x){ if (x && code(x) === c) return x; return get('products/' + br + '/rows.json?orderBy=%22%24key%22&startAt=%22' + Math.max(0, i - 150) + '%22&endAt=%22' + (i + 150) + '%22').then(function(o){ return Object.keys(o || {}).map(function(k){ return o[k]; }).filter(function(y){ return y && code(y) === c; })[0] || null; }); }); }); }
+  // → { n, c, p, u, d, qty?, box?, many? } · null(POS 에 없음)
+  function scan(s, store){
+    var br = branch(store), L = codes(s), w = scale(s); s = String(s).replace(/\D/g, ''); if (!s || !br) return Promise.resolve(null);
+    var d = MEM['d|' + br] = MEM['d|' + br] || get('products/' + br + '/date.json'); d.catch(function(){ delete MEM['d|' + br]; });
+    return Promise.all(L.map(function(c){ return rowC(br, c); }).concat(w ? [rowC(br, w.c)] : [])).then(function(a){ var sr = w ? a.pop() : null, f = a.filter(Boolean), x = f[0];
+      return d.then(function(day){ var r;
+        if (!x) { if (!sr) return null; var u = unit(sr), p = +sr.PRICE; r = { n:sr.NAME.trim(), c:w.c, u:u, d:day || '' }; if (u === 'LB' && p > 0) { r.p = p; r.qty = Math.round(w.t / p * 1000) / 1000; } else { r.u = 'EA'; r.p = w.t; r.qty = 1; } return r; }
+        r = { n:x.NAME.trim(), c:code(x), u:unit(x), d:day || '' }; if (s.length === 14 && s.charAt(0) !== '0' && a.indexOf(x) > 1) r.box = 1;
+        var ps = f.filter(function(y){ return nn(y.NAME) === nn(x.NAME) && +y.PRICE > 0; }).map(function(y){ return +y.PRICE; }).filter(function(p, i, z){ return z.indexOf(p) === i; }).sort(function(m, n){ return m - n; });
+        if (!ps.length) return r; if (ps.length === 1) { r.p = ps[0]; return r; }
+        return price(x.NAME, store).then(function(q){ if (q && q.p && ps.indexOf(q.p) >= 0) r.p = q.p; else r.many = ps; return r; }); }); });
+  }
   // PC 화면에서만: 상품표가 새로 올라왔으면 찾아보기를 다시 만든다 (10MB)
   function reindex(force){
-    return Promise.all([get('dispatch/posIdx/ts.json'), get('products/HOLLYWOOD/timestamp.json')]).then(function(t){ if (!t[1] || (!force && t[0] === t[1])) return 'same';
+    return Promise.all([get('dispatch/posIdx/ts.json'), get('products/HOLLYWOOD/timestamp.json'), get('dispatch/posIdx/v.json')]).then(function(t){ if (!t[1] || (!force && t[0] === t[1] && t[2] === 2)) return 'same';
       return Promise.all([get('products/HOLLYWOOD/rows.json'), fetch('./planogram-std/data/index.json').then(function(r){ return r.json(); }).then(function(j){ return Promise.all(j.categories.map(function(c){ return fetch('./planogram-std/data/' + c.key + '.json').then(function(r){ return r.json(); }); })); })]).then(function(a){
         var best = {}, mains = {}; a[1].forEach(function(j){ j.sections.forEach(function(s){ s.shelves.forEach(function(r){ r.forEach(function(x){ var n = nn(x.n); if (!best[n] || x.q > best[n]) { best[n] = x.q || 1; mains[n] = String(x.c).replace(/^=/, ''); } }); }); }); });
         var R = Array.isArray(a[0]) ? a[0] : (function(o){ var z = []; Object.keys(o || {}).forEach(function(k){ z[+k] = o[k]; }); return z; })(a[0]), n = build(R, mains), c = Object.keys(n).length; if (c < 5000) throw new Error('too few ' + c);
-        return fetch(DB + 'dispatch/posIdx.json', { method:'PUT', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ts:t[1], n:n }) }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return 'built ' + c; }); }); }); }
-  window.KMPos = { price:price, pick:pick, unit:unit, key:key, build:build, reindex:reindex };
+        return fetch(DB + 'dispatch/posIdx.json', { method:'PUT', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ts:t[1], v:2, n:n, b:buildCodes(R) }) }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return 'built ' + c; }); }); }); }
+  window.KMPos = { price:price, pick:pick, unit:unit, key:key, build:build, reindex:reindex, codes:codes, scale:scale, buildCodes:buildCodes, scan:scan };
 })();
