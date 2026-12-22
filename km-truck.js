@@ -96,7 +96,7 @@
     $('tkCart').innerHTML = CART.map(function(c, i){ return '<div class="tkr">' + pic(c, 'tkp') + '<div class="tkn">' + (c.own ? '<input class="tki" data-nm="' + i + '" value="' + esc(c.item) + '" placeholder="' + L3('이름 (선택)','Name (optional)','Nombre (opcional)') + '">' : '<b>' + nm(c) + '</b>') + '</div><div class="tkc"><button data-q="-1" data-i="' + i + '">−</button><input inputmode="decimal" data-qv="' + i + '" value="' + esc(c.qty) + '"><button data-q="1" data-i="' + i + '">+</button><button class="u" data-u="' + i + '">' + c.unit + '</button></div></div>'; }).join('');
     var b = $('tkSend'); b.style.display = CART.length ? '' : 'none'; b.disabled = BUSY; b.textContent = BUSY ? '…' : '🚚 ' + L3(CART.length + '개 요청 보내기','Send ' + CART.length + (CART.length > 1 ? ' items' : ' item'),'Enviar ' + CART.length); keep();
   }
-  function loadAll(){ if (loadAll.on) return; loadAll.on = true; fetch('./km-truck-all.json?v=1').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(j){ FULL = j; }, function(){ FULL = []; loadAll.on = false; }).then(grid); }
+  function loadAll(cb){ if (typeof cb === 'function') loadAll.cb = cb; if (loadAll.on) return; loadAll.on = true; fetch('./km-truck-all.json?v=1').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(j){ FULL = j; }, function(){ FULL = []; loadAll.on = false; }).then(function(){ grid(); if (loadAll.cb) loadAll.cb(); }); }
   function add(x){ var f = null; CART.forEach(function(c){ if (c.item === x[0] && c.img === x[2] && !c.own) f = c; }); if (f) f.qty = (+f.qty || 0) + 1; else CART.push({ item:x[0], ko:x[1] || '', img:x[2] || '', qty:1, unit:'EA' }); $('tkFind').value = ''; grid(); cart(); }
   function send(){
     if (BUSY) return; var q = $('tkFind').value.trim(), l = CART[CART.length - 1];
@@ -161,6 +161,7 @@
     w.document.write('<meta charset="utf-8"><title>Store Delivery</title><style>body{font-family:Arial,"Malgun Gothic",sans-serif}h2{font-size:17px;margin:14px 0 4px}table{width:100%;border-collapse:collapse}td{border:1px solid #999;padding:4px 7px;font-size:15px;font-weight:700}.c{width:26px;font-size:20px}.i{width:54px}.im{width:48px;height:48px;object-fit:contain}.q{width:90px;text-align:right}tr{page-break-inside:avoid}</style>' + h); w.document.close(); setTimeout(function(){ try { w.print(); } catch(e){} }, 700);
   };
   var OFF = null;
+  window.KMTruck.ui = { pic:pic, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
   window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
