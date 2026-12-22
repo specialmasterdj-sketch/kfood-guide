@@ -139,7 +139,7 @@
     { ic: '🍱', lbl: { ko:'K-Food 가이드',  en:'K-Food Guide',     es:'Guía K-Food' },          href: 'https://specialmasterdj-sketch.github.io/kfood-guide/', target: '_blank' },
 
     { sec: { ko:'기타', en:'Other', es:'Otros' } },
-    { ic: '🚚', lbl: { ko:'물류 (채팅으로 이전)', en:'Logistics → Chat', es:'Logística → Chat' }, href: './chat.html#need_overstock' },
+    { ic: '🚚', lbl: { ko:'물류 (채팅으로 이전)', en:'Logistics → Chat', es:'Logística → Chat' }, href: './chat.html?room=need_overstock' },
     { ic: '🛒', lbl: { ko:'쇼핑',          en:'Shopping',  es:'Compras' },   href: 'https://specialmasterdj-sketch.github.io/kimchi-shop/', target: '_blank' },
     { ic: '📋', lbl: { ko:'플래노그램',    en:'Planogram', es:'Planograma' }, href: './planogram-core.html' },
     { ic: '🏪', lbl: { ko:'Floor Plan',    en:'Floor Plan', es:'Plano de Tienda' }, href: './floorplan/' },
@@ -323,7 +323,9 @@
       const hereList = (location.search.match(/[?&]list=([^&]+)/) || [])[1] || '';
       const hrefTop = (((it.href || '').split('?')[1] || '').match(/(?:^|&)top=([^&]+)/) || [])[1] || '';
       const hereTop = (location.search.match(/[?&]top=([^&]+)/) || [])[1] || '';
-      const isActive = hrefFile && here === hrefFile && (hrefList ? hrefList[1] : '') === hereList && hrefTop === hereTop;   // top500.html?list=… 세 메뉴 구분
+      const hrefRoom = (((it.href || '').split('?')[1] || '').match(/(?:^|&)room=([^&]+)/) || [])[1] || '';
+      const hereRoom = (location.search.match(/[?&]room=([^&]+)/) || [])[1] || '';
+      const isActive = hrefFile && here === hrefFile && (!hrefRoom || hrefRoom === hereRoom) && (hrefList ? hrefList[1] : '') === hereList && hrefTop === hereTop;   // top500.html?list=… 세 메뉴 구분
       const tgt = it.target ? ` target="${it.target}"` : '';
       const hl = it.highlight ? ' style="font-weight:800;color:#1a5c3a"' : '';
       const cls = [];

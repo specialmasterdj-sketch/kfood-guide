@@ -8,14 +8,14 @@
 <link rel="icon" href="./pwa-assets/icon-192.png" type="image/png">
 <script>
 (function(){
-  var BUST='dispatch_2026_09_26_v11';
+  var BUST='dispatch_lo_2026_12_22_route';
   try{
     var KEY='dispatch-lo.bust'; if(localStorage.getItem(KEY)!==BUST) localStorage.setItem(KEY,BUST);
     var last=Date.now();
     ['pointerdown','keydown','touchstart','wheel'].forEach(function(ev){ window.addEventListener(ev,function(){last=Date.now();},{passive:true,capture:true}); });
     function busyNow(){ try{ var el=document.activeElement; if(el&&(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&el.type!=='file')))return true; if(Date.now()-last<120000)return true; }catch(e){} return false; }
     var pend=null; function apply(){ if(!pend)return; if(busyNow()){setTimeout(apply,60000);return;} try{localStorage.setItem(KEY,pend);}catch(e){} location.reload(); }
-    setInterval(function(){ fetch('./dispatch.html?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.text();}).then(function(t){ var m=t.match(/var BUST='([^']+)'/); if(m&&m[1]!==BUST&&m[1]!==pend){pend=m[1];apply();} }).catch(function(){}); }, 5*60*1000);
+    setInterval(function(){ fetch('./dispatch-lasolas.html?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.text();}).then(function(t){ var m=t.match(/var BUST='([^']+)'/); if(m&&m[1]!==BUST&&m[1]!==pend){pend=m[1];apply();} }).catch(function(){}); }, 5*60*1000);
   }catch(e){}
 })();
 </script>
@@ -183,6 +183,8 @@
     </div>
   </div>
 
+  <div id="routeStrip" style="background:#e8f5e9;border:1px solid #a5d6a7;color:#1b5e20;border-radius:12px;padding:11px 13px;margin:0 0 12px;font-weight:700;line-height:1.6">🚚 LAS OLAS → HOLLYWOOD → PEMBROKE PINES → CORAL SPRINGS</div>
+
   <div class="stats" id="stats">
     <div class="stat s-all"><div class="n" id="st-all">0</div><div class="l" data-i="fAll">전체</div></div>
     <div class="stat s-requested"><div class="n" id="st-requested">0</div><div class="l" data-i="fReq">요청됨</div></div>
@@ -215,7 +217,15 @@ var FB=null, ORDERS={}, DELETED={}, FILTER='all', LANG='ko', PICK_TYPE='meat';
 // 폰에서 한 번에 그리는 건수 — 730건을 통째로 그리면 화면이 멎는다 (2026-09-20)
 var SHOW_STEP=50, SHOW_N=50, LOAD_STATE='loading', SUB_TRIES=0;
 var PHOTO_TARGET=null, PHOTO_STAGE='send', PENDING_PICS=[], LB_PICS=[], LB_I=0;
-var BRANCHES=['LAS OLAS','HOLLYWOOD','MIAMI','CORAL SPRINGS','PEMBROKE PINES','PALM BEACH'];
+// 🚚 2026-12-22 사장님: 배송은 라스올라스에서 출발 → 할리우드 → 펨브록 → 코럴스프링
+var ROUTE=['HOLLYWOOD','PEMBROKE PINES','CORAL SPRINGS'];
+var BRANCHES=['HOLLYWOOD','PEMBROKE PINES','CORAL SPRINGS','MIAMI','PALM BEACH','LAS OLAS'];
+function brNorm(b){ b=String(b||'').toUpperCase().replace(/_/g,' ').trim(); return b==='LASOLAS'?'LAS OLAS':b==='PEMBROKE'?'PEMBROKE PINES':b; }
+function stopOf(b){ var i=BRANCHES.indexOf(brNorm(b)); return i<0?99:i; }
+function cmpRoute(a,b){ var ra=orderRank(a),rb=orderRank(b); if(ra!==rb) return ra-rb; if(ra<2){ var d=stopOf(a.branch)-stopOf(b.branch); if(d) return d; } return (b.at||0)-(a.at||0); }
+// 매장이 바뀔 때마다 들어가는 제목 줄 (1 · HOLLYWOOD …)
+function stopHead(o,prev){ var r=orderRank(o); if(r===2) return ''; if(prev&&orderRank(prev)===r&&brNorm(prev.branch)===brNorm(o.branch)) return ''; var i=ROUTE.indexOf(brNorm(o.branch)); return '<div style="background:#1b5e20;color:#fff;font-weight:800;border-radius:10px;padding:9px 13px;margin:12px 0 8px">'+(i>=0?(i+1)+' · ':'')+esc(brNorm(o.branch)||'?')+(r===1?' · ⚠️ '+t('fDelay'):'')+'</div>'; }
+function routeStrip(arr){ return '🚚 LAS OLAS'+ROUTE.map(function(b,i){ var n=arr.filter(function(o){ return o.status!=='sent'&&brNorm(o.branch)===b; }).length; return ' → <span style="white-space:nowrap">'+(i+1)+' '+b+' <b>('+n+')</b></span>'; }).join(''); }
 /* 보고 방 라우팅 — 2026-07-26 수정: 키워드 '평가'가 이름에 '평가' 들어간 모든 방과
    매칭돼 (알파벳순 첫 방인) 베이커리 평가방에 기타 발송 보고가 잘못 꽂히던 버그.
    → chat.html DEFAULT_ROOMS 의 정확한 방 ID 를 1순위로 쓰고, 키워드는 방 ID 가
@@ -254,7 +264,7 @@ function setLang(l){ LANG=l; try{ localStorage.setItem('km.lang',l);}catch(e){} 
 
 function toggleForm(show){ document.getElementById('formCard').classList.toggle('hidden',!show); document.getElementById('newBtn').classList.toggle('hidden',show); if(show) window.scrollTo({top:0,behavior:'smooth'}); }
 function pickType(tp){ PICK_TYPE=tp; document.querySelectorAll('#typeBtns button').forEach(function(b){ b.classList.toggle('on',b.getAttribute('data-type')===tp); }); }
-function fillBranchSelect(){ var sel=document.getElementById('fBranch'); var mine=meBranch(); sel.innerHTML=BRANCHES.map(function(b){ return '<option value="'+esc(b)+'"'+(b===mine?' selected':'')+'>'+esc(b)+'</option>'; }).join(''); }
+function fillBranchSelect(){ var sel=document.getElementById('fBranch'); var mine=meBranch(); sel.innerHTML=BRANCHES.map(function(b){ return '<option value="'+esc(b)+'"'+(b===brNorm(mine)?' selected':'')+'>'+esc(b)+'</option>'; }).join(''); }
 function renderOrderPics(){ document.getElementById('orderPics').innerHTML=PENDING_PICS.map(function(u,i){ return '<img src="'+u+'" title="'+t('tapRemove')+'" onclick="PENDING_PICS.splice('+i+',1);renderOrderPics();">'; }).join(''); }
 document.getElementById('orderPhotoInput').addEventListener('change', function(e){ var f=e.target.files&&e.target.files[0]; if(!f) return; busy(true,t('compressing')); compress(f,1100,0.6).then(function(url){ PENDING_PICS.push(url); renderOrderPics(); busy(false); }).catch(function(){ busy(false); }); e.target.value=''; });
 function submitOrder(){
@@ -371,7 +381,7 @@ document.getElementById('lbImg').addEventListener('click', function(){ if(LB_PIC
 function printOrders(id){
   var list;
   if(id){ var o=ORDERS[id]; if(!o) return; o._id=id; list=[o]; }
-  else { list=Object.keys(ORDERS).map(function(k){ var x=ORDERS[k]; x._id=k; return x; }).filter(function(x){ return x.status!=='sent'; }); list.sort(function(a,b){ return (a.need||'9999-99-99').localeCompare(b.need||'9999-99-99'); }); }
+  else { list=Object.keys(ORDERS).map(function(k){ var x=ORDERS[k]; x._id=k; return x; }).filter(function(x){ return x.status!=='sent'; }); list.sort(function(a,b){ var d=stopOf(a.branch)-stopOf(b.branch); return d||(a.need||'9999-99-99').localeCompare(b.need||'9999-99-99'); }); }
   if(!list.length){ alert(t('noPrint')); return; }
   var w=window.open('','_blank'); if(!w){ alert(t('popupBlock')); return; }
   w.document.write(printHTML(list)); w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} }, 350);
@@ -425,7 +435,8 @@ function render(){
   var dlN=arr.filter(function(o){ return o.delayed&&o.status!=='sent'; }).length; var dlEl=document.getElementById('st-delayed'); if(dlEl) dlEl.textContent=dlN;
   var dxEl=document.getElementById('st-deleted'); if(dxEl) dxEl.textContent=Object.keys(DELETED).length;
   if(FILTER==='deleted'){ renderDeleted(); return; }
-  arr.sort(function(a,b){ var ra=orderRank(a),rb=orderRank(b); if(ra!==rb) return ra-rb; return (b.at||0)-(a.at||0); });
+  document.getElementById('routeStrip').innerHTML=routeStrip(arr);
+  arr.sort(cmpRoute);
   if(FILTER==='delayed') arr=arr.filter(function(o){ return o.delayed&&o.status!=='sent'; });
   else if(FILTER!=='all') arr=arr.filter(function(o){ return o.status===FILTER; });
   var list=document.getElementById('list');
@@ -437,7 +448,7 @@ function render(){
   }
   var total=arr.length;
   if(arr.length>SHOW_N) arr=arr.slice(0,SHOW_N);     // 나머지는 [더 보기] 로
-  list.innerHTML=arr.map(function(o){
+  list.innerHTML=arr.map(function(o,i){
     var id=o._id; var badge=t(o.status==='requested'?'fReq':o.status==='inprogress'?'fProg':o.status==='prepared'?'fPrep':'fSent');
     var over=(dueState(o)==='over')?' overdue':'';
     var pics=(o.photoCount>0)?('<div class="pics"><button class="more" onclick="viewPics(\''+id+'\')">🖼 '+t('viewPics')+' ('+o.photoCount+')</button></div>'):'';
@@ -453,7 +464,7 @@ function render(){
     if(meIsManager()) a+='<button class="a-del" onclick="delOrder(\''+id+'\')">🗑 '+t('del')+'</button>';
     a+='</div>';
     var stamp = (o.status==='sent') ? ('<div class="stamp done">'+t('stampDone')+'</div>') : ((o.delayed) ? ('<div class="stamp delay">'+t('fDelay')+'</div>') : '');
-    return '<div class="order st-'+o.status+over+'">'+stamp+
+    return stopHead(o,arr[i-1])+'<div class="order st-'+o.status+over+'">'+stamp+
       '<div class="oh"><div class="ttl">'+(TYPE_ICON[o.type]||'📦')+' '+esc(o.item||'')+(o.qty?(' <span style="font-weight:600;color:var(--mute)">· '+esc(o.qty)+'</span>'):'')+'</div>'+
       '<span class="badge '+o.status+'">'+badge+'</span></div>'+
       '<div class="meta">📍 <b>'+esc(o.branch||'')+'</b> · '+typeLabel(o.type)+' · '+t('by')+': '+esc(o.by||'')+' · '+t('reqAt')+' '+fmtTime(o.at)+
