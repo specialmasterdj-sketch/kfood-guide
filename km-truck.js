@@ -2,7 +2,7 @@
    "각 지점에서 어떤 물건이 필요하다는 데일리 요청을 쉽게 — 사진, 이름, 수량. 내가 픽업해 주고, 못 한 것은 없음 / 오더 필요로 답장"
    · 저장  dispatch/lasolas/daily/{뉴욕 날짜 = 그날 9:30 차}/{id} = { item, ko, img|t, qty, unit, branch, by, at, st, ansBy, ansAt, ord, del }
      img = planogram-std 사진 번호 · t = 직접 찍은 작은 사진(큰 사진은 dispatchPhotos/{id})
-   · 지점은 한 번에 보내고, 사장님께 1:1 한 줄. 사장님이 없음/오더 필요를 누르면 요청한 사람에게 1:1 한 줄 */
+   · 지점은 한 번에 보내고, 사장님께 1:1 한 줄. 사장님이 픽업/없음/오더 필요를 누르거나 답글을 쓰면 요청한 사람에게 1:1 한 줄 + 알림 */
 (function(){
   'use strict';
   var OUT = 9 * 60 + 30, END = 15 * 60,   // 배송 중에 온 요청도 오늘 것. 복귀를 눌렀거나 오후 3시가 지나면 다음 차
@@ -114,19 +114,21 @@
       return KMDelivery.alertOwner('🚚 ' + BR + ' ' + sent.length + ' · ' + sent.map(function(c){ return (c.t ? '📷 ' : '') + c.item + qs(c); }).join(', ').slice(0, 600) + '\n' + dayName(day)).then(alertDone);
     }).catch(function(e){ BUSY = false; cart(); alert('❌ ' + (e.message || e)); });
   }
+  function link(x){ return 'dispatch-lasolas.html#tk=' + x.branch.replace(/ /g, '_'); }   // 알림을 누르면 그 지점 목록이 열린다
+  function fromHash(){ var m = /[#&]tk=([A-Z_]+)/.exec(location.hash), b = m && brN(m[1]); if (b && SHOPS.indexOf(b) >= 0) { SEL = b; list(); } }
   function answer(d, id, st){
     var x = (ALL[d] || {})[id]; if (!x || BUSY) return; BUSY = true;
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), st ? Object.assign(base(d, id), { st:st, ansBy:meName(), ansAt:Date.now() }) : { st:null, ansBy:null, ansAt:null, ord:null }).then(function(){
-      if (st !== 'none' && st !== 'order') return true;
-      return KMDelivery.dm(x.by, (st === 'none' ? '❌ Not available: ' : '🛒 Need to order: ') + x.item + qs(x) + ' (' + x.branch + ')', 'delivery_answer');
-    }).then(function(ok){ if (!ok) alert(L3('답은 저장됐지만 ' + x.by + ' 님께 1:1 메시지는 가지 않았습니다.','Saved, but the 1:1 message to ' + x.by + ' did not go.','Guardado, pero el mensaje a ' + x.by + ' no se envió.')); })
+      if (!st) return true;
+      return KMDelivery.dm(x.by, (st === 'pick' ? '✅ Picked up: ' : st === 'none' ? '❌ Not available: ' : '🛒 Need to order: ') + x.item + qs(x) + ' (' + x.branch + ')', 'delivery_answer', link(x));
+    }).then(function(ok){ if (!ok) alert(L3('답은 저장됐지만 ' + x.by + ' 님께 알림은 가지 않았습니다.','Saved, but the alert to ' + x.by + ' did not go.','Guardado, pero el aviso a ' + x.by + ' no se envió.')); })
     .catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; list(); cart(); });
   }
   function reply(d, id){
     var x = (ALL[d] || {})[id], tx = x && (prompt(x.item + '\n' + L3('답글을 쓰세요','Write a reply','Escriba una respuesta')) || '').trim().slice(0, 500); if (!tx || !FB) return; var me = meName(), now = Date.now(), u = {};
     u = base(d, id); u['rep/m' + now + Math.floor(Math.random() * 900 + 100)] = { by:me, text:tx, at:now };
-    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), u).then(function(){ var s = '💬 ' + x.item + ' (' + x.branch + '): ' + tx; return x.by === me ? KMDelivery.alertOwner(s) : KMDelivery.dm(x.by, s, 'delivery_answer'); })
-    .then(function(ok){ if (!ok) alert(L3('답글은 저장됐지만 1:1 메시지는 가지 않았습니다.','Saved, but the 1:1 message did not go.','Guardado, pero el mensaje no se envió.')); }).catch(function(e){ alert('❌ ' + (e.message || e)); });
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), u).then(function(){ var s = '💬 ' + x.item + ' (' + x.branch + '): ' + tx; return x.by === me ? KMDelivery.alertOwner(s) : KMDelivery.dm(x.by, s, 'delivery_answer', link(x)); })
+    .then(function(ok){ if (!ok) alert(L3('답글은 저장됐지만 알림은 가지 않았습니다.','Saved, but the alert did not go.','Guardado, pero el aviso no se envió.')); }).catch(function(e){ alert('❌ ' + (e.message || e)); });
   }
   // 사장님·배송 담당이 지점 칸을 누르면 그 지점 요청은 '봤음'
   function seen(b){ if (!FB || !isDrv()) return; var u = {}, n = Date.now(), me = meName(); showDays(ALL, n).forEach(function(d){ live(ALL[d]).forEach(function(x){ if (x.branch === b && !x.seenBy && x.by !== me) { var f = base(d, x.id); Object.keys(f).forEach(function(k){ u[d + '/' + x.id + '/' + k] = f[k]; }); u[d + '/' + x.id + '/seenBy'] = me; u[d + '/' + x.id + '/seenAt'] = n; } }); });
@@ -171,5 +173,6 @@
   fetch('./km-truck-items.json?v=2').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
   if (boss()) { $('daily').classList.add('drv'); $('daily').parentNode.insertBefore($('secTrip'), $('daily')); } else $('tkForm').open = true;
   setInterval(function(){ $('tkFor') && form.day !== truckDay() && !document.activeElement.closest('#tkForm') && (form.day = truckDay(), form(), list()); }, 30000);
-  truckRender(); subscribeTruck();
+  window.addEventListener('hashchange', fromHash);
+  truckRender(); fromHash(); subscribeTruck();
 })();

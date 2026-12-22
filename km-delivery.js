@@ -87,14 +87,17 @@
   function dmRoom(name){ return 'dm__' + [norm(name), norm(OWNER)].sort().join('__'); }
   // 사장님께 바로 한 줄. 성공하면 true
   function alertOwner(text){ return dm(OWNER, text, 'delivery_need'); }
-  function dm(to, text, kind){
+  // 🔔 답 알림 (2026-12-22 사장님 "답을 하면 글을 올린 사람에게 알림이 가도록"): 1:1 방은 채팅 화면이 열려 있을 때만 울린다
+  //    → inventory/notify/{받는 이름}/{id} 에도 적으면 fb-auth-fetch.js 가 그 사람이 보는 어느 화면에서든 띄운다
+  function notify(to, text, x, url){ return put('inventory/notify/' + norm(to) + '/' + x.id, 'PUT', { from:x.v.sender, text:text.slice(0, 300), ts:x.v.ts, url:url || '' }); }
+  function dm(to, text, kind, url){
     var m = me(); if (!m.name || !norm(m.name) || !norm(to) || norm(m.name) === norm(to)) return Promise.resolve(true);
     var room = 'dm__' + [norm(m.name), norm(to)].sort().join('__'), x = msg(text, { kind:kind });
     return fetch(DB + '/chat/rooms/' + room + '.json', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(old){
       var p = { lastMsg:text.split('\n')[0].slice(0, 40), lastTs:x.v.ts, lastSender:m.name };
       if (!old) { p.name = to; p.private = true; p.members = [m.name, to]; p.created = x.v.ts; }
       return put('chat/rooms/' + room, 'PATCH', p);
-    }).then(function(){ return put('chat/messages/' + room + '/' + x.id, 'PUT', x.v); }).then(function(){ return true; }, function(e){ console.warn('[delivery alert]', e); return false; });
+    }).then(function(){ return put('chat/messages/' + room + '/' + x.id, 'PUT', x.v); }).then(function(){ return kind === 'delivery_answer' ? notify(to, text, x, url) : null; }).then(function(){ return true; }, function(e){ console.warn('[delivery alert]', e); return false; });
   }
   function isTalk(m){ return !!m && !m.deleted && !!(String(m.text || '').trim() || (m.photos || []).length) && !/^🚚 \[/.test(m.text || ''); }
   function say(text, need){
