@@ -11,6 +11,17 @@
   var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
 
+  // 구글 지도 좌표
+  var PLACES = { OUT:{ lat:26.12802, lng:-80.15027 }, HOLLYWOOD:{ lat:26.03303, lng:-80.15097 }, PEMBROKE_PINES:{ lat:26.00657, lng:-80.29670 }, CORAL_SPRINGS:{ lat:26.26379, lng:-80.24930 } }; PLACES.BACK = PLACES.OUT;
+  function km(a, b){ var r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; }
+  // 위치로 자동 기록: 다음 매장 200m 안 = 도착, 있던 매장에서 400m 밖 = 출발
+  function autoStep(trip, me, now){ var n = plan(trip, now).next; if (!n || n.stop === 'OUT') return null; var d = km(me, PLACES[n.stop]); return (n.kind === 'arrive' ? d < .2 : d > .4) ? n : null; }
+  // "15분 뒤 도착" → 저장할 값
+  function etaPatch(trip, min, now, by){ var n = plan(trip, now).next, u = {}, i, to, lv; if (!n || !(trip.leave || {}).OUT) return null;
+    if (n.kind === 'leave'){ i = STOPS.indexOf(n.stop); to = STOPS[i + 1]; lv = now; u['leave/' + n.stop] = { at:now, by:by }; } else { to = n.stop; i = STOPS.indexOf(to); lv = trip.leave[i ? STOPS[i - 1] : 'OUT']; if (!lv) return null; lv = lv.at; }
+    u.late = Math.round((min + (now - lv) / MIN - DRIVE[to]) * 10) / 10 || .1; return u; }
+  // 기록된 시각 고치기: "10:41" → 같은 날 그 시각
+  function atTime(at, s){ var m = /^(\d{1,2}):?(\d{2})\s*(am|pm|오전|오후)?$/i.exec(String(s || '').trim()); if (!m) return 0; var p = new Date(at).toLocaleTimeString('en-GB', { timeZone:'America/New_York', hour:'2-digit', minute:'2-digit' }).split(':'), h = +m[1], x = (m[3] || '').toLowerCase(); if (h > 23 || +m[2] > 59) return 0; if (/pm|오후/.test(x) && h < 12) h += 12; if (/am|오전/.test(x) && h === 12) h = 0; return at + ((h * 60 + +m[2]) - (+p[0] * 60 + +p[1])) * MIN; }
   function dayKey(now){ return new Date(now).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
   // 각 매장: 도착했으면 실제 시각, 아니면 예상. 출발 전이면 eta 없음.
   function plan(trip, now){
@@ -22,6 +33,8 @@
       else if (t){
         if (prev !== 'OUT' && !lv[prev] && ar[prev]) t = Math.max(t, now);          // 아직 앞 매장에 있음
         r.driving = !!lv[prev]; r.eta = t + DRIVE[s] * MIN;
+        var gp = trip.pos, from = PLACES[prev];                                    // 차 위치가 있으면 남은 거리로 (직접 고친 시간이 우선)
+        if (r.driving && !late && gp && now - gp.at < 10 * MIN && gp.at > lv[prev].at) r.eta = gp.at + Math.min(DRIVE[s] * 2, DRIVE[s] * km(gp, PLACES[s]) / km(from, PLACES[s])) * MIN;
         if (r.driving) r.eta = Math.max(r.eta + late * MIN, now);                     // 이미 지났으면 '곧 도착'
         t = r.eta;
       }
@@ -78,7 +91,7 @@
       return put('chat/rooms/' + room, 'PATCH', p);
     }).then(function(){ return put('chat/messages/' + room + '/' + x.id, 'PUT', x.v); }).then(function(){ return true; }, function(e){ console.warn('[delivery alert]', e); return false; });
   }
-  function isTalk(m){ return !!m && !m.deleted && !!String(m.text || '').trim() && !/^🚚 \[/.test(m.text); }
+  function isTalk(m){ return !!m && !m.deleted && !!(String(m.text || '').trim() || (m.photos || []).length) && !/^🚚 \[/.test(m.text || ''); }
   function say(text, need){
     var m = me(); if (!m.name) return Promise.reject(new Error('login'));
     var x = msg((need ? '🙋 ' : '') + text, { kind: need ? 'delivery_need' : 'delivery_talk' });
@@ -86,5 +99,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();

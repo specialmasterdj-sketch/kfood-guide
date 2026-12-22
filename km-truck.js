@@ -13,15 +13,26 @@
   function showDays(all, now){ var cur = KMDelivery.dayKey(now); return Object.keys(all || {}).filter(function(d){ var v = live(all[d]); return v.length && (d >= cur || v.some(function(x){ return !x.st; })); }).sort(); }
   function live(day){ return Object.keys(day || {}).map(function(k){ return Object.assign({ id:k }, day[k]); }).filter(function(x){ return x.item && !x.del; }).sort(function(a, b){ return (a.st ? 1 : 0) - (b.st ? 1 : 0) || a.at - b.at; }); }
   function toOrder(all){ var o = []; Object.keys(all || {}).sort().forEach(function(d){ live(all[d]).forEach(function(x){ if (x.st === 'order' && !x.ord) o.push(Object.assign({ day:d }, x)); }); }); return o; }
-  window.KMTruck = { nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, SHOPS:SHOPS };
+  // 채팅으로 온 요청도 그 지점 칸에: 사진마다 한 줄, 글만 있으면 한 줄 (사장님·본사 글은 제외)
+  function withTalk(raw, talk, now){
+    var all = {}; Object.keys(raw || {}).forEach(function(d){ all[d] = Object.assign({}, raw[d]); });
+    (talk || []).forEach(function(m){ var ph = (m.photos || []).map(function(p){ return typeof p === 'string' ? p : (p && p.url) || ''; }).filter(Boolean), tx = String(m.text || '').replace(/^🙋\s*/, '').trim(), b = brN(m.senderBranch);
+      if (now - m.ts > 36 * 3600000 || SHOPS.indexOf(b) < 0 || /^(OWNER|EXECUTIVE)$/i.test(m.senderRole || '') || /^(DJ|HQ)\b/i.test(m.sender || '')) return;
+      var d = nextTruck(m.ts); (ph.length ? ph : ['']).forEach(function(u, i){ var id = 'c' + m.ts + (i ? '_' + i : ''); if ((all[d] || {})[id]) return;
+        var x = { item:(tx || 'See photo') + (ph.length > 1 ? ' (' + (i + 1) + '/' + ph.length + ')' : ''), qty:0, unit:'EA', branch:b, by:m.sender, at:m.ts, chat:1 }; if (u) x.u = u; (all[d] = all[d] || {})[id] = x; }); });
+    return all;
+  }
+  function brN(b){ b = String(b || '').toUpperCase().replace(/_/g, ' ').trim(); return b === 'LASOLAS' ? 'LAS OLAS' : b === 'PEMBROKE' ? 'PEMBROKE PINES' : b; }
+  window.KMTruck = { withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
-  var ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
+  var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
   try { CART = JSON.parse(localStorage.getItem('truck.cart') || '[]') || []; } catch(e){}
   var $ = function(i){ return document.getElementById(i); };
   function keep(){ try { localStorage.setItem('truck.cart', JSON.stringify(CART)); } catch(e){} }
   function dayName(d){ return new Date(d + 'T12:00:00Z').toLocaleDateString(LANG === 'ko' ? 'ko-KR' : LANG === 'es' ? 'es-US' : 'en-US', { weekday:'short', month:'short', day:'numeric', timeZone:'UTC' }); }
-  function pic(x, c){ var u = /^[0-9a-f]{16,}$/i.test(x.img || '') ? './planogram-std/img/' + x.img + '.jpg' : /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x.t || '') ? x.t : ''; if (/^e:/.test(x.img || '')) return '<span class="' + c + ' np">' + esc(x.img.slice(2)) + '</span>'; return u ? '<img class="' + c + '" loading="lazy" src="' + u + '" alt="">' : '<span class="' + c + ' np">📦</span>'; }
+  function pic(x, c){ var u = /^[0-9a-f]{16,}$/i.test(x.img || '') ? './planogram-std/img/' + x.img + '.jpg' : /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.u || '') ? esc(x.u) : /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x.t || '') ? x.t : ''; if (/^e:/.test(x.img || '')) return '<span class="' + c + ' np">' + esc(x.img.slice(2)) + '</span>'; return u ? '<img class="' + c + '" loading="lazy" src="' + u + '" alt="">' : '<span class="' + c + ' np">📦</span>'; }
+  function boss(){ var m = {}; try { m = JSON.parse(localStorage.getItem('chat.me')) || {}; } catch(e){} return isDrv() && brN(m.branch) !== 'LAS OLAS'; }   // 라스올라스 관리자는 요청 칸이 먼저
   function truckDay(){ return nextTruck(Date.now(), !!((TRIP || {}).arrive || {}).BACK); }
   function nm(x){ return esc((LANG === 'ko' && x.ko) || x.item); }
   var UN = ['EA','BOX','LB'];
@@ -29,6 +40,9 @@
   function qs(x){ return +x.qty > 0 ? ' x' + x.qty + (x.unit && x.unit !== 'EA' ? ' ' + x.unit : '') : ''; }
   function parse(s){ var m = /^(.+?)\s*(?:[x×]\s*(\d+(?:\.\d+)?)|\s(\d+(?:\.\d+)?)\s*(ea|box|boxes|lb|lbs))$/i.exec(s); return m ? { item:m[1].trim(), qty:+(m[2] || m[3]), unit:/^b/i.test(m[4] || '') ? 'BOX' : /^l/i.test(m[4] || '') ? 'LB' : 'EA' } : { item:s, qty:'', unit:'EA' }; }
 
+  function mix(){ ALL = withTalk(RAW, TALK, Date.now()); }
+  // 채팅에서 온 줄은 처음 누를 때 요청으로 저장된다
+  function base(d, id){ return (RAW[d] || {})[id] ? {} : Object.assign({}, (ALL[d] || {})[id]); }
   function boxes(){
     var days = showDays(ALL, Date.now()), xs = []; days.forEach(function(d){ xs = xs.concat(live(ALL[d])); });
     $('truckBoxes').innerHTML = SHOPS.map(function(b){ var m = xs.filter(function(x){ return x.branch === b; }), w = m.filter(function(x){ return !x.st; }).length;
@@ -40,11 +54,11 @@
     return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + '</div>'; }).join('') +
       (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
-         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + '</div>'
+         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + (x.chat ? '<button class="r" data-rm="1"' + a + '>✕</button>' : '') + '</div>'
          : x.by === me ? '<div class="tka"><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button>' + rb + '</div>' : '') + '</div>';
   }
   function list(){
-    var drv = KMDelivery.canDrive(), me = meName(), days = showDays(ALL, Date.now()), cur = KMDelivery.dayKey(Date.now()), h = '';
+    var drv = isDrv(), me = meName(), days = showDays(ALL, Date.now()), cur = KMDelivery.dayKey(Date.now()), h = '';
     days.forEach(function(d){ var xs = live(ALL[d]).filter(function(x){ return !SEL || x.branch === SEL; }); if (!xs.length) return;
       h += '<div class="tkd">🚚 ' + (d === cur ? L3('오늘 차','Today\'s truck','Camión de hoy') : d > cur ? L3('다음 차','Next truck','Próximo camión') : L3('답 안 한 지난 요청','Still not answered','Sin respuesta')) + ' · ' + dayName(d) + '</div>';
       SHOPS.concat(xs.map(function(x){ return x.branch; }).filter(function(b, i, a){ return SHOPS.indexOf(b) < 0 && a.indexOf(b) === i; })).forEach(function(b){ var m = xs.filter(function(x){ return x.branch === b; }); if (!m.length) return;
@@ -95,14 +109,14 @@
     BUSY = true; cart(); var day = truckDay(), now = Date.now(), u = {}, big = [], sent = CART.slice();
     sent.forEach(function(c, i){ var id = 'd' + now + String(100 + i) + Math.floor(Math.random() * 900 + 100), r = { item:String(c.item).trim().slice(0, 120), qty:+c.qty || 0, unit:c.unit, branch:BR, by:meName(), byBranch:meBranch(), at:now + i }; if (c.ko) r.ko = c.ko; if (c.img) r.img = c.img; if (c.t) { r.t = c.t; r.pc = 1; big.push([id, BIG[c.k] || c.t]); } u[id] = r; });
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + day), u).then(function(){
-      CART = []; BUSY = false; $('tkFind').value = ''; CAT = ''; form(); if (KMDelivery.canDrive()) $('tkForm').open = false;
+      CART = []; BUSY = false; $('tkFind').value = ''; CAT = ''; form(); if (boss()) $('tkForm').open = false;
       big.forEach(function(b){ pushPhoto(b[0], b[1], 'order').catch(function(e){ console.warn('[truck photo]', e); }); });
       return KMDelivery.alertOwner('🚚 ' + BR + ' ' + sent.length + ' · ' + sent.map(function(c){ return (c.t ? '📷 ' : '') + c.item + qs(c); }).join(', ').slice(0, 600) + '\n' + dayName(day)).then(alertDone);
     }).catch(function(e){ BUSY = false; cart(); alert('❌ ' + (e.message || e)); });
   }
   function answer(d, id, st){
     var x = (ALL[d] || {})[id]; if (!x || BUSY) return; BUSY = true;
-    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), st ? { st:st, ansBy:meName(), ansAt:Date.now() } : { st:null, ansBy:null, ansAt:null, ord:null }).then(function(){
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), st ? Object.assign(base(d, id), { st:st, ansBy:meName(), ansAt:Date.now() }) : { st:null, ansBy:null, ansAt:null, ord:null }).then(function(){
       if (st !== 'none' && st !== 'order') return true;
       return KMDelivery.dm(x.by, (st === 'none' ? '❌ Not available: ' : '🛒 Need to order: ') + x.item + qs(x) + ' (' + x.branch + ')', 'delivery_answer');
     }).then(function(ok){ if (!ok) alert(L3('답은 저장됐지만 ' + x.by + ' 님께 1:1 메시지는 가지 않았습니다.','Saved, but the 1:1 message to ' + x.by + ' did not go.','Guardado, pero el mensaje a ' + x.by + ' no se envió.')); })
@@ -110,21 +124,21 @@
   }
   function reply(d, id){
     var x = (ALL[d] || {})[id], tx = x && (prompt(x.item + '\n' + L3('답글을 쓰세요','Write a reply','Escriba una respuesta')) || '').trim().slice(0, 500); if (!tx || !FB) return; var me = meName(), now = Date.now(), u = {};
-    u['m' + now + Math.floor(Math.random() * 900 + 100)] = { by:me, text:tx, at:now };
-    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id + '/rep'), u).then(function(){ var s = '💬 ' + x.item + ' (' + x.branch + '): ' + tx; return x.by === me ? KMDelivery.alertOwner(s) : KMDelivery.dm(x.by, s, 'delivery_answer'); })
+    u = base(d, id); u['rep/m' + now + Math.floor(Math.random() * 900 + 100)] = { by:me, text:tx, at:now };
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), u).then(function(){ var s = '💬 ' + x.item + ' (' + x.branch + '): ' + tx; return x.by === me ? KMDelivery.alertOwner(s) : KMDelivery.dm(x.by, s, 'delivery_answer'); })
     .then(function(ok){ if (!ok) alert(L3('답글은 저장됐지만 1:1 메시지는 가지 않았습니다.','Saved, but the 1:1 message did not go.','Guardado, pero el mensaje no se envió.')); }).catch(function(e){ alert('❌ ' + (e.message || e)); });
   }
   // 사장님·배송 담당이 지점 칸을 누르면 그 지점 요청은 '봤음'
-  function seen(b){ if (!FB || !KMDelivery.canDrive()) return; var u = {}, n = Date.now(), me = meName(); showDays(ALL, n).forEach(function(d){ live(ALL[d]).forEach(function(x){ if (x.branch === b && !x.seenBy && x.by !== me) { u[d + '/' + x.id + '/seenBy'] = me; u[d + '/' + x.id + '/seenAt'] = n; } }); });
+  function seen(b){ if (!FB || !isDrv()) return; var u = {}, n = Date.now(), me = meName(); showDays(ALL, n).forEach(function(d){ live(ALL[d]).forEach(function(x){ if (x.branch === b && !x.seenBy && x.by !== me) { var f = base(d, x.id); Object.keys(f).forEach(function(k){ u[d + '/' + x.id + '/' + k] = f[k]; }); u[d + '/' + x.id + '/seenBy'] = me; u[d + '/' + x.id + '/seenAt'] = n; } }); });
     if (Object.keys(u).length) FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily'), u).catch(function(e){ console.warn('[truck seen]', e && e.message); }); }
-  function patch(d, id, p){ FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), p).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
+  function patch(d, id, p){ FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), Object.assign(base(d, id), p)).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
 
   document.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-go],[data-rep],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
     if (g('go')) { SEL = SEL === g('go') ? '' : g('go'); list(); if (SEL) seen(SEL); }
     else if (g('rep')) reply(d, id);
     else if (b.hasAttribute('data-ans')) answer(d, id, g('ans'));
-    else if (g('rm')) { if (confirm(L3('이 요청을 취소할까요?','Cancel this request?','¿Cancelar este pedido?'))) patch(d, id, { del:{ by:meName(), at:Date.now() } }); }
+    else if (g('rm')) { if (confirm(L3('이 요청을 지울까요?','Cancel this request?','¿Cancelar este pedido?'))) patch(d, id, { del:{ by:meName(), at:Date.now() } }); }
     else if (g('ord')) patch(d, id, { ord:{ by:meName(), at:Date.now() } });
     else if (g('pic')) { var x = (ALL[d] || {})[id], im = b.querySelector('img'); if (x && x.pc) FB.get(FB.ref(FB.db, 'dispatchPhotos/' + id)).then(function(v){ v = v.val() || {}; var a = Object.keys(v).map(function(k){ return v[k]; }); openLightbox(a.length ? a : [x.t]); }, function(){ openLightbox([x.t]); }); else if (im) openLightbox([im.src]); }
     else if (g('cat')) { CAT = CAT === g('cat') ? '' : g('cat'); $('tkFind').value = ''; form(); }
@@ -147,11 +161,12 @@
     w.document.write('<meta charset="utf-8"><title>Store Delivery</title><style>body{font-family:Arial,"Malgun Gothic",sans-serif}h2{font-size:17px;margin:14px 0 4px}table{width:100%;border-collapse:collapse}td{border:1px solid #999;padding:4px 7px;font-size:15px;font-weight:700}.c{width:26px;font-size:20px}.i{width:54px}.im{width:48px;height:48px;object-fit:contain}.q{width:90px;text-align:right}tr{page-break-inside:avoid}</style>' + h); w.document.close(); setTimeout(function(){ try { w.print(); } catch(e){} }, 700);
   };
   var OFF = null;
+  window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
-    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ ALL = s.val() || {}; OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); }); };
+    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); }); };
   fetch('./km-truck-items.json?v=1').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
-  if (KMDelivery.canDrive()) $('daily').classList.add('drv'); else $('tkForm').open = true;
+  if (boss()) $('daily').classList.add('drv'); else $('tkForm').open = true;
   setInterval(function(){ $('tkFor') && form.day !== truckDay() && !document.activeElement.closest('#tkForm') && (form.day = truckDay(), form(), list()); }, 30000);
   truckRender(); subscribeTruck();
 })();
