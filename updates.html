@@ -295,7 +295,9 @@ input[type=file]{display:none}
       <div class="previews" id="cPreviews"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn secondary" onclick="closeOverlay('composeOverlay')">취소</button>
+      <span id="cDraftNote" style="margin-right:auto;align-self:center;color:#16a34a;font-size:.8em;font-weight:700"></span>
+      <button class="btn secondary" id="cClearBtn" onclick="discardDraft()">🗑 지우고 새로</button>
+      <button class="btn secondary" onclick="cancelCompose()">취소</button>
       <button class="btn" id="cPostBtn" onclick="postUpdate()">📤 게시</button>
     </div>
   </div>
@@ -476,7 +478,11 @@ function showToast(msg, color){
 }
 function closeOverlay(id){ document.getElementById(id).classList.remove('show'); }
 function openLightbox(url){ document.getElementById('lightboxImg').src = url; document.getElementById('lightbox').classList.add('show'); }
-document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) o.classList.remove('show'); }));
+document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => {
+  // 📝 2026-12-22 사장님: 공지를 쓰다가 계속 사라짐 — 글자를 끌어 선택하다 창 밖에서 놓거나 바깥을 누르면 닫혔다.
+  //    작성 창은 바깥을 눌러도 닫히지 않는다([취소]로만 닫기).
+  if (e.target === o && o.id !== 'composeOverlay') o.classList.remove('show');
+}));
 
 // ===== ME (shared identity with chat.html) =====
 let me = (function(){ try { return JSON.parse(localStorage.getItem('chat.me') || 'null'); } catch(e){ return null; } })();
@@ -673,6 +679,95 @@ function readsHtml(u){
 
 // ===== COMPOSER =====
 let EDITING_ID = null;
+// 📝 2026-12-22 사장님 "자동 저장이 돼서 계속 이어서 할 수 있어야지"
+//   쓰는 즉시 이 기기에 저장 → 창이 닫히거나 새로고침돼도 다시 열면 그대로. 게시 성공 때만 지운다.
+let COMPOSE_USED = false;      // 이 탭에서 작성 창을 연 적이 있을 때만 저장 (다른 탭 초안 덮어쓰기 방지)
+let DRAFT_RESUMED = false;
+const DRAFT_PHOTOS = {};       // 저장 공간이 모자랄 때를 위한 같은 화면 안 사진 보관
+function draftBase(){ return 'updates.draft.' + String((me && me.name) || '').replace(/\s+/g,'').toUpperCase() + '.'; }
+function draftKey(id){ return draftBase() + (id || 'new'); }
+function readDraft(id){ try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch(e){ return null; } }
+function composeOpen(){ return document.getElementById('composeOverlay').classList.contains('show'); }
+function draftNote(msg){ const el = document.getElementById('cDraftNote'); if (el) el.textContent = msg || ''; }
+function saveDraft(){
+  if (!COMPOSE_USED || !me || !composeOpen()) return;
+  const d = {
+    title: document.getElementById('cTitle').value, body: document.getElementById('cBody').value,
+    priority: document.getElementById('cPriority').value, audience: document.getElementById('cAudience').value,
+    ts: Date.now()
+  };
+  const key = draftKey(EDITING_ID);
+  DRAFT_PHOTOS[key] = ATTACH.slice();
+  const saved = LANG==='ko'?'✓ 자동 저장됨':LANG==='es'?'✓ Guardado':'✓ Draft saved';
+  try {
+    if (!d.title && !d.body && !ATTACH.length) { localStorage.removeItem(key); draftNote(''); return; }
+    try { localStorage.setItem(key, JSON.stringify(Object.assign({ photos: ATTACH.map(a => a.dataUrl).filter(Boolean) }, d))); }
+    catch(e){ localStorage.setItem(key, JSON.stringify(d)); }   // 사진이 너무 크면 글만이라도 저장
+    localStorage.setItem(draftBase() + 'open', JSON.stringify({ id: EDITING_ID, ts: Date.now() }));
+    draftNote(saved);
+  } catch(e){ draftNote(LANG==='ko'?'⚠ 자동 저장 안 됨 — 글을 복사해 두세요':LANG==='es'?'⚠ No se guardó — copie el texto':'⚠ Not saved — please copy your text'); }
+}
+function clearDraft(id){
+  const key = draftKey(id);
+  delete DRAFT_PHOTOS[key];
+  try { localStorage.removeItem(key); localStorage.removeItem(draftBase() + 'open'); } catch(e){}
+  draftNote('');
+}
+function photoFromDataUrl(dataUrl){
+  try {
+    const bin = atob(dataUrl.split(',')[1]); const a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return { dataUrl, blob: new Blob([a], { type:'image/jpeg' }), file: null };
+  } catch(e){ return null; }
+}
+function restoreDraft(id){
+  const d = readDraft(id);
+  const mem = DRAFT_PHOTOS[draftKey(id)];
+  if (!d) return false;
+  document.getElementById('cTitle').value = d.title || '';
+  document.getElementById('cBody').value = d.body || '';
+  document.getElementById('cPriority').value = d.priority || 'normal';
+  document.getElementById('cAudience').value = d.audience || 'all';
+  ATTACH = (mem && mem.length) ? mem.slice() : (d.photos || []).map(photoFromDataUrl).filter(Boolean);
+  if (ATTACH.length) renderPreviews();
+  draftNote(LANG==='ko'?'✓ 쓰던 글을 불러왔습니다':LANG==='es'?'✓ Borrador recuperado':'✓ Draft restored');
+  return true;
+}
+// 쓰던 중에 페이지가 새로고침됐으면 작성 창을 다시 열어 준다
+function resumeDraft(){
+  if (DRAFT_RESUMED || !me || !me.name || !isOwnerMe() || composeOpen()) return;
+  let o = null; try { o = JSON.parse(localStorage.getItem(draftBase() + 'open') || 'null'); } catch(e){}
+  if (!o || Date.now() - (o.ts || 0) > 24*3600*1000 || !readDraft(o.id)) { DRAFT_RESUMED = true; return; }
+  if (o.id && !UPDATES.length) return;              // 수정 중이던 공지는 목록이 온 뒤에
+  DRAFT_RESUMED = true;
+  if (!o.id) openComposeModal();
+  else if (UPDATES.some(x => x.id === o.id)) editUpdate(o.id);
+}
+function cancelCompose(){
+  saveDraft();                                       // 닫아도 글은 남긴다
+  const kept = !!readDraft(EDITING_ID);
+  closeOverlay('composeOverlay');
+  try { localStorage.removeItem(draftBase() + 'open'); } catch(e){}
+  if (kept) showToast(LANG==='ko'?'✓ 쓰던 글은 저장됐습니다 — 다시 열면 이어집니다':LANG==='es'?'✓ Borrador guardado':'✓ Draft saved — open again to continue');
+}
+function discardDraft(){
+  const btn = document.getElementById('cClearBtn');
+  if (!btn.dataset.arm) {                            // 실수로 지우지 않게 두 번 눌러야 지움
+    btn.dataset.arm = '1'; btn.textContent = LANG==='ko'?'한 번 더 누르면 지움':LANG==='es'?'Toque otra vez':'Tap again to clear';
+    setTimeout(resetClearBtn, 4000); return;
+  }
+  resetClearBtn();
+  const id = EDITING_ID; clearDraft(id);
+  if (id) editUpdate(id); else openComposeModal();
+}
+function resetClearBtn(){
+  const btn = document.getElementById('cClearBtn'); delete btn.dataset.arm;
+  btn.textContent = LANG==='ko'?'🗑 지우고 새로':LANG==='es'?'🗑 Borrar':'🗑 Clear';
+}
+['input','change'].forEach(ev => document.getElementById('composeOverlay').addEventListener(ev, e => { if (e.target.type !== 'file') saveDraft(); }));
+window.addEventListener('pagehide', saveDraft);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraft(); });
+
 function openComposeModal(){
   if (!ensureMe()) return;
   if (!isOwnerMe()) { showToast(t('toast_mgr_only'), '#dc2626'); return; }
@@ -687,6 +782,7 @@ function openComposeModal(){
   const hdr = document.querySelector('#composeOverlay .modal h3');
   hdr.textContent = LANG==='ko'?'📣 새 공지 작성':LANG==='es'?'📣 Nuevo aviso':'📣 New Announcement';
   document.getElementById('cPostBtn').textContent = '📤 게시';
+  draftNote(''); resetClearBtn(); restoreDraft(null); COMPOSE_USED = true;
   document.getElementById('composeOverlay').classList.add('show');
 }
 function editUpdate(id){
@@ -704,6 +800,7 @@ function editUpdate(id){
   const hdr = document.querySelector('#composeOverlay .modal h3');
   hdr.textContent = LANG==='ko'?'✏ 공지 수정':LANG==='es'?'✏ Editar aviso':'✏ Edit Announcement';
   document.getElementById('cPostBtn').textContent = LANG==='ko'?'💾 저장':LANG==='es'?'💾 Guardar':'💾 Save';
+  draftNote(''); resetClearBtn(); restoreDraft(id); COMPOSE_USED = true;
   document.getElementById('composeOverlay').classList.add('show');
 }
 
@@ -721,6 +818,7 @@ function renderPreviews(){
   const wrap = document.getElementById('cPreviews');
   wrap.innerHTML = ATTACH.map((a, i) => `<div class="pv"><img src="${a.dataUrl}"><button class="x" onclick="removeAttach(${i})">✕</button></div>`).join('');
   document.getElementById('cAttachCount').textContent = ATTACH.length ? `${ATTACH.length}장 첨부됨` : '';
+  saveDraft();
 }
 function removeAttach(i){ ATTACH.splice(i,1); renderPreviews(); }
 function compressImage(file, maxDim, quality){
@@ -788,10 +886,12 @@ async function postUpdate(){
     const payload = isEdit
       ? { title, body, priority, audience, photos, editedAt: Date.now() }
       : { author: me.name, authorBranch: me.branch, color: me.color, isManager: true, title, body, priority, audience, photos, ts: Date.now() };
-    await fetch(`${FB_DB_URL}/updates/${id}.json`, {
+    const res = await fetch(`${FB_DB_URL}/updates/${id}.json`, {
       method: isEdit ? 'PATCH' : 'PUT',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
     });
+    if (!res.ok) throw new Error('HTTP ' + res.status);   // 저장이 거절됐는데 '게시됨'으로 뜨고 글이 지워지지 않게
+    clearDraft(isEdit ? id : null);
     EDITING_ID = null;
     closeOverlay('composeOverlay');
     showToast(isEdit ? '✓ 공지가 수정되었습니다' : '✓ 공지가 게시되었습니다');
@@ -830,6 +930,7 @@ function applyUpdates(d){
   if (!d) { UPDATES = []; renderFeed(); return; }
   UPDATES = Object.entries(d).map(([id, u]) => Object.assign({id}, u));
   renderFeed();
+  resumeDraft();
   // 페이지를 봤다는 표시 — 가장 최근 업데이트의 ts 를 lastSeenTs 로 저장 → 사이드바 배지 0
   const maxTs = UPDATES.reduce((m, u) => Math.max(m, u.ts || 0), 0);
   if (maxTs > 0) {
@@ -894,7 +995,7 @@ function renderReadReceipts(){
 
 // expose
 Object.assign(window, {
-  openMeModal, saveMe, saveMeOwner, renderMeNames, openComposeModal, editUpdate, postUpdate,
+  openMeModal, saveMe, saveMeOwner, renderMeNames, openComposeModal, editUpdate, postUpdate, cancelCompose, discardDraft,
   handleFiles, removeAttach, deleteUpdate, openLightbox, closeOverlay, setFilter, setLang,
 });
 
@@ -903,7 +1004,7 @@ applyUpLang();
 // 🔐 2026-09-15 — 계정-신원 동기화(me-persist)가 로그인 계정의 실명을 곧 채우므로
 //   질문 모달을 바로 띄우지 않고 6초 기다림. 도착하면 질문 없이 진행(오너 포함),
 //   미등록 계정만 그때 모달 (자동 닫힘 리스너 포함).
-if (me) { refreshMePill(); refreshComposeFab(); }
+if (me) { refreshMePill(); refreshComposeFab(); resumeDraft(); }
 else {
   let __meWait = setTimeout(() => { __meWait = null; if (!me || !me.name) openMeModal(); }, 6000);
   const __onIdent = () => {
@@ -911,7 +1012,7 @@ else {
     if (!me || !me.name) return;
     if (__meWait) { clearTimeout(__meWait); __meWait = null; }
     try { document.getElementById('meOverlay').classList.remove('show'); } catch(e){}
-    refreshMePill(); refreshComposeFab(); renderFeed();
+    refreshMePill(); refreshComposeFab(); renderFeed(); resumeDraft();
   };
   window.addEventListener('km-identity-changed', __onIdent);
   window.addEventListener('storage', e => { if (e.key === 'chat.me' && e.newValue) __onIdent(); });
