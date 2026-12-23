@@ -29,7 +29,14 @@
   var ROOMS = { supply_req:'🧺 Supply Request', need_overstock:'📦 Need and over stock' };
   function roomPosts(rm, v){ return Object.keys(v || {}).map(function(k){ return v[k]; }).filter(function(m){ return m && m.ts && !(m.meta && m.meta.kind) && KMDelivery.isTalk(m); }).map(function(m){ return Object.assign({}, m, { rm:rm }); }); }
   function brN(b){ b = String(b || '').toUpperCase().replace(/_/g, ' ').trim(); return b === 'LASOLAS' ? 'LAS OLAS' : b === 'PEMBROKE' ? 'PEMBROKE PINES' : b; }
-  window.KMTruck = { count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
+  // ✏️ 요청한 사람은 언제든 고치거나 취소 (2026-12-23 사장님). 이미 답한 요청을 요청한 사람이 고치면 다시 '답할 것'이 된다. 바뀐 것이 없으면 null
+  function same(a, b){ var n = function(v){ return String(v || '').trim().toLowerCase().replace(/\s+/g, ' '); }; return !!n(a) && n(a) === n(b); }
+  function editPatch(x, v, me, now){
+    var it = String(v.item || '').trim().slice(0, 120), q = +v.qty || 0, un = v.unit || 'EA', nn = it !== x.item && it !== x.ko; if (!it || (!nn && q === (+x.qty || 0) && un === (x.unit || 'EA'))) return null;
+    var p = { qty:q, unit:un, ed:{ by:me, at:now, was:((nn ? x.item : '') + (+x.qty > 0 ? ' x' + x.qty + (x.unit && x.unit !== 'EA' ? ' ' + x.unit : '') : '')).trim() }, seenBy:null, seenAt:null };
+    if (nn) { p.item = it; p.ko = null; } if (x.st && same(x.by, me)) p.st = p.ansBy = p.ansAt = p.ord = null; return p;
+  }
+  window.KMTruck = { same:same, editPatch:editPatch, count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
   var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
@@ -56,12 +63,12 @@
   }
   function row(x, d, drv, me){
     var s = x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : null;
-    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬</button>';
-    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
+    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬</button>', mine = same(x.by, me), eb = mine || drv ? '<button class="r" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
+    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + '</div>'; }).join('') +
-      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
-         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + (x.chat ? '<button class="r" data-rm="1"' + a + '>✕</button>' : '') + '</div>'
-         : x.by === me ? '<div class="tka"><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button>' + rb + '</div>' : '') + '</div>';
+      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + eb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
+         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + eb + '</div>'
+         : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button>' + rb + '</div>' : '') + '</div>';
   }
   function list(){
     var drv = isDrv(), me = meName(), days = showDays(ALL, Date.now()), cur = KMDelivery.dayKey(Date.now()), h = '';
@@ -139,13 +146,30 @@
     if (Object.keys(u).length) FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily'), u).catch(function(e){ console.warn('[truck seen]', e && e.message); }); }
   function patch(d, id, p){ FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), Object.assign(base(d, id), p)).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
 
+  // 고치기 창: 이름·수량·단위, 요청 취소. 저장하면 상대(사장님 또는 요청한 사람)에게 한 줄
+  var ED = null, box = document.createElement('div'); box.id = 'tkEd'; document.body.appendChild(box);
+  function tell(x, s){ return (same(x.by, meName()) ? KMDelivery.alertOwner(s) : KMDelivery.dm(x.by, s, 'delivery_answer', link(x))).then(function(ok){ if (!ok) alert(L3('저장됐지만 알림은 가지 않았습니다.','Saved, but the alert did not go.','Guardado, pero el aviso no se envió.')); }); }
+  function edit(d, id){ var x = (ALL[d] || {})[id]; if (!x) return; ED = { d:d, id:id, unit:x.unit || 'EA' };
+    box.innerHTML = '<div role="dialog" aria-modal="true"><b>✏️ ' + L3('요청 고치기','Edit request','Editar pedido') + '</b><small>' + esc(x.branch) + ' · ' + esc(x.by) + '</small><input class="tki" id="edN" maxlength="120" value="' + nm(x) + '"><div class="tkc"><button data-eq="-1">−</button><input id="edQ" inputmode="decimal" value="' + (+x.qty > 0 ? esc(x.qty) : '') + '" placeholder="?"><button data-eq="1">+</button><button class="u" data-eu="1">' + esc(ED.unit) + '</button></div><button class="ok" data-es="1">' + L3('저장','Save','Guardar') + '</button><button class="no" data-ex="1">✕ ' + L3('이 요청 취소','Cancel this request','Cancelar este pedido') + '</button><button data-ec="1">' + L3('닫기','Close','Cerrar') + '</button></div>'; box.className = 'on'; }
+  function edClose(){ ED = null; box.className = ''; box.innerHTML = ''; }
+  function edSave(){ var x = ED && (ALL[ED.d] || {})[ED.id], raw = $('edQ').value.trim().replace(',', '.'), v = { item:$('edN').value, qty:raw, unit:ED && ED.unit }; if (!x || BUSY || !FB) return;
+    if (!v.item.trim()) { alert(L3('물건 이름을 적어 주세요.','Please type the item name.','Escriba el nombre.')); return; } if (raw !== '' && !(+raw > 0)) { alert(L3('수량을 확인해 주세요.','Please check the quantity.','Revise la cantidad.')); return; }
+    var p = editPatch(x, v, meName(), Date.now()); if (!p) { edClose(); return; } BUSY = true; var y = Object.assign({}, x, p), d = ED.d, id = ED.id, msg = '✏️ Changed (' + x.branch + '): ' + x.item + qs(x) + ' → ' + y.item + qs(y);
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), Object.assign(base(d, id), p)).then(function(){ edClose(); return tell(y, msg); }).catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; }); }
+  function cancel(d, id){ var x = (ALL[d] || {})[id]; if (!x || BUSY || !FB || !confirm(L3('이 요청을 취소할까요?','Cancel this request?','¿Cancelar este pedido?') + '\n' + x.item + qs(x))) return; BUSY = true;
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), Object.assign(base(d, id), { del:{ by:meName(), at:Date.now() } })).then(function(){ edClose(); return tell(x, '✕ Cancelled (' + x.branch + '): ' + x.item + qs(x) + (x.st === 'pick' ? ' (was picked up)' : '')); }).catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; }); }
+  box.addEventListener('click', function(e){ if (e.target === box) return edClose(); var b = e.target.closest('button'); if (!b || !ED) return; var h = function(k){ return b.hasAttribute('data-' + k); };
+    if (h('eq')) $('edQ').value = Math.max(0, Math.round(((+$('edQ').value.replace(',', '.') || 0) + (+b.getAttribute('data-eq'))) * 100) / 100) || ''; else if (h('eu')) { ED.unit = UN[(UN.indexOf(ED.unit) + 1) % UN.length]; b.textContent = ED.unit; } else if (h('es')) edSave(); else if (h('ex')) cancel(ED.d, ED.id); else edClose(); });
+  document.addEventListener('keydown', function(e){ if (ED && e.key === 'Escape') edClose(); });
+
   document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
+    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-ed],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
     if (g('go')) { SEL = g('go'); list(); $('tkOv').scrollTop = 0; try { history.pushState({ tk:1 }, ''); } catch(e){} seen(SEL); }
     else if (g('bk')) { if (history.state && history.state.tk) history.back(); else { SEL = ''; list(); } }
     else if (g('rep')) reply(d, id);
     else if (b.hasAttribute('data-ans')) answer(d, id, g('ans'));
-    else if (g('rm')) { if (confirm(L3('이 요청을 지울까요?','Cancel this request?','¿Cancelar este pedido?'))) patch(d, id, { del:{ by:meName(), at:Date.now() } }); }
+    else if (g('ed')) edit(d, id);
+    else if (g('rm')) cancel(d, id);
     else if (g('ord')) patch(d, id, { ord:{ by:meName(), at:Date.now() } });
     else if (g('pic')) { var x = (ALL[d] || {})[id], im = b.querySelector('img'); if (x && x.pc) FB.get(FB.ref(FB.db, 'dispatchPhotos/' + id)).then(function(v){ v = v.val() || {}; var a = Object.keys(v).map(function(k){ return v[k]; }); openLightbox(a.length ? a : [x.t]); }, function(){ openLightbox([x.t]); }); else if (im) openLightbox([im.src]); }
     else if (g('cat')) { CAT = CAT === g('cat') ? '' : g('cat'); $('tkFind').value = ''; form(); }
@@ -169,7 +193,7 @@
   };
   var OFF = null;
   window.KMTruck.ui = { pic:pic, ok:function(){ return OK; }, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
-  window.addEventListener('popstate', function(){ if (SEL) { SEL = ''; list(); } });   // 폰의 뒤로 버튼으로도 닫힌다
+  window.addEventListener('popstate', function(){ edClose(); if (SEL) { SEL = ''; list(); } });   // 폰의 뒤로 버튼으로도 닫힌다
   window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
