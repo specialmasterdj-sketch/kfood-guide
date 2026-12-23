@@ -8,8 +8,9 @@ const chat = rd('chat.html'), lo = rd('dispatch-lasolas.html');
 console.log('1) 어느 메뉴에서 눌러도 재고 방');
 const line = (chat.match(/const roomMatch = [^\n]*;/) || [''])[0].replace('const roomMatch =', 'roomMatch =');
 const room = url => { const u = new URL(url, 'https://x/'), c = { location: { search: u.search, hash: u.hash }, roomMatch: null }; vm.createContext(c); vm.runInContext(line, c); return c.roomMatch && c.roomMatch[1]; };
-const links = { 'nav-sidebar.js': /Logistics → Chat'[^\n]*?href: '([^']+)'/, 'hub.html': /en:'Logistics',[^\n]*?href:'([^']+)'/, 'apps.html': /cat-logistics" href="([^"]+)"/ };
+const links = { 'hub.html': /en:'Logistics',[^\n]*?href:'([^']+)'/, 'apps.html': /cat-logistics" href="([^"]+)"/ };
 for (const f in links) { const m = rd(f).match(links[f]); ok(m && room(m[1]) === 'need_overstock', f + ' → ' + (m && m[1])); }
+ok(!/Logistics → Chat/.test(rd('nav-sidebar.js')) && /dispatch-lasolas\.html/.test(rd('nav-sidebar.js')), '왼쪽 메뉴: Logistics → Chat 없음(2026-12-23 사장님), 지점간 배송은 있음');
 ok(room('chat.html#need_overstock') === 'need_overstock', '예전 주소(#need_overstock)도 재고 방');
 ok(room('chat.html?room=hr_inquiries') === 'hr_inquiries', '?room= 는 그대로');
 ok(room('chat.html') === null && room('chat.html#kimchi_mart_app_lab') === null, '다른 주소는 예전처럼 마지막 방');
