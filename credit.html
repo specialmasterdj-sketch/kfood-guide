@@ -156,6 +156,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--g2);box-
 <div id="scanBox">
   <video id="scanVideo" playsinline muted autoplay></video>
   <div class="hint" id="scanHint">상품 바코드를 화면 안에 맞춰 주세요</div>
+  <div id="scanTypeRow" style="display:flex;gap:8px;width:100%;max-width:460px;margin-top:12px">
+    <input id="scanType" inputmode="numeric" autocomplete="off" placeholder="Type the barcode number" style="flex:1;min-width:0;padding:12px;border-radius:10px;border:0;font-size:1.05em">
+    <button class="btn" id="scanTypeGo" style="white-space:nowrap">OK</button>
+  </div>
   <button class="btn" id="scanClose" style="margin-top:12px">닫기</button>
 </div>
 
@@ -217,10 +221,13 @@ const L = {
   empty:{ko:'아직 기록이 없습니다.<br>유통기한 지난 상품을 발견하면 사진부터 찍어 주세요.',en:'No records yet.<br>Photograph expired items as you find them.',es:'Sin registros.<br>Fotografíe los productos vencidos.'},
   totalLbl:{ko:'{n}건 · {q}개',en:'{n} items · {q} pcs',es:'{n} · {q} pzs'},
   uploading:{ko:'사진 올리는 중…',en:'Uploading…',es:'Subiendo…'},
-  scanFail:{ko:'카메라를 열 수 없습니다 — 직접 입력해 주세요',en:'Camera unavailable — type it in',es:'Sin cámara — escriba'},
+  scanFail:{ko:'카메라를 열 수 없습니다 — 아래에 바코드 번호를 직접 입력해 주세요',en:'Camera unavailable — type the barcode number below',es:'Sin cámara — escriba el número del código abajo'},
   notFound:{ko:'등록되지 않은 바코드입니다 — 이름·벤더를 적어주세요',en:'Barcode not in POS — type name and vendor',es:'Código no encontrado'},
   found:{ko:'찾았습니다',en:'Found',es:'Encontrado'},
   scanReady:{ko:'카메라 준비 중…',en:'Getting the camera ready…',es:'Preparando la cámara…'},
+  scanTypePh:{ko:'바코드 번호 직접 입력',en:'Type the barcode number',es:'Escriba el número del código'},
+  scanTypeGo:{ko:'확인',en:'OK',es:'OK'},
+  scanTypeShort:{ko:'바코드 번호를 끝까지 입력해 주세요',en:'Type the full barcode number',es:'Escriba el número completo'},
   goTr:{ko:'📅 유통기한 트래커',en:'📅 Expiry tracker',es:'📅 Caducidad'},
   rcTitle:{ko:'🔗 유통기한 트래커 → 크레딧 → 인보이스 대조',en:'🔗 Expiry tracker → Credit → Invoice check',es:'🔗 Caducidad → Crédito → Factura'},
   rcTotal:{ko:'트래커에서 기한 지난 상품 {n}개',en:'{n} expired items in the tracker',es:'{n} vencidos en el rastreador'},
@@ -403,7 +410,7 @@ document.getElementById('btnManual').onclick = () => {
 };
 document.getElementById('btnScan').onclick = () => startScan();
 document.getElementById('scanClose').onclick = () => stopScan();
-let scanStream = null, scanStop = false, zxingReady = null;
+let scanStream = null, scanStop = false, zxingReady = null, scanTimer = null;
 
 /* 아이폰(Safari)은 BarcodeDetector 가 없어 ZXing 으로 읽는다.
    버튼을 누른 뒤에 받아오면 매장 와이파이에서 첫 스캔이 멈춘 것처럼 보이므로,
@@ -436,7 +443,7 @@ async function startScan(){
     try {   // 해상도를 못 맞추는 기기면 조건 없이 한 번 더
       scanStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' } });
       vid.srcObject = scanStream; await vid.play();
-    } catch(e2){ stopScan(); toast(t('scanFail')); document.getElementById('prodBox').style.display=''; return; }
+    } catch(e2){ scanNoCam(); return; }
   }
   // 브라우저 기본 인식기(안드로이드 크롬)가 있으면 그걸 쓰고, 없으면 ZXing 을 불러온다 (아이폰)
   if ('BarcodeDetector' in window){
@@ -459,20 +466,57 @@ async function startScan(){
         Z.BarcodeFormat.UPC_A,  Z.BarcodeFormat.UPC_E,
         Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39 ]);
       hints.set(Z.DecodeHintType.TRY_HARDER, true);   // 비뚤게 잡아도 읽히도록
-      const reader = new Z.BrowserMultiFormatReader(hints, 120);
       document.getElementById('scanHint').textContent = t('scanHint');
-      reader.decodeFromVideoElement(vid, (result) => {
-        if (result && !scanStop){ const v = result.getText(); try { reader.reset(); } catch(e){} stopScan(); fillFrom(v); }
-      });
-    } else { stopScan(); toast(t('scanFail')); }
+      // 🐞 2026-12-23 "왜 아이폰은 바코드 스캔이 안되지?" — ZXing 의 decodeFromVideoElement…() 는 영상의 'playing'
+      //    신호를 기다렸다가 읽기 시작하는데, 우리는 위에서 이미 영상을 틀어 놓았기 때문에 그 신호가 다시 오지 않아
+      //    영원히 읽기를 시작하지 않았다(카메라는 보이는데 아무 일도 안 일어남). 그래서 그 함수를 쓰지 않고,
+      //    화면 가운데를 0.12초마다 캔버스에 찍어 직접 읽는다.
+      const mfr = new Z.MultiFormatReader(); mfr.setHints(hints);
+      const cv = document.createElement('canvas');
+      let cx; try { cx = cv.getContext('2d', { willReadFrequently:true }); } catch(e){ cx = cv.getContext('2d'); }
+      const tick = () => {
+        if (scanStop) return;
+        const vw = vid.videoWidth, vh = vid.videoHeight;
+        if (vw && vh){
+          // 가운데 60% 높이만, 폭은 1000px 까지 — 전체를 다 뒤지면 아이폰에서 느리다
+          const sh = Math.round(vh * 0.6), sy = Math.round((vh - sh) / 2), k = Math.min(1, 1000 / vw);
+          cv.width = Math.round(vw * k); cv.height = Math.round(sh * k);
+          try {
+            cx.drawImage(vid, 0, sy, vw, sh, 0, 0, cv.width, cv.height);
+            const r = mfr.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));
+            if (r && r.getText()){ const v = r.getText(); stopScan(); fillFrom(v); return; }
+          } catch(e){ /* 이번 장면에서 못 찾음 — 다음 장면에서 다시 */ }
+        }
+        scanTimer = setTimeout(tick, 120);
+      };
+      tick();
+    } else { scanNoCam(); }
   }
+}
+// 카메라·인식기를 못 쓰면 화면을 닫지 않고, 번호를 직접 쳐 넣게 안내한다
+function scanNoCam(){
+  try { if (scanStream) scanStream.getTracks().forEach(tr => tr.stop()); } catch(e){}
+  scanStream = null;
+  document.getElementById('scanHint').textContent = t('scanFail');
+  try { document.getElementById('scanType').focus(); } catch(e){}
 }
 function stopScan(){
   scanStop = true;
   document.getElementById('scanBox').style.display = 'none';
+  try { clearTimeout(scanTimer); } catch(e){}
   try { if (scanStream) scanStream.getTracks().forEach(tr => tr.stop()); } catch(e){}
   scanStream = null;
 }
+/* ⌨️ 2026-12-23 "안되면 바코드번호를 직접 써서 넣을 수있게 해줘" — 스캔 화면에서 번호를 직접 쳐서 넣는다.
+   카메라가 안 열리거나 바코드가 구겨져 안 읽힐 때 쓴다. 스캔한 것과 똑같이 상품을 찾아 채운다. */
+function scanTyped(){
+  const inp = document.getElementById('scanType');
+  const v = String(inp.value || '').replace(/[^0-9A-Za-z]/g, '');
+  if (v.length < 4){ toast(t('scanTypeShort')); inp.focus(); return; }
+  inp.value = ''; stopScan(); fillFrom(v);
+}
+document.getElementById('scanTypeGo').onclick = scanTyped;
+document.getElementById('scanType').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); scanTyped(); } });
 
 /* ---------- 저장 ---------- */
 document.getElementById('btnSave').onclick = async function(){
@@ -1072,6 +1116,8 @@ function applyLang(){
   document.getElementById('btnShot').textContent = t('shot');
   document.getElementById('btnScan').textContent = t('scan');
   document.getElementById('btnManual').textContent = t('manual');
+  document.getElementById('scanType').placeholder = t('scanTypePh');
+  document.getElementById('scanTypeGo').textContent = t('scanTypeGo');
   document.getElementById('tName').textContent = t('name');
   document.getElementById('tVendor').textContent = t('vendor');
   document.getElementById('tExp').textContent = t('exp');
