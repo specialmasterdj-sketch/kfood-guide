@@ -1513,6 +1513,43 @@ exports.meetRingPush = onValueWritten(
 );
 
 // =============================================================================
+// 🔔 deliveryAnswerPush — 지점간 배송의 답(픽업·없음·오더 필요·답글)을 요청한 사람 폰에 바로 (2026-12-22)
+//   사장님: "메세지 답장이 그들에게 직접 알람뜨도록해줘"
+//   km-delivery.js 의 notify 가 inventory/notify/{받는 이름}/{id} 를 쓰면 → 그 사람 기기 전부로 푸시.
+//   · 앱을 완전히 끈 폰에도 뜬다. 배송 답에만 쓴다 — 일반 채팅은 8/30 정책 그대로.
+//   · tag 가 fb-auth-fetch.js 의 noteSys 와 같아서 알림창에 두 개가 쌓이지 않는다.
+// =============================================================================
+exports.deliveryAnswerPush = onValueCreated(
+  { ref: '/inventory/notify/{name}/{id}', region: 'us-central1' },
+  async (event) => {
+    const v = event.data.val(), to = norm(event.params.name), id = event.params.id;
+    if (!v || !v.text || !to || norm(v.from) === to) return;
+    if (Date.now() - (v.ts || 0) > 10 * 60000) return;
+    const db = admin.database();
+    const users = (await db.ref('users').get()).val() || {};
+    const home = 'https://specialmasterdj-sketch.github.io/kfood-guide/';
+    const url = /^[\w-]+\.html(#[\w=&-]*)?$/.test(v.url || '') ? home + v.url : home + 'dispatch-lasolas.html';
+    const sends = [];
+    for (const uid of Object.keys(users)) {
+      const u = users[uid] || {};
+      if (u.status !== 'approved' || norm(u.name) !== to) continue;
+      for (const k of Object.keys(u.fcm || {})) {
+        sends.push(admin.messaging().send({
+          token: decodeURIComponent(k),
+          data: { title: '🔔 ' + String(v.from || ''), body: String(v.text).slice(0, 300), url, tag: 'km-note-' + id },
+          webpush: { headers: { Urgency: 'high', TTL: '43200' } },
+        }).then(() => 1, (e) => {
+          if (e && e.code && String(e.code).includes('registration-token')) return db.ref('users/' + uid + '/fcm/' + k).remove().then(() => 0, () => 0);
+          console.warn('[deliveryAnswerPush]', e && e.message); return 0;
+        }));
+      }
+    }
+    const ok = (await Promise.all(sends)).reduce((a, b) => a + b, 0);
+    console.log('[deliveryAnswerPush]', to, '기기', sends.length, '성공', ok);
+  }
+);
+
+// =============================================================================
 // 📞 meetRingCall — 앱으로 불러도 20초 안에 안 받으면 **진짜 전화를 건다** (2026-11-01)
 //   전무님 "앱이 꺼져 있어도 벨소리가 나게" + 사장님 승인(2026-11-01).
 //   앱이 죽은 폰에서는 이어지는 벨소리를 울릴 수 없다 — 웹 앱의 벽이라 전화로 넘는다.
