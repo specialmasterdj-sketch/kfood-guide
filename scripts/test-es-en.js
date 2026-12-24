@@ -12,4 +12,5 @@ assert.strictEqual(K.read([[['LASOLAS needs trash bags']],null,'es'],'Las olas n
 const st=JSON.stringify({'bolsas grandes':'big <b>bags'});
 assert(/🌐 big &#60;b&#62;bags/.test(mk('en',st).line('bolsas grandes'))); assert(/display:none/.test(mk('ko').line('bolsas grandes'))); assert.strictEqual(mk('es',st).line('bolsas grandes'),'');
 const h=rd('dispatch-lasolas.html'); assert(h.indexOf('km-es-en.js')<h.indexOf('km-truck.js?')&&h.indexOf('km-es-en.js')>0); assert(/KMEsEn\.line\(m\.text\)/.test(h)); assert.strictEqual((rd('km-truck.js').match(/nme\(x\) \+/g)||[]).length,2);
+assert(/LO, 'LASOLAS'/.test(rd('km-es-en.js'))); { const LO=vm.runInNewContext(/var LO = (\/.*?\/ig);/.exec(rd('km-es-en.js'))[1]); for(const s of ['Las olas necesita','Is olas necesita','la olas necesita','ls olas necesita','LasOlas necesita','olas necesita']) assert.strictEqual(s.replace(LO,'LASOLAS').trim(),'LASOLAS necesita',s); assert.strictEqual('bolsas y colas'.replace(LO,'X'),'bolsas y colas'); assert.strictEqual('para las olas'.replace(LO,'LASOLAS'),'para LASOLAS'); }
 console.log('✅ 스페인어 → 영어 같이 보기 통과');
