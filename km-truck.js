@@ -48,6 +48,8 @@
   function boss(){ var m = {}; try { m = JSON.parse(localStorage.getItem('chat.me')) || {}; } catch(e){} return isDrv() && brN(m.branch) !== 'LAS OLAS'; }   // 라스올라스 관리자는 요청 칸이 먼저
   function truckDay(){ return nextTruck(Date.now(), !!((TRIP || {}).arrive || {}).BACK); }
   function nm(x){ return esc((LANG === 'ko' && x.ko) || x.item); }
+  function en(s){ return window.KMEsEn ? KMEsEn.line(s) : ''; }   // 스페인어로 쓴 글 밑에 영어 (2026-12-24 사장님)
+  function nme(x){ return x.img || x.ko ? '' : en(x.item); }
   var UN = ['EA','BOX','LB'];
   function qt(x){ return +x.qty > 0 ? esc(x.qty) + '<small> ' + esc(x.unit || 'EA') + '</small>' : ''; }
   function qs(x){ return +x.qty > 0 ? ' x' + x.qty + (x.unit && x.unit !== 'EA' ? ' ' + x.unit : '') : ''; }
@@ -64,8 +66,8 @@
   function row(x, d, drv, me){
     var s = x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : null;
     var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬</button>', mine = same(x.by, me), eb = mine || drv ? '<button class="r" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
-    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
-      Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + '</div>'; }).join('') +
+    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
+      Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + en(r.text) + '</div>'; }).join('') +
       (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + eb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
          : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + eb + '</div>'
          : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button>' + rb + '</div>' : '') + '</div>';
@@ -77,7 +79,7 @@
       if (!h) h = '<div class="empty">' + (ERR ? '⚠️ ' + L3('요청을 불러오지 못했습니다. 화면을 새로 열어 주세요.','Could not load the requests. Please reopen this page.','No se pudieron cargar los pedidos. Abra de nuevo.') : !OK ? '⏳' : L3('아직 들어온 요청이 없습니다','No requests yet','Aún no hay pedidos')) + '</div>';
       var c = count(ALL, SEL, Date.now()); $('tkOvT').innerHTML = esc(SEL) + '<small>' + (c.n ? L3('요청 ' + c.n + '개', c.n + ' requests', c.n + ' pedidos') + (c.wait ? ' · ' + L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : ' · ✓') : '') + '</small>'; }
     $('truckList').innerHTML = h; $('tkOv').style.display = SEL ? 'block' : 'none'; document.body.style.overflow = SEL || $('invOv').style.display === 'block' ? 'hidden' : '';
-    var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir') + ' (' + od.length + ')', od.map(function(x){ return '<div class="tkr">' + pic(x, 'tkp') + '<div class="tkn"><b>' + nm(x) + '</b><small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div><b class="tkq">' + qt(x) + '</b>' + (drv ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join(''));
+    var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir') + ' (' + od.length + ')', od.map(function(x){ return '<div class="tkr">' + pic(x, 'tkp') + '<div class="tkn"><b>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div><b class="tkq">' + qt(x) + '</b>' + (drv ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join(''));
     boxes(); if (window.calDraw) calDraw();
   }
 
