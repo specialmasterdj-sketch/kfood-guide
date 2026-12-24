@@ -49,12 +49,46 @@ def assign(k, xs, bays):
             if b['rx'].search(s): out[i].append(x); break
         else: raise SystemExit((k, 'no bay', s))
     return out
+BULK = r"\b(1[0-9]|[2-9][0-9]) ?LB|\b(1\.[5-9]|[2-9])\d* ?LT?R?\b|1\.\d+ ?KG|\b[3-9](\.\d+)? ?KG|\bGAL|64 ?OZ"      # 큰 통·큰 포대는 맨 아랫단에 따로 (H마트 사진)
+def lines(xs):
+    """같은 줄 상품 묶기 (_g): 크기·개수만 다른 같은 이름, 또는 같은 사진 → 한자리에 나란히 (2026-12-24 사장님)"""
+    par = {}
+    def f(a):
+        while par.get(a, a) != a: a = par[a]
+        return a
+    ph = collections.Counter(x['i'] for x in xs if x.get('i') and not x.get('ps'))
+    for x in xs:
+        n = re.sub(r'\([^)]*\)', ' ', x['n'].upper()); n = re.sub(r'\b(DS|FLV?|FLAVOU?R(ED)?|PACKS?|STI?CKS?|INSTANT|BOX|EA|PC|PCS|PK|SHTS?|OZ|LB|KG|G|ML|L|CT|CTN|CAN|BTL|BOTTLE|FAMILY|SIZE|LARGE|SMALL|MINI|BIG|S|M|XL)\b', ' ', re.sub(r'\d+(\.\d+)?', ' ', n))
+        w = sorted(set(re.findall(r'[A-Z]{2,}', n))); k = ('n', ' '.join(w)) if len(w) > 1 else ('c', x['c'])
+        par.setdefault(k, k); a = f(k)
+        if x.get('i') and not x.get('ps') and ph[x['i']] <= 6:
+            b = ('i', x['i']); par.setdefault(b, b); b = f(b)
+            if a != b: par[b] = a
+        x['_g'] = x['_n'] = k
+    for x in xs: x['_g'] = f(x['_g'])
+def together(f):
+    """한 구역 안에서 같은 줄 상품이 위아래로 갈라져 있으면 한 단으로 모음 (큰 포장은 빼고)"""
+    at = collections.defaultdict(list)
+    for t, xs in enumerate(f):
+        for x in xs:
+            if not re.search(BULK, x['n'].upper()): at[x['_g']].append((t, x))
+    for v in at.values():
+        ts = {t for t, _ in v}
+        if len(ts) < 2: continue
+        to = max(ts) if max(ts) == len(f) - 1 else max(v, key=lambda p: p[1].get('q') or 0)[0]
+        for t, x in v:
+            if t != to: f[t].remove(x); f[to].append(x)
 def order_items(xs):
-    """같은 브랜드끼리 붙이고, 많이 팔리는 브랜드·상품 먼저"""
-    q = collections.Counter()
+    """같은 브랜드끼리, 그 안에서 같은 줄 상품끼리 붙이고, 많이 팔리는 것 먼저"""
     def br(x): return x['n'].upper().split()[0] if x['n'].split() else ''
-    for x in xs: q[br(x)] += x.get('q') or 0
-    return sorted(xs, key=lambda x: (-q[br(x)], br(x), -(x.get('q') or 0), x['n']))
+    top = {}; q = collections.Counter(); gq = collections.Counter()
+    for x in xs:
+        g = x.get('_g', x['c']); gq[g] += x.get('q') or 0
+        if g not in top or (x.get('q') or 0) > (top[g].get('q') or 0): top[g] = x
+    lb = lambda x: br(top[x.get('_g', x['c'])])
+    for x in xs: q[lb(x)] += x.get('q') or 0
+    return sorted(xs, key=lambda x: (-q[lb(x)], lb(x), -gq[x.get('_g', x['c'])], str(x.get('_g', x['c'])), -(x.get('q') or 0), x['n']))
+PAIR = [('^MAXIM INSTANT MOCHA COFFEE MIX 24', 'MAXIM COFFEE MOCHA GOLD'), ('^MAXIM INSTANT COFFEE MIX 24', 'MAXIM ORIGINAL COFFEE MIX'), ('^MAXIM WHITE GOLD COFFEE 20', '^MAXIM WHITE GOLD 100'), ('^CAFE PHO ICED', '^CAFE PHO BLACK'), ('^TGT INSTANT', '^TGT 3IN1')]
 def fits(ws, W):
     """한 단에 이 상품들이 들어가고 4줄 이내로 꽉 차는가"""
     m = sum(ws); return m <= W + 1e-6 and MAXF * m >= W * .97
@@ -150,7 +184,7 @@ def bay_layout(b, fams, W, S, chunks=None):
         out += r
     return out
 def build(k, R, verbose=0):
-    c = CAT[k]; W, S = c['fixture']['w'], c['fixture']['shelves']; xs = items(k); secs = []; rep = []
+    c = CAT[k]; W, S = c['fixture']['w'], c['fixture']['shelves']; xs = items(k); lines(xs); secs = []; rep = []
     px = c['sections'][0]['id'].split('-')[0]
     if R[k] == 'KEEP':
         old = {x['c'] for s in c['sections'] for r in s['shelves'] for x in r}
@@ -163,13 +197,27 @@ def build(k, R, verbose=0):
                     sc = sum(('Honey' in y['g']) == tea for y in r) / max(1, len(r)) + .3 * (W - sum(y['w'] for y in r)) / W
                     if best is None or sc > best[0]: best = (sc, r)
             assert best, x['n']; best[1].append(x)
+        rows = [r for s in c['sections'] for r in s['shelves']]
+        for a, b in PAIR:                           # 손으로 짠 커피 칸: 같은 줄 상품을 b 옆으로
+            ra = [(r, x) for r in rows for x in r if re.search(a, x['n'])]; rb = next(((r, x) for r in rows for x in r if re.search(b, x['n'])), None)
+            for r, x in ra:
+                if rb and x is not rb[1]: r.remove(x); rb[0].insert(rb[0].index(rb[1]) + 1, x)
+        for r in rows: assert r and sum(x['w'] for x in r) <= W, [x['n'] for x in r]
         for s in c['sections']: secs.append(dict(id=s['id'], groups=s['groups'], hm='hand', shelves=[[[x['c'], f, None] for x, f in zip(r, faces(r, W))] for r in s['shelves']]))
         return secs, rep
-    big = 9.5 if S == 7 else 99; A = assign(k, xs, R[k]); L = []
+    big = 9.5 if S == 7 else 99; A = assign(k, xs, R[k]); L = []; N = collections.defaultdict(list)
+    for i in range(len(R[k])):
+        for x in A[i]: N[x['_n']].append((i, x))
+    for v in N.values():                           # 크기만 다른 같은 이름이 다른 구역으로 갈라지면 많이 팔리는 쪽 구역으로
+        if len({i for i, _ in v}) < 2 or len(v) > 8: continue
+        to = max(v, key=lambda p: p[1].get('q') or 0)[0]
+        for i, x in v:
+            if i != to: A[i].remove(x); A[to].append(x)
     for i, b in enumerate(R[k]):
         f = [[] for _ in b['t']]
         ws = sorted(x['w'] for x in A[i]); bg = max(big, 1.35 * ws[len(ws) // 2]) if ws else big
         for x in A[i]: f[tier(b, x, bg)].append(x)
+        together(f)
         L.append([b['name'], b['ph'], f])
     i = 0
     while i < len(L):                              # 한 칸을 못 채우는 구역은 옆 구역과 한 칸을 나눠 씀
@@ -205,10 +253,10 @@ def moves():
             if d != k: mv.append((k, d, x))
     return IT, mv
 CAT_ITEMS = {k: items(k) for k in KEYS}
-ALL, MV = moves()
+ALL, MV = moves() if '--moves' in sys.argv else ({k: [x for s in CAT[k]['sections'] for r in s['shelves'] for x in r] for k in KEYS}, [])    # 통로 옮기기는 원본을 새로 받았을 때만 (--moves)
 def items(k): return ALL[k]
 if __name__ == '__main__':
-    R = rules(); keys = sys.argv[1:] or KEYS; LD = os.path.join(R_, 'scripts', 'planogram_layouts'); tot = 0; TS = [0, 0]
+    R = rules(); keys = [a for a in sys.argv[1:] if a[0] != '-'] or KEYS; LD = os.path.join(R_, 'scripts', 'planogram_layouts'); tot = 0; TS = [0, 0]
     for k in keys:
         secs, rep = build(k, R); by = {x['c']: x for x in items(k)}; W = CAT[k]['fixture']['w']
         cs = [c for s in secs for r in s['shelves'] for c, _, _ in r]; assert len(cs) == len(set(cs)) == len(by), (k, len(cs), len(by))

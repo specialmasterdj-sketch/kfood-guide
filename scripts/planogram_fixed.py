@@ -33,7 +33,9 @@ for key, f in files.items():
     at = next(i for i, r in enumerate(search) if r[3] == key); rest = [r for r in search if r[3] != key]
     search = rest[:at] + [[x['c'], x['n'], x['l'], key] for x in xs] + rest[at:]
     todo.append((key, d))
+MG = os.path.join(R, 'scripts', 'hmart_shelf', 'merged.json'); at = {r[0]: r for r in search}; assert len(at) == len(search)
 L = [r[2] for r in search]; assert len(L) == len(set(L)), '위치 번호 중복'
 for key, d in todo: wr(D + key + '.json', d, separators=(',', ':'))
+if os.path.exists(MG): search += [[c, n, at[a][2], at[a][3]] for c, (a, n) in rd(MG).items() if a in at and c not in at]   # 합쳐진 옛 바코드도 찾아지게
 wr(D + 'index.json', index, indent=1); wr(D + 'search.json', search, separators=(',', ':'))
 print('OK', [k for k, _ in todo], len(search), 'items')
