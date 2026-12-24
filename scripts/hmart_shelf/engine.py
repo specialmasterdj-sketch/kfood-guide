@@ -1,0 +1,221 @@
+"""H마트 선반 사진 기록(rules.txt)을 본보기로 전 상품을 단별로 배치 → layouts/<KEY>.json
+rules.txt: '#칸' / '>우선순위 구역이름 @H마트사진 : 상품찾기' / 아래로 맨 윗단→맨 아랫단 순서의 종류 (* = 나머지)
+moves.txt: 다른 통로에 잘못 들어가 있던 상품을 제 통로로 옮기는 규칙 / HMART_PHOTO_NOTES.md: 사진을 하나씩 보며 적은 선반 기록
+돌리는 순서: python scripts/hmart_shelf/engine.py → python scripts/planogram_fixed.py (상품이 하나라도 빠지거나 겹치면 멈춤)"""
+import json, re, sys, os, math, collections
+R_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); D = os.path.join(R_, 'planogram-std', 'data', '')
+I = json.load(open(D + 'index.json', encoding='utf-8')); KEYS = [c['key'] for c in I['categories']]
+CAT = {k: json.load(open(D + k + '.json', encoding='utf-8')) for k in KEYS}
+def items(k): return [x for s in CAT[k]['sections'] for r in s['shelves'] for x in r]
+import numpy as np
+MAXF = 4; CH = 3
+HERE = os.path.dirname(os.path.abspath(__file__))
+def rules():
+    R, k, b = {}, None, None
+    for ln in open(os.path.join(HERE, 'rules.txt'), encoding='utf-8'):
+        ln = ln.rstrip('\n').strip()
+        if not ln: continue
+        if ln[0] == '#': k = ln[1:].strip(); R[k] = []; continue
+        if ln == 'KEEP': R[k] = 'KEEP'; continue
+        if ln[0] == '>':
+            m = re.match(r'>(\d+) (.+?) @(\S+.*?) : (.*)$', ln); assert m, ln
+            g, rx = None, m[4]; mm = re.match(r'\{(.+?)\}(.*)$', rx)
+            if mm: g, rx = mm[1].split(';'), mm[2]
+            no, rx = rx.split(' ~~ ') if ' ~~ ' in rx else (None, rx)          # 'A ~~ B' = A 는 빼고 B
+            b = dict(pr=int(m[1]), name=m[2], ph=m[3], g=g, rx=re.compile(rx), no=re.compile(no) if no else None, t=[]); R[k].append(b); continue
+        b['t'].append(None if ln == '*' else re.compile(ln))
+    return R
+def text(x):
+    b = str(x.get('b') or '').upper(); n = x['n'].upper()
+    return f"[{x['g']}] {n}"
+def ntext(x): return x['n'].upper() + ' ' + str(x.get('z') or '').upper()
+PACK = re.compile(r'\\d')
+def tier(b, x, big):
+    T = b['t']; last = len(T) - 1
+    if x['w'] >= big: return last
+    s = x['n'].upper(); order = list(range(len(T)))
+    if T[last] is not None and PACK.search(T[last].pattern): order = [last] + order[:-1]
+    for i in order:
+        if T[i] is not None and T[i].search(s): return i
+    return T.index(None)
+def assign(k, xs, bays):
+    o = sorted(range(len(bays)), key=lambda i: (bays[i]['pr'], i)); out = collections.defaultdict(list); why = {}
+    for x in xs:
+        s = text(x)
+        for i in o:
+            b = bays[i]
+            if b['g'] is not None and not any(('[' + x['g'] + ']').startswith('[' + p) or p in x['g'] for p in b['g']): continue
+            if b['no'] and b['no'].search(x['n'].upper()): continue
+            if b['rx'].search(s): out[i].append(x); break
+        else: raise SystemExit((k, 'no bay', s))
+    return out
+def order_items(xs):
+    """같은 브랜드끼리 붙이고, 많이 팔리는 브랜드·상품 먼저"""
+    q = collections.Counter()
+    def br(x): return x['n'].upper().split()[0] if x['n'].split() else ''
+    for x in xs: q[br(x)] += x.get('q') or 0
+    return sorted(xs, key=lambda x: (-q[br(x)], br(x), -(x.get('q') or 0), x['n']))
+def fits(ws, W):
+    """한 단에 이 상품들이 들어가고 4줄 이내로 꽉 차는가"""
+    m = sum(ws); return m <= W + 1e-6 and MAXF * m >= W * .97
+_FB = {}
+def bestfill(ws, W):
+    """1~4줄로 이 상품들이 단을 최대 얼마나 채울 수 있나 (0~1)"""
+    key = (tuple(sorted(ws)), W)
+    if key in _FB: return _FB[key]
+    C = int(round(W * 20)); mask = (1 << (C + 1)) - 1; b = 1
+    for w in key[0]:
+        k = int(math.ceil(w * 20 - 1e-6)); b = ((b << k) | (b << 2 * k) | (b << 3 * k) | (b << 4 * k)) & mask
+        if not b: break
+    _FB[key] = v = (b.bit_length() - 1) / C if b else 0
+    return v
+def split(items, r, W):
+    """순서를 지키며 r개 단으로 나눔 (각 단 1줄폭 ≤ W, 4줄이면 꽉 참)"""
+    n = len(items); w = [x['w'] for x in items]; P = np.concatenate([[0], np.cumsum(w)]); tgt = P[-1] / r
+    INF = 1e18; best = [[INF] * (n + 1) for _ in range(r + 1)]; prv = [[0] * (n + 1) for _ in range(r + 1)]; best[0][0] = 0
+    for a in range(1, r + 1):
+        for j in range(1, n + 1):
+            i = j - 1
+            while i >= 0 and P[j] - P[i] <= W + 1e-6:
+                m = P[j] - P[i]
+                if best[a - 1][i] < INF:
+                    c = best[a - 1][i] + (m - tgt) ** 2 + (1e6 * (1 + W * .97 - MAXF * m) if MAXF * m < W * .97 else 0) + 6000 * max(0, .985 - bestfill([x['w'] for x in items[i:j]], W))
+                    if c < best[a][j]: best[a][j] = c; prv[a][j] = i
+                i -= 1
+    if best[r][n] >= INF: return None
+    out, j = [], n
+    for a in range(r, 0, -1): i = prv[a][j]; out.append(items[i:j]); j = i
+    return out[::-1]
+def faces(items, W):
+    """줄 수 1~4 정하기: 단을 끝까지 채우는 게 먼저, 그 안에서 잘 팔리는 상품을 더 많이"""
+    G = 20; C = int(round(W * G)); n = len(items); w = [int(math.ceil(x['w'] * G - 1e-6)) for x in items]
+    avg = C / max(1, sum(w)); qs = np.array([math.log1p(max(0, x.get('q') or 0)) for x in items]); q0 = qs.mean() or 1
+    tg = [min(MAXF, max(1, avg * (.6 + .4 * qs[i] / q0))) for i in range(n)]
+    INF = 1e9; dp = np.full(C + 1, INF); dp[0] = 0; ch = []
+    for i in range(n):
+        nd = np.full(C + 1, INF); c = np.zeros(C + 1, int)
+        for f in range(1, MAXF + 1):
+            s = f * w[i]
+            if s > C: break
+            v = np.full(C + 1, INF); v[s:] = dp[:C + 1 - s] + (f - tg[i]) ** 2
+            m = v < nd; nd[m] = v[m]; c[m] = f
+        dp = nd; ch.append(c)
+    ok = np.where(dp < INF)[0]; assert len(ok), 'overflow'
+    top = ok[-1]; cand = ok[ok >= top - int(.02 * C)]; u = min(cand, key=lambda j: dp[j] + (top - j) * .06)
+    f = [0] * n
+    for i in range(n - 1, -1, -1): f[i] = int(ch[i][u]); u -= f[i] * w[i]
+    return f
+def slots_range(xs, W):
+    m = sum(x['w'] for x in xs)
+    hi = int(MAXF * m / (W * .97) + 1e-9)
+    lo = math.ceil(m / W - 1e-9)
+    if lo > 1 or m > W * .9: lo = math.ceil(m * 1.06 / W)
+    return lo, max(hi, 0)
+def pack(fams, W, S):
+    """fams: 위→아래 종류별 상품. 필요한 칸수 n과 종류별 단수 정하고 [n칸][S단] 으로"""
+    fams = [f for f in fams if f]
+    while True:                                   # 한 단도 못 채우는 종류는 옆 종류와 합침
+        R = [slots_range(f, W) for f in fams]; bad = [i for i, (l, h) in enumerate(R) if h < max(1, l)]
+        if not bad or len(fams) == 1: break
+        i = min(bad, key=lambda i: sum(x['w'] for x in fams[i])); nb = [j for j in (i - 1, i + 1) if 0 <= j < len(fams)]
+        j = min(nb, key=lambda j: sum(x['w'] for x in fams[j])); a, b = min(i, j), max(i, j); fams[a:b + 1] = [fams[a] + fams[b]]
+    dem = sum(x['w'] * min(MAXF, x['f']) for f in fams for x in f); n = max(1, round(dem / (S * W * .97)))
+    lo, hi = sum(l for l, _ in R), sum(h for _, h in R)
+    n = max(n, math.ceil(lo / S))
+    if n * S > hi: n = max(math.ceil(lo / S), hi // S)
+    T = n * S
+    if T > hi or T < lo or n == 0: return None
+    d = [sum(x['w'] * min(MAXF, x['f']) for x in f) for f in fams]; r = [l for l, _ in R]
+    while sum(r) < T:
+        i = max((i for i in range(len(r)) if r[i] < R[i][1]), key=lambda i: d[i] / r[i]); r[i] += 1
+    sl = []
+    for f, c in zip(fams, r):
+        p = split(f, c, W)
+        if p is None: return ('split', f, c)
+        sl += p
+    return [[sl[t * n + s] for t in range(S)] for s in range(n)]
+def bay_layout(b, fams, W, S, chunks=None):
+    m = sum(x['w'] * min(MAXF, x['f']) for f in fams for x in f); n = max(1, round(m / (S * W * .97)))
+    k = chunks or max(1, math.ceil(n / CH - .34)); fams = [order_items(f) for f in fams]
+    parts = [[[] for _ in fams] for _ in range(k)]
+    for i, f in enumerate(fams):
+        tot = sum(x['w'] for x in f); a = 0
+        if tot * MAXF < W * k * .97:              # 너무 적으면 한 덩어리에 몰아 둠
+            parts[min(k - 1, i % k)][i] = list(f); continue
+        for x in f: parts[min(k - 1, int((a + x['w'] / 2) / tot * k))][i].append(x); a += x['w']
+    out = []
+    for p in parts:
+        r = pack(p, W, S)
+        if r is None or isinstance(r, tuple): return None
+        out += r
+    return out
+def build(k, R, verbose=0):
+    c = CAT[k]; W, S = c['fixture']['w'], c['fixture']['shelves']; xs = items(k); secs = []; rep = []
+    px = c['sections'][0]['id'].split('-')[0]
+    if R[k] == 'KEEP':
+        old = {x['c'] for s in c['sections'] for r in s['shelves'] for x in r}
+        for x in xs:                                # 새로 들어온 상품: 같은 종류가 가장 많은 단의 빈자리 옆에
+            if x['c'] in old: continue
+            tea = bool(re.search(r'\bTEA\b|HONEY|PUREE', x['n'].upper())); best = None
+            for s in c['sections']:
+                for r in s['shelves']:
+                    if sum(y['w'] for y in r) + x['w'] > W: continue
+                    sc = sum(('Honey' in y['g']) == tea for y in r) / max(1, len(r)) + .3 * (W - sum(y['w'] for y in r)) / W
+                    if best is None or sc > best[0]: best = (sc, r)
+            assert best, x['n']; best[1].append(x)
+        for s in c['sections']: secs.append(dict(id=s['id'], groups=s['groups'], hm='hand', shelves=[[[x['c'], f, None] for x, f in zip(r, faces(r, W))] for r in s['shelves']]))
+        return secs, rep
+    big = 9.5 if S == 7 else 99; A = assign(k, xs, R[k]); L = []
+    for i, b in enumerate(R[k]):
+        f = [[] for _ in b['t']]
+        ws = sorted(x['w'] for x in A[i]); bg = max(big, 1.35 * ws[len(ws) // 2]) if ws else big
+        for x in A[i]: f[tier(b, x, bg)].append(x)
+        L.append([b['name'], b['ph'], f])
+    i = 0
+    while i < len(L):                              # 한 칸을 못 채우는 구역은 옆 구역과 한 칸을 나눠 씀
+        nm, ph, f = L[i]; lay = bay_layout(None, f, W, S) if sum(map(len, f)) else None
+        if lay is None and sum(map(len, f)):
+            for ck in range(1, 6):
+                lay = bay_layout(None, f, W, S, ck)
+                if lay: break
+        if lay is None:
+            if not sum(map(len, f)): L.pop(i); continue
+            j = i + 1 if i + 1 < len(L) else i - 1
+            assert len(L) > 1, (k, nm, 'cannot'); a, b = min(i, j), max(i, j)
+            fa, fb = L[a][2], L[b][2]; n = max(len(fa), len(fb)); g = [[] for _ in range(n)]
+            for F in (fa, fb):
+                for t, q in enumerate(F): g[round(t * (n - 1) / max(1, len(F) - 1))] += q
+            L[a:b + 1] = [[L[a][0] + ' + ' + L[b][0], L[a][1] + ',' + L[b][1], g]]; i = a; continue
+        L[i].append(lay); i += 1
+    no = 0
+    for nm, ph, f, lay in L:
+        for s in lay:
+            no += 1; secs.append(dict(id=f'{px}-{no:02d}', groups=nm.split(' + '), hm=ph, shelves=[[[x['c'], fc, None] for x, fc in zip(r, faces(r, W))] for r in s]))
+        rep.append((nm, len(lay), sum(map(len, f)), [len(q) for q in f]))
+    return secs, rep
+def moves():
+    """다른 통로에 잘못 들어가 있던 상품을 제 통로로"""
+    M = []
+    for ln in open(os.path.join(HERE, 'moves.txt'), encoding='utf-8'):
+        if ln.strip(): m = re.match(r'(\w+)>(\w+) : (.*)$', ln.strip()); no, rx = m[3].split(' ~~ ') if ' ~~ ' in m[3] else (None, m[3]); M.append((m[1], m[2], re.compile(no or r'(?!)'), re.compile(rx)))
+    IT = {k: [] for k in KEYS}; mv = []
+    for k in KEYS:
+        for x in CAT_ITEMS[k]:
+            d = next((b for a, b, no, r in M if a == k and r.search(x['n'].upper()) and not no.search(x['n'].upper())), k); IT[d].append(x)
+            if d != k: mv.append((k, d, x))
+    return IT, mv
+CAT_ITEMS = {k: items(k) for k in KEYS}
+ALL, MV = moves()
+def items(k): return ALL[k]
+if __name__ == '__main__':
+    R = rules(); keys = sys.argv[1:] or KEYS; LD = os.path.join(R_, 'scripts', 'planogram_layouts'); tot = 0; TS = [0, 0]
+    for k in keys:
+        secs, rep = build(k, R); by = {x['c']: x for x in items(k)}; W = CAT[k]['fixture']['w']
+        cs = [c for s in secs for r in s['shelves'] for c, _, _ in r]; assert len(cs) == len(set(cs)) == len(by), (k, len(cs), len(by))
+        fl = [sum(f * by[c]['w'] for c, f, _ in r) / W for s in secs for r in s['shelves']]; tot += len(cs); TS[0] += len(CAT[k]['sections']); TS[1] += len(secs)
+        assert max(fl) <= 1.0011, max(fl)
+        F = collections.Counter(f for s in secs for r in s['shelves'] for _, f, _ in r)
+        print(f"== {k} {len(CAT[k]['sections'])}→{len(secs)}칸 {len(cs)}개 채움 평균{sum(fl)/len(fl):.3f} 최소{min(fl):.3f} <95%:{sum(v<.95 for v in fl)}/{len(fl)} 줄수{dict(sorted(F.items()))}")
+        for r in rep: print('  ', r[1], r[0], r[2], r[3])
+        json.dump({'_': 'H마트 사진의 선반 순서를 본받은 단별 진열표 (scripts/hmart_shelf/engine.py)', 'sections': secs}, open(os.path.join(LD, k + '.json'), 'w', encoding='utf-8', newline=''), ensure_ascii=False, separators=(',', ':'))
+    print('TOTAL', tot, TS)
