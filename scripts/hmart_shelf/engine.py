@@ -51,15 +51,21 @@ def assign(k, xs, bays):
             if b['rx'].search(s): out[i].append(x); break
         else: raise SystemExit((k, 'no bay', s))
     return out
-BULK = r"\b(1[0-9]|[2-9][0-9]) ?LB|\b(1\.[5-9]|[2-9])\d* ?LT?R?\b|1\.\d+ ?KG|\b[3-9](\.\d+)? ?KG|\bGAL|64 ?OZ"      # 큰 통·큰 포대는 맨 아랫단에 따로 (H마트 사진)
+BULK = r"\b(1[0-9]|[2-9][0-9]) ?LB|\b(1\.[5-9]|[2-9])\d* ?LT?R?\b|1\.\d+ ?KG|\b[3-9](\.\d+)? ?KG|\bGAL|(?<![\d.])64 ?OZ"      # 큰 통·큰 포대는 맨 아랫단에 따로 (H마트 사진)
 LOWB = re.compile(r'^ASSI\b|^CRD\b|CHORIPDONG|\bASSI$')      # 아씨·초립동은 아랫단 (2026-12-24 사장님)
 def _load(n, d):
     p = os.path.join(HERE, n); return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else d
 TOPPLE = set(_load('topple.json', []))                       # 잘 쓰러지는 파우치류 바코드 → 아랫단
 PLACE = _load('place.json', {})                              # 재분류한 상품: 바코드 → [통로, 구역 이름]
 ORIGIN = _load('origin.json', {})                            # 0 한국 · 1 일본 (origin.py) → 맨 윗단부터 한국, 일본, 그 밖 (2026-12-24 사장님)
-def rank(x): return ORIGIN.get(x['c'], 2)
-def low(x): return x['c'] in TOPPLE or bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
+JAR = set(_load('jar.json', []))                             # 둥근 통(플라스틱 병·캔 통): 사진을 보고 고른 바코드 → 맨 윗단에 통끼리 (2026-12-25 사장님). 무거운 큰 통은 뺌
+def jar(x): return x['c'] in JAR and not re.search(BULK, x['n'].upper())
+def lowb(x): return bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
+def rank(x):
+    """작을수록 위: 둥근 통(-4 한국 -3 일본 -2 그 밖 -1 아씨·초립동) → 0 한국 → 1 일본 → 2 그 밖 → 3 중국 설탕"""
+    o = ORIGIN.get(x['c'], 2)
+    return (-1 if lowb(x) else min(o, 2) - 4) if jar(x) else o
+def low(x): return not jar(x) and (x['c'] in TOPPLE or lowb(x))
 # 거의 다 파우치인 구역은 옆의 안정적인 구역과 합침 → 캔·병은 위, 파우치는 아래
 JOIN = {'HOUSEWARE': [('Pots, Pans & Steamers', 'Stoves & Butane')],
         'DRINKS': [('Canned & Cup Coffee', 'Pouch Ades & Pouch Coffee'), ('Health, Ginseng & Hangover Drinks', 'Jelly & Konjac Drinks')],
@@ -73,9 +79,9 @@ def join(k, L):
         A[:] = [a + ' + ' + b, A[1] + ',' + B[1], g]; L.remove(B)
     for q in L: q[2] = sink(q[2])
 def sink(f):
-    """위→아래: 한국 → 일본 → 그 밖 (그 안에서는 원래 종류 순서) → 아씨·초립동·파우치 → 큰 통·큰 포대"""
+    """위→아래: 둥근 통 → 한국 → 일본 → 그 밖 (그 안에서는 원래 종류 순서) → 아씨·초립동·파우치 → 큰 통·큰 포대"""
     bulk = lambda x: bool(re.search(BULK, x['n'].upper())); a = [x for t in f for x in t]
-    up = [[x for x in t if not low(x) and not bulk(x) and rank(x) == o] for o in (0, 1, 2) for t in f]
+    up = [[x for x in t if not low(x) and not bulk(x) and rank(x) == o] for o in range(-4, 4) for t in f]
     return [t for t in up if t] + [[x for x in a if low(x) and not bulk(x)], [x for x in a if bulk(x)]]
 def lines(xs):
     """같은 줄 상품 묶기 (_g): 크기·개수만 다른 같은 이름, 또는 같은 사진 → 한자리에 나란히 (2026-12-24 사장님)"""

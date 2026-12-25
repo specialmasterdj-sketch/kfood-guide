@@ -17,6 +17,35 @@ JW = re.compile(r"NATTO|FURIKAKE|\bMISO\b|\bSOBA\b|\bNORI\b|HONDASHI|TAKUWAN|TAK
 JN = re.compile(r"\bPHO\b|PAD ?THAI|\bTHAI|VIET|TAIWAN|CHINESE|\bWC\b|LKK|WU-MU|SINCERE|PANTAI|\bMAMA\b|VIFON|INDOM|\bKSF\b|SHANDONG|\bYEOS\b|HAWAIIAN|LUNGKOW|\bDGF\b|\bFORTUNE\b|KIMBO|BADIA|DYNASTY|KNORR|^HANA SUSHI GINGER_|TUNG|SHAO|KOREA|MOMO FLV|CANTON|LO MEIN|CHOW MEIN")
 SURE = re.compile(r"^(NS|SY|OTG|OTOKI|OTTOGI|PALDO|LOTTE|ORION|BULDAK) |^(NS|OTG|LT|HT)\)|\bBULDAK|\bVOLCANO (CARBO|CHICKEN)|\bJIN (RAMEN|JJ)|^JJANG\(|NEO?GURI|CHAMPONG|GOOD ?(FRIENDS?|DAY)\b|^MAL GUL|SOY SAUCE \((KOOK|STEW|JORIM)\)|^KC .*(SEAWEED|LAVER)|SALTED (SHRIMP|POLL[AO]C?K)|PICKLED? (CUT |WHOLE |WHITE )*RADISH|SEASONED (PICKLE )?RADISH|RADISH STRIP|CHEON YEON|MAK ?KUK|BALLOON ?FLOWER|^PEAR&BALLOON|SEASONING SOY SAUCE FOR SOUP")
 SUREJ = re.compile(r"GOLDEN CURRY|VERMONT|KOKUMARO|CURRY SOLID|BON CURRY|DO?RAE?MON CURRY|MINECRAFT CURRY|POKEM[OC]N CURRY|BABY STAR|SHOGA|SUSHI GINGER|SUSHI PICKLE GINGER|KOSHIHIKARI|AKITAKOMACH|TAMAKI|KINMAI|KYURIZUKE|MABO TOFU|MUGICHA")
+# 바코드 국가·업체 코드 (2026-12-25): 이름만 보면 놓치는 한국·일본 상품이 많아 바코드를 먼저 봄
+PK = {'087703', '761898', '031146', '020914', '807176', '648436', '192699', '645175', '769828', '678108', '845502', '753214', '883298', '809939', '840143', '609613', '851819', '852320'}
+PJ = {'074410', '041390', '073469', '735407', '835143', '019022', '745329', '072320', '835607', '851681', '816844', '855410', '853558', '085315', '016926', '074880', '898216', '830757', '077377', '071757', '033357', '073575', '787811', '084391', '781682', '022304', '087975', '646828', '663239', '085696', '076371', '719076', '613196', '855880'}
+NK = re.compile(r"\bPHO\b|VIET|JASMIN|\bTHAI|RICE PAPER|RICE NOODLE|AIKO|TIRAMISU|SPRING ROLL|CHINESE|ELEPHANT|SAM SU|SUNSHINE|DAIFUKU|PANDA|RICHMOND|GYOZA|MOCHI|^PB |POLAR|P/BIRD|KEATS|SHOMAI|SALMON|SWAI|TILAPIA|WHITE (COOKED )?SHRIMP|COOKED SHRIMP|DF SEAWEED|TERIYAKI")
+NJ = re.compile(r"PAD THAI|HOOSIN|HOISIN|OYSTER|BLACK BEAN|THAI|CHOW MEIN|HERSHEY|TILAPIA|TAIWAN|BELGIAN|KOREA|KIMCHI|ALOHA|SMOKED PORK|EGG FLOWER|SOFT TOFU|SOON ?TOFU")
+def gs1(x):
+    for b in [x['c']] + list(x.get('d') or []):
+        b = str(b)
+        if len(b) not in (12, 13): continue
+        if b[:3] == '880': return 'K'
+        if b[:6] == '454573': return None                      # 아씨가 쓰는 코드 → 이름으로 판단
+        if b[:2] in ('45', '49'): return 'J'
+        if b[:2] == '69': return 'C'
+def pre(x): return str(x['c']).zfill(11)[:6] if len(str(x['c'])) in (10, 11) else ''
+CN_SUGAR = re.compile(r"ROCK (CANDY|SUG[AE]R)|LUMP|BROWN CANDY|SUGAR IN PIECES|SUGAR STICK|^PALM SUGAR 1")
+def origin(k, x):
+    """0 한국 · 1 일본 · 3 중국 설탕(사장님: 한국 설탕을 올리고 중국 것은 내림) · None 그 밖"""
+    n = x['n'].upper().replace('="', '').strip(); g = x.get('g') or ''; sug = k == 'SEASON' and bool(CN_SUGAR.search(n))
+    if k == 'HOUSEWARE' or (k == 'PRODUCE' and g != 'Kimchi'): return None
+    b = gs1(x)
+    if b == 'K': return 0
+    if b == 'J' and k not in ('MEAT', 'SEAFOOD'): return 1
+    if b == 'C' and not re.match(r'ORION|MEIJI|AJISHIMA', n): return 3 if sug else None
+    if kr(k, x) or re.match(r'OB (PREM|BEER|GOLDEN)|BIOFEEL', n): return 0
+    if jp(k, x): return 1
+    if pre(x) in PK and not NK.search(n): return 0
+    if pre(x) in PJ and not NJ.search(n) and k not in ('MEAT', 'SEAFOOD', 'DELI'): return 1
+    if re.match(r'(XYLITOL|XILITOL) (ACUO|AURA)|BLACK BLACK', n): return 1
+    return 3 if sug else None
 def jp(k, x):
     n = x['n'].upper().replace('="', '').strip(); v = x.get('v') or ''
     if k in ('PRODUCE', 'MEAT', 'SEAFOOD', 'DELI', 'HOUSEWARE') or JN.search(n): return False
@@ -39,7 +68,7 @@ if __name__ == '__main__':
     A = [(c['key'], x) for c in json.load(open(D + 'index.json', encoding='utf-8'))['categories'] for s in json.load(open(D + c['key'] + '.json', encoding='utf-8'))['sections'] for r in s['shelves'] for x in r]
     O = {}; N = collections.Counter(k for k, _ in A); C = collections.Counter()
     for k, x in A:
-        o = 0 if kr(k, x) else 1 if jp(k, x) else None
+        o = origin(k, x)
         if o is not None: O[x['c']] = o; C[k, o] += 1
     json.dump(dict(sorted(O.items())), open(os.path.join(H, 'origin.json'), 'w', encoding='utf-8', newline=''), separators=(',', ':'))
     print(collections.Counter(O.values()), 'of', len(A)); print({k: f'{C[k, 0]}+{C[k, 1]}/{N[k]}' for k in N})
