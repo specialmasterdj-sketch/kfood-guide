@@ -41,7 +41,9 @@ def tier(b, x, big):
 def assign(k, xs, bays):
     o = sorted(range(len(bays)), key=lambda i: (bays[i]['pr'], i)); out = collections.defaultdict(list); why = {}
     for x in xs:
-        s = text(x)
+        s = text(x); pin = PLACE.get(x['c'])
+        if pin and pin[1]:
+            i = [j for j, b in enumerate(bays) if b['name'] in pin[1].split(' / ')]; assert i, (x['c'], x['n'], pin); out[i[0]].append(x); continue
         for i in o:
             b = bays[i]
             if b['g'] is not None and not any(('[' + x['g'] + ']').startswith('[' + p) or p in x['g'] for p in b['g']): continue
@@ -50,6 +52,27 @@ def assign(k, xs, bays):
         else: raise SystemExit((k, 'no bay', s))
     return out
 BULK = r"\b(1[0-9]|[2-9][0-9]) ?LB|\b(1\.[5-9]|[2-9])\d* ?LT?R?\b|1\.\d+ ?KG|\b[3-9](\.\d+)? ?KG|\bGAL|64 ?OZ"      # 큰 통·큰 포대는 맨 아랫단에 따로 (H마트 사진)
+LOWB = re.compile(r'^ASSI\b|^CRD\b|CHORIPDONG|\bASSI$')      # 아씨·초립동은 아랫단 (2026-12-24 사장님)
+def _load(n, d):
+    p = os.path.join(HERE, n); return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else d
+TOPPLE = set(_load('topple.json', []))                       # 잘 쓰러지는 파우치류 바코드 → 아랫단
+PLACE = _load('place.json', {})                              # 재분류한 상품: 바코드 → [통로, 구역 이름]
+def low(x): return x['c'] in TOPPLE or bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
+# 거의 다 파우치인 구역은 옆의 안정적인 구역과 합침 → 캔·병은 위, 파우치는 아래
+JOIN = {'DRINKS': [('Canned & Cup Coffee', 'Pouch Ades & Pouch Coffee'), ('Health, Ginseng & Hangover Drinks', 'Jelly & Konjac Drinks')],
+        'SEASON': [('Curry & Jjajang', 'Instant Soup & Rice Porridge')], 'REFRIG': [('Tofu, Fried Tofu & Konjac', 'Soups, Stews & Porridge')]}
+def join(k, L):
+    for a, b in JOIN.get(k, []):
+        A = next(q for q in L if q[0] == a); B = next(q for q in L if q[0] == b); n = max(len(A[2]), len(B[2])); g = [[] for _ in range(n)]
+        for F in (A[2], B[2]):
+            for t, q in enumerate(F): g[round(t * (n - 1) / max(1, len(F) - 1))] += q
+        A[:] = [a + ' + ' + b, A[1] + ',' + B[1], g]; L.remove(B)
+    for q in L: q[2] = sink(q[2])
+def sink(f):
+    """맨 아래로: … → 원래 맨 아랫단 보통 상품 → 아씨·초립동·파우치 → 큰 통·큰 포대"""
+    up = [[x for x in t if not low(x)] for t in f]; lo = [x for t in f for x in t if low(x)]
+    bulk = lambda x: bool(re.search(BULK, x['n'].upper())); base = up.pop()
+    return up + [[x for x in base if not bulk(x)], [x for x in lo if not bulk(x)], [x for x in base if bulk(x)] + [x for x in lo if bulk(x)]]
 def lines(xs):
     """같은 줄 상품 묶기 (_g): 크기·개수만 다른 같은 이름, 또는 같은 사진 → 한자리에 나란히 (2026-12-24 사장님)"""
     par = {}
@@ -160,8 +183,11 @@ def pack(fams, W, S):
     T = n * S
     if T > hi or T < lo or n == 0: return None
     d = [sum(x['w'] * min(MAXF, x['f']) for x in f) for f in fams]; r = [l for l, _ in R]
+    lw = next((i for i, f in enumerate(fams) if sum(low(x) for x in f) > len(f) / 2), len(fams))
     while sum(r) < T:
-        i = max((i for i in range(len(r)) if r[i] < R[i][1]), key=lambda i: d[i] / r[i]); r[i] += 1
+        ok = [i for i in range(len(r)) if r[i] < R[i][1]]
+        cap = [i for i in ok if not (lw <= i and sum(r[lw:]) >= n * (3 if S == 7 else 2))]      # 아랫단 상품은 아래 3단(냉장·냉동 2단) 안에
+        i = max(cap or ok, key=lambda i: d[i] / r[i]); r[i] += 1
     sl = []
     for f, c in zip(fams, r):
         p = split(f, c, W)
@@ -187,21 +213,35 @@ def build(k, R, verbose=0):
     c = CAT[k]; W, S = c['fixture']['w'], c['fixture']['shelves']; xs = items(k); lines(xs); secs = []; rep = []
     px = c['sections'][0]['id'].split('-')[0]
     if R[k] == 'KEEP':
+        have = {x['c'] for x in xs}
+        for s in c['sections']:
+            for r in s['shelves']: r[:] = [x for x in r if x['c'] in have and (x['c'] not in PLACE or set(PLACE[x['c']][1].split(' / ')) & set(s['groups']))]
         old = {x['c'] for s in c['sections'] for r in s['shelves'] for x in r}
-        for x in xs:                                # 새로 들어온 상품: 같은 종류가 가장 많은 단의 빈자리 옆에
-            if x['c'] in old: continue
-            tea = bool(re.search(r'\bTEA\b|HONEY|PUREE', x['n'].upper())); best = None
-            for s in c['sections']:
-                for r in s['shelves']:
-                    if sum(y['w'] for y in r) + x['w'] > W: continue
-                    sc = sum(('Honey' in y['g']) == tea for y in r) / max(1, len(r)) + .3 * (W - sum(y['w'] for y in r)) / W
-                    if best is None or sc > best[0]: best = (sc, r)
-            assert best, x['n']; best[1].append(x)
         rows = [r for s in c['sections'] for r in s['shelves']]
         for a, b in PAIR:                           # 손으로 짠 커피 칸: 같은 줄 상품을 b 옆으로
             ra = [(r, x) for r in rows for x in r if re.search(a, x['n'])]; rb = next(((r, x) for r in rows for x in r if re.search(b, x['n'])), None)
             for r, x in ra:
                 if rb and x is not rb[1]: r.remove(x); rb[0].insert(rb[0].index(rb[1]) + 1, x)
+        for x in sorted(xs, key=lambda x: (x['c'] not in PLACE, -x['w'])):   # 새로 들어온 상품: 제 칸에서 같은 종류가 많은 단의 빈자리에
+            if x['c'] in old: continue
+            pin = PLACE.get(x['c']); tea = bool(re.search(r'\bTEA\b|HONEY|PUREE', x['n'].upper())); best = None
+            for s in c['sections']:
+                if pin and not set(pin[1].split(' / ')) & set(s['groups']): continue
+                for r in s['shelves']:
+                    if sum(y['w'] for y in r) + x['w'] > W: continue
+                    br = sum(y['n'].split()[0] == x['n'].split()[0] for y in r)
+                    sc = sum(('Honey' in y['g']) == tea for y in r) / max(1, len(r)) + .3 * (W - sum(y['w'] for y in r)) / W + .5 * bool(br)
+                    if best is None or sc > best[0]: best = (sc, r)
+            assert best, (x['n'], pin); best[1].append(x)
+        for s in c['sections']:                     # 아씨·초립동·파우치는 아랫단으로
+            sh = s['shelves']
+            for t in range(len(sh) - 3):
+                for x in [x for x in sh[t] if low(x)]:
+                    b = min(sh[-3:], key=lambda r: sum(y['w'] for y in r)); need = sum(y['w'] for y in b) + x['w'] - W
+                    if need > 0:                      # 자리가 없으면 비슷한 폭의 보통 상품과 맞바꿈
+                        o = [(y['w'], r, y) for r in sh[-3:] for y in r if not low(y) and sum(z['w'] for z in r) - y['w'] + x['w'] <= W and sum(z['w'] for z in sh[t]) - x['w'] + y['w'] <= W and not re.search(BULK, y['n'].upper())]
+                        assert o, x['n']; _, b, y = min(o, key=lambda q: abs(q[0] - x['w'])); b.remove(y); sh[t].append(y)
+                    sh[t].remove(x); b.append(x)
         for r in rows: assert r and sum(x['w'] for x in r) <= W, [x['n'] for x in r]
         for s in c['sections']: secs.append(dict(id=s['id'], groups=s['groups'], hm='hand', shelves=[[[x['c'], f, None] for x, f in zip(r, faces(r, W))] for r in s['shelves']]))
         return secs, rep
@@ -210,16 +250,17 @@ def build(k, R, verbose=0):
         for x in A[i]: N[x['_n']].append((i, x))
     for v in N.values():                           # 크기만 다른 같은 이름이 다른 구역으로 갈라지면 많이 팔리는 쪽 구역으로
         if len({i for i, _ in v}) < 2 or len(v) > 8: continue
-        to = max(v, key=lambda p: p[1].get('q') or 0)[0]
+        pin = {i for i, x in v if x['c'] in PLACE}
+        if len(pin) > 1: continue
+        to = pin.pop() if pin else max(v, key=lambda p: p[1].get('q') or 0)[0]
         for i, x in v:
             if i != to: A[i].remove(x); A[to].append(x)
     for i, b in enumerate(R[k]):
         f = [[] for _ in b['t']]
         ws = sorted(x['w'] for x in A[i]); bg = max(big, 1.35 * ws[len(ws) // 2]) if ws else big
         for x in A[i]: f[tier(b, x, bg)].append(x)
-        together(f)
-        L.append([b['name'], b['ph'], f])
-    i = 0
+        together(f); L.append([b['name'], b['ph'], f])
+    join(k, L); i = 0
     while i < len(L):                              # 한 칸을 못 채우는 구역은 옆 구역과 한 칸을 나눠 씀
         nm, ph, f = L[i]; lay = bay_layout(None, f, W, S) if sum(map(len, f)) else None
         if lay is None and sum(map(len, f)):
@@ -254,6 +295,10 @@ def moves():
     return IT, mv
 CAT_ITEMS = {k: items(k) for k in KEYS}
 ALL, MV = moves() if '--moves' in sys.argv else ({k: [x for s in CAT[k]['sections'] for r in s['shelves'] for x in r] for k in KEYS}, [])    # 통로 옮기기는 원본을 새로 받았을 때만 (--moves)
+for k in KEYS:                                                # 재분류: 드라이·냉장·냉동이 섞이지 않게 제 통로로
+    for x in list(ALL[k]):
+        to = PLACE.get(x['c'], [k])[0]
+        if to != k: ALL[k].remove(x); ALL[to].append(x)
 def items(k): return ALL[k]
 if __name__ == '__main__':
     R = rules(); keys = [a for a in sys.argv[1:] if a[0] != '-'] or KEYS; LD = os.path.join(R_, 'scripts', 'planogram_layouts'); tot = 0; TS = [0, 0]
