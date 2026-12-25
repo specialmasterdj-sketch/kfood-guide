@@ -57,6 +57,8 @@ def _load(n, d):
     p = os.path.join(HERE, n); return json.load(open(p, encoding='utf-8')) if os.path.exists(p) else d
 TOPPLE = set(_load('topple.json', []))                       # 잘 쓰러지는 파우치류 바코드 → 아랫단
 PLACE = _load('place.json', {})                              # 재분류한 상품: 바코드 → [통로, 구역 이름]
+ORIGIN = _load('origin.json', {})                            # 0 한국 · 1 일본 (origin.py) → 맨 윗단부터 한국, 일본, 그 밖 (2026-12-24 사장님)
+def rank(x): return ORIGIN.get(x['c'], 2)
 def low(x): return x['c'] in TOPPLE or bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
 # 거의 다 파우치인 구역은 옆의 안정적인 구역과 합침 → 캔·병은 위, 파우치는 아래
 JOIN = {'HOUSEWARE': [('Pots, Pans & Steamers', 'Stoves & Butane')],
@@ -71,10 +73,10 @@ def join(k, L):
         A[:] = [a + ' + ' + b, A[1] + ',' + B[1], g]; L.remove(B)
     for q in L: q[2] = sink(q[2])
 def sink(f):
-    """맨 아래로: … → 원래 맨 아랫단 보통 상품 → 아씨·초립동·파우치 → 큰 통·큰 포대"""
-    up = [[x for x in t if not low(x)] for t in f]; lo = [x for t in f for x in t if low(x)]
-    bulk = lambda x: bool(re.search(BULK, x['n'].upper())); base = up.pop()
-    return up + [[x for x in base if not bulk(x)], [x for x in lo if not bulk(x)], [x for x in base if bulk(x)] + [x for x in lo if bulk(x)]]
+    """위→아래: 한국 → 일본 → 그 밖 (그 안에서는 원래 종류 순서) → 아씨·초립동·파우치 → 큰 통·큰 포대"""
+    bulk = lambda x: bool(re.search(BULK, x['n'].upper())); a = [x for t in f for x in t]
+    up = [[x for x in t if not low(x) and not bulk(x) and rank(x) == o] for o in (0, 1, 2) for t in f]
+    return [t for t in up if t] + [[x for x in a if low(x) and not bulk(x)], [x for x in a if bulk(x)]]
 def lines(xs):
     """같은 줄 상품 묶기 (_g): 크기·개수만 다른 같은 이름, 또는 같은 사진 → 한자리에 나란히 (2026-12-24 사장님)"""
     par = {}
@@ -112,7 +114,7 @@ def order_items(xs):
         if g not in top or (x.get('q') or 0) > (top[g].get('q') or 0): top[g] = x
     lb = lambda x: br(top[x.get('_g', x['c'])])
     for x in xs: q[lb(x)] += x.get('q') or 0
-    return sorted(xs, key=lambda x: (-q[lb(x)], lb(x), -gq[x.get('_g', x['c'])], str(x.get('_g', x['c'])), -(x.get('q') or 0), x['n']))
+    return sorted(xs, key=lambda x: (0 if low(x) else rank(x), -q[lb(x)], lb(x), -gq[x.get('_g', x['c'])], str(x.get('_g', x['c'])), -(x.get('q') or 0), x['n']))
 PAIR = [('^MAXIM INSTANT MOCHA COFFEE MIX 24', 'MAXIM COFFEE MOCHA GOLD'), ('^MAXIM INSTANT COFFEE MIX 24', 'MAXIM ORIGINAL COFFEE MIX'), ('^MAXIM WHITE GOLD COFFEE 20', '^MAXIM WHITE GOLD 100'), ('^CAFE PHO ICED', '^CAFE PHO BLACK'), ('^TGT INSTANT', '^TGT 3IN1')]
 def fits(ws, W):
     """한 단에 이 상품들이 들어가고 4줄 이내로 꽉 차는가"""
@@ -179,6 +181,10 @@ def pack(fams, W, S):
         i = min(bad, key=lambda i: sum(x['w'] for x in fams[i])); nb = [j for j in (i - 1, i + 1) if 0 <= j < len(fams)]
         j = min(nb, key=lambda j: sum(x['w'] for x in fams[j])); a, b = min(i, j), max(i, j); fams[a:b + 1] = [fams[a] + fams[b]]
     dem = sum(x['w'] * min(MAXF, x['f']) for f in fams for x in f); n = max(1, round(dem / (S * W * .97)))
+    while len(fams) > 1 and sum(l for l, _ in R) > n * S:      # 종류가 잘게 나뉘어 칸이 늘면 이웃 종류를 한 단에 이어 놓음 (순서는 그대로)
+        i = min(range(len(fams) - 1), key=lambda i: (slots_range(fams[i] + fams[i + 1], W)[0] - R[i][0] - R[i + 1][0], sum(x['w'] for x in fams[i] + fams[i + 1])))
+        if slots_range(fams[i] + fams[i + 1], W)[0] >= R[i][0] + R[i + 1][0]: break
+        fams[i:i + 2] = [fams[i] + fams[i + 1]]; R = [slots_range(f, W) for f in fams]
     lo, hi = sum(l for l, _ in R), sum(h for _, h in R)
     n = max(n, math.ceil(lo / S))
     if n * S > hi: n = max(math.ceil(lo / S), hi // S)
@@ -244,6 +250,15 @@ def build(k, R, verbose=0):
                         o = [(y['w'], r, y) for r in sh[-3:] for y in r if not low(y) and sum(z['w'] for z in r) - y['w'] + x['w'] <= W and sum(z['w'] for z in sh[t]) - x['w'] + y['w'] <= W and not re.search(BULK, y['n'].upper())]
                         assert o, x['n']; _, b, y = min(o, key=lambda q: abs(q[0] - x['w'])); b.remove(y); sh[t].append(y)
                     sh[t].remove(x); b.append(x)
+        for s in c['sections']:                     # 한국 → 일본 → 그 밖 순으로 윗단부터: 순서가 뒤집힌 두 단의 비슷한 폭 상품을 맞바꿈
+            sh = s['shelves']; free = lambda x: not low(x) and not re.search(BULK, x['n'].upper()); go = True
+            while go:
+                go = False
+                for t in range(len(sh) - 1):
+                    for u in range(t + 1, len(sh)):
+                        o = [(rank(y) - rank(x), -abs(x['w'] - y['w']), i, j) for i, y in enumerate(sh[t]) for j, x in enumerate(sh[u]) if free(x) and free(y) and rank(x) < rank(y) and sum(z['w'] for z in sh[t]) - y['w'] + x['w'] <= W and sum(z['w'] for z in sh[u]) - x['w'] + y['w'] <= W]
+                        if o: _, _, i, j = max(o); sh[t][i], sh[u][j] = sh[u][j], sh[t][i]; go = True
+            for r in sh: r.sort(key=lambda x: (rank(x), x['n'].split()[0]))
         for s in c['sections']:                     # 상품이 다 옮겨 가 빈 단은 옆 단 상품을 나눠 채움
             sh = s['shelves']
             for t in range(len(sh)):
@@ -282,7 +297,7 @@ def build(k, R, verbose=0):
             fa, fb = L[a][2], L[b][2]; n = max(len(fa), len(fb)); g = [[] for _ in range(n)]
             for F in (fa, fb):
                 for t, q in enumerate(F): g[round(t * (n - 1) / max(1, len(F) - 1))] += q
-            L[a:b + 1] = [[L[a][0] + ' + ' + L[b][0], L[a][1] + ',' + L[b][1], g]]; i = a; continue
+            L[a:b + 1] = [[L[a][0] + ' + ' + L[b][0], L[a][1] + ',' + L[b][1], sink(g)]]; i = a; continue
         L[i].append(lay); i += 1
     no = 0
     for nm, ph, f, lay in L:
