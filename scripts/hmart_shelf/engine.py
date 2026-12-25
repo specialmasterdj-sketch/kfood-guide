@@ -59,8 +59,10 @@ TOPPLE = set(_load('topple.json', []))                       # 잘 쓰러지는 
 PLACE = _load('place.json', {})                              # 재분류한 상품: 바코드 → [통로, 구역 이름]
 def low(x): return x['c'] in TOPPLE or bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
 # 거의 다 파우치인 구역은 옆의 안정적인 구역과 합침 → 캔·병은 위, 파우치는 아래
-JOIN = {'DRINKS': [('Canned & Cup Coffee', 'Pouch Ades & Pouch Coffee'), ('Health, Ginseng & Hangover Drinks', 'Jelly & Konjac Drinks')],
-        'SEASON': [('Curry & Jjajang', 'Instant Soup & Rice Porridge')], 'REFRIG': [('Tofu, Fried Tofu & Konjac', 'Soups, Stews & Porridge')]}
+JOIN = {'HOUSEWARE': [('Pots, Pans & Steamers', 'Stoves & Butane')],
+        'DRINKS': [('Canned & Cup Coffee', 'Pouch Ades & Pouch Coffee'), ('Health, Ginseng & Hangover Drinks', 'Jelly & Konjac Drinks')],
+        'SEASON': [('Curry & Jjajang', 'Instant Soup & Rice Porridge')], 'REFRIG': [('Tofu, Fried Tofu & Konjac', 'Soups, Stews & Porridge'), ('Banchan & Prepared Sides', 'Fresh Vegetables, Fruit & Prepared Greens')],
+        'FROZEN': [('Meat, Bulgogi & Cutlets', 'Soups & Stews')]}
 def join(k, L):
     for a, b in JOIN.get(k, []):
         A = next(q for q in L if q[0] == a); B = next(q for q in L if q[0] == b); n = max(len(A[2]), len(B[2])); g = [[] for _ in range(n)]
@@ -242,6 +244,12 @@ def build(k, R, verbose=0):
                         o = [(y['w'], r, y) for r in sh[-3:] for y in r if not low(y) and sum(z['w'] for z in r) - y['w'] + x['w'] <= W and sum(z['w'] for z in sh[t]) - x['w'] + y['w'] <= W and not re.search(BULK, y['n'].upper())]
                         assert o, x['n']; _, b, y = min(o, key=lambda q: abs(q[0] - x['w'])); b.remove(y); sh[t].append(y)
                     sh[t].remove(x); b.append(x)
+        for s in c['sections']:                     # 상품이 다 옮겨 가 빈 단은 옆 단 상품을 나눠 채움
+            sh = s['shelves']
+            for t in range(len(sh)):
+                while not sh[t] or MAXF * sum(x['w'] for x in sh[t]) < W * .97:
+                    b = max((sh[j] for j in (t - 1, t + 1) if 0 <= j < len(sh)), key=lambda r: sum(x['w'] for x in r)); assert len(b) > 1, s['id']
+                    sh[t].append(b.pop())
         for r in rows: assert r and sum(x['w'] for x in r) <= W, [x['n'] for x in r]
         for s in c['sections']: secs.append(dict(id=s['id'], groups=s['groups'], hm='hand', shelves=[[[x['c'], f, None] for x, f in zip(r, faces(r, W))] for r in s['shelves']]))
         return secs, rep
