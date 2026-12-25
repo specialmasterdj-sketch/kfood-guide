@@ -9,7 +9,14 @@ assert.deepEqual(J(K.autoStep(v[0],K.PLACES.CORAL_SPRINGS,T+M)),{kind:'arrive',s
 const d={...v[1],leave:{OUT:{at:T},HOLLYWOOD:{at:T+30*M}},arrive:{HOLLYWOOD:{at:T+16*M}}}; assert.equal(K.plan(d,T+30*M).next.stop,'PEMBROKE_PINES');
 let u=K.etaPatch(d,15,T+40*M,'x'); assert.equal((K.plan({...d,late:u.late},T+40*M).stops[1].eta-T)/M,55); u=K.etaPatch(v[0],20,T+5*M,'x'); assert.equal((K.plan({...v[0],late:u.late},T+5*M).stops[0].eta-T)/M,25);
 d.leave.PEMBROKE_PINES={at:T+70*M}; d.arrive.PEMBROKE_PINES={at:T+60*M}; assert.equal(K.plan(d,T+71*M).next.stop,'BACK'); assert.deepEqual(Object.keys(K.clearFrom(d,'arrive/PEMBROKE_PINES')).sort(),['arrive/PEMBROKE_PINES','late','leave/PEMBROKE_PINES']);
-assert.equal(K.cars({},'2026-12-26').length,1,'다음 날은 평소처럼 한 대'); assert.deepEqual(J(K.routeOf({})),J(K.STOPS)); assert.equal(K.cars({cars:{b:{del:true}}},'2026-12-25').length,1);
+assert.equal(K.cars({},'2026-12-26').length,1,'다음 날은 평소처럼 한 대'); assert.deepEqual(J(K.routeOf({})),J(K.STOPS)); 
+{ const D='2026-12-25', by=n=>({name:n,by:n}), V=db=>J(K.cars(db,D)).map(c=>[c.id,c.name,c.route,!!(c.leave||{}).OUT,(c.pos||{}).lat||0]);
+  const DR='CORAL_SPRINGS,BACK', DN='HOLLYWOOD,PEMBROKE_PINES,BACK', o={leave:{OUT:{at:T}}};
+  assert.deepEqual(V({...o,driver:by('DANIEL BANOS'),pos:{lat:9,at:5},route:DR}),[['d','DJ',DR,true,0],['a','Daniel Banos',DN,true,9]],'다니엘이 첫 차 자리를 차지해도 사장님 차는 따로');
+  assert.deepEqual(V({...o,driver:by('DANIEL BANOS'),pos:{lat:9,at:5},cars:{d:{pos:{lat:3,at:6},leave:{CORAL_SPRINGS:{at:T}}}}}),[['d','DJ',DR,true,3],['a','Daniel Banos',DN,true,9]]);
+  assert.deepEqual(V({...o,driver:by('DANIEL BANOS'),pos:{lat:9,at:5},cars:{b:{driver:by('DJ'),route:DN,pos:{lat:3,at:6}}}}),[['b','DJ',DR,true,3],['a','Daniel Banos',DN,true,9]],'사장님이 다른 칸을 눌렀어도 사장님 동선');
+  assert.deepEqual(V({...o,driver:by('DJ'),pos:{lat:3,at:5},cars:{b:{driver:by('Daniel Banos'),...o,pos:{lat:9,at:6}}}}),[['a','DJ',DR,true,3],['b','Daniel Banos',DN,true,9]]);
+  assert.deepEqual(V({...o,driver:by('DANIEL BANOS'),pos:{lat:8,at:5},cars:{b:{driver:by('DANIEL BANOS'),...o,pos:{lat:9,at:6}}}}),[['d','DJ',DR,true,0],['b','Daniel Banos',DN,true,9]],'다니엘이 두 칸이면 최근 것'); }
 { const P=K.PLACES,mid=(a,b,f)=>({lat:P[a].lat+(P[b].lat-P[a].lat)*f,lng:P[a].lng+(P[b].lng-P[a].lng)*f}), a={id:'a',leave:{OUT:{at:T}}}, z={id:'b',route:'PEMBROKE_PINES,BACK',leave:{OUT:{at:T}}};
   assert.equal(K.autoRoute(a,P.OUT,mid('OUT','CORAL_SPRINGS',.4),[a,z],T+9*M),'CORAL_SPRINGS,HOLLYWOOD,PEMBROKE_PINES,BACK','코럴 쪽으로 가면 코럴 먼저');
   assert.equal(K.autoRoute(a,P.OUT,mid('OUT','CORAL_SPRINGS',.05),[a],T),null,'조금 움직인 것으로는 안 바꿈'); assert.equal(K.autoRoute(a,P.OUT,mid('OUT','HOLLYWOOD',.7),[a],T),null);

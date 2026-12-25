@@ -69,11 +69,11 @@
       var c = v.c, p = v.p, me = mine && mine.id === c.id, ago = v.pos ? Math.floor((now - v.pos.at) / 60000) : 0, run = p.started && !p.done;
       var msg = ERR && isMine(c) ? '⚠️ ' + ERR : v.pos ? (ago < 2 ? '🟢 ' + L3('실시간','live','en vivo') : '🟠 ' + L3(ago + '분 전 위치', ago + ' min ago', 'hace ' + ago + ' min')) + (v.to ? ' · ' + stopNm(v.nx.id) + L3('(으)로 가는 중',' next',' próxima') : '') : run ? L3('아직 위치가 켜지지 않았습니다','Location is not on yet','Ubicación apagada') : p.done ? L3('배송 끝','done','listo') : L3('출발하면 차 위치가 보입니다','The truck shows here after it leaves','El camión aparece al salir');
       // 다른 사람이 위치를 보내고 있는 차, 내가 다른 차를 모는 중이면 [내 위치 켜기]를 숨긴다
-      var share = drv && !p.done && !me && !mine && !(v.pos && ago < 10 && !isMine(c));
+      var share = drv && !p.done && !me && !mine && !(c.driver && !isMine(c));
       return '<div class="tm-bar"><span>' + (many ? '<b style="color:' + v.col + '">' + esc(carNm(c)) + '</b> ' : '') + msg + '</span>' +
         (me ? '<button onclick="truckGps(false)">' + L3('위치 끄기','Turn off','Apagar') + '</button>' : share ? '<button class="onb" onclick="truckGps(true,\'' + esc(c.id) + '\')">📍 ' + (run ? L3('내 위치 켜기','Share my location','Compartir ubicación') : L3('내가 운전 · 위치 켜기','I drive · location on','Yo manejo · ubicación')) + '</button>' : '') +
         (drv && v.to && (!many || me || !mine) ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + v.to.lat + ',' + v.to.lng + '">🧭 ' + L3('길 안내','Directions','Ruta') + '</a>' : '') + '</div>'; }).join('');
-    if (KMDelivery.canDrive() && !mine && CARS.length && V.every(function(v){ return v.p.done || (v.pos && now - v.pos.at < 600000 && !isMine(v.c)); }) && V.some(function(v){ return !v.p.done; })) bars += '<div class="tm-bar"><button class="onb" style="flex:1" onclick="truckJoin()">➕🚚 ' + L3('나도 다른 차로 배송 중 · 내 위치 켜기','I am driving another truck · location on','Manejo otro camión · ubicación') + '</button></div>';
+    if (KMDelivery.canDrive() && !mine && CARS.length && V.every(function(v){ return v.p.done || (v.c.driver && !isMine(v.c)); }) && V.some(function(v){ return !v.p.done; })) bars += '<div class="tm-bar"><button class="onb" style="flex:1" onclick="truckJoin()">➕🚚 ' + L3('나도 다른 차로 배송 중 · 내 위치 켜기','I am driving another truck · location on','Manejo otro camión · ubicación') + '</button></div>';
     el.innerHTML = '<div class="tm-map" data-mapall="1" style="height:' + h + 'px">' + t + ln + pin + car + '<i>© OpenStreetMap</i></div>' + bars;
   }
   document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('[data-mapall]')) { ALLV = !ALLV; draw(); } });

@@ -11,11 +11,22 @@
   var LEG = { 'HOLLYWOOD|OUT':16, 'HOLLYWOOD|PEMBROKE_PINES':30, 'CORAL_SPRINGS|PEMBROKE_PINES':35, 'CORAL_SPRINGS|OUT':35, 'OUT|PEMBROKE_PINES':35, 'CORAL_SPRINGS|HOLLYWOOD':45 };   // 뒤의 둘은 어림
   function legMin(a, b){ var f = function(s){ return s === 'BACK' ? 'OUT' : s; }; return LEG[[f(a), f(b)].sort().join('|')] || 35; }
   function routeOf(trip){ var r = String((trip || {}).route || '').split(',').filter(function(s, i, a){ return STOPS.indexOf(s) >= 0 && s !== 'BACK' && a.indexOf(s) === i; }); return r.length ? r.concat(['BACK']) : STOPS; }
-  // 2026-12-25 하루만: 사장님이 말로 정한 두 대의 동선. 앱에서 [동선]을 고치면 그쪽이 우선
-  var PRESET = { '2026-12-25': { a:{ route:'CORAL_SPRINGS,BACK', name:'DJ' }, b:{ route:'HOLLYWOOD,PEMBROKE_PINES,BACK', name:'Daniel Banos' } } };
+  // 2026-12-25 하루만: 사장님이 말로 정한 두 대의 동선. 사람 기준이다 — 다니엘 폰의 옛 화면이 첫 차(a) 자리에 위치를 켜서 사장님 차가 다니엘 차로 바뀌었다
+  var PRESET = { '2026-12-25': [{ who:/^DJ/i, name:'DJ', need:'CORAL_SPRINGS', route:'CORAL_SPRINGS,BACK' }, { who:/^DANIEL/i, name:'Daniel Banos', need:'HOLLYWOOD', route:'HOLLYWOOD,PEMBROKE_PINES,BACK' }] };
+  function byPerson(list, pre){
+    var at = function(c){ return (c.pos || {}).at || 0; }, main = list[0], used = {}, out = pre.map(function(p){
+      var c = list.filter(function(x){ return x.driver && p.who.test(x.driver.by || x.driver.name || ''); }).sort(function(a, b){ return at(b) - at(a); })[0]; if (c) used[c.id] = 1; return c || null; });
+    out = pre.map(function(p, i){ var c = out[i] || list.filter(function(x){ return !x.driver && !used[x.id]; })[0], id = i ? 'b' : 'd';
+      if (c) used[c.id] = 1; else c = { id:used.b ? 'd' : id };
+      c = Object.assign({}, c, { name:p.name }); if (String(c.route || '').split(',').indexOf(p.need) < 0) c.route = p.route;
+      // 사장님은 10:31에 이미 출발하셨다. 자리를 빼앗겼으면 그 출발 시각을 이어 쓴다
+      if (!i && c.id !== 'a' && (main.leave || {}).OUT) { c.leave = Object.assign({ OUT:main.leave.OUT }, c.leave); if (!c.driver) c.driver = { name:'DJ', by:'DJ', at:main.leave.OUT.at }; }
+      used[c.id] = 1; return c; });
+    return out.concat(list.filter(function(x){ return !used[x.id] && x.driver && !pre.some(function(p){ return p.who.test(x.driver.by || x.driver.name || ''); }); }));
+  }
   // 그날의 차 목록: 첫 차(a)는 trip/{날짜} 자체, 나머지는 trip/{날짜}/cars/{id}
-  function cars(db, day){ db = db || {}; var pre = PRESET[day] || {}, more = db.cars || {}, ids = Object.keys(pre).concat(Object.keys(more)).filter(function(k, i, a){ return k !== 'a' && a.indexOf(k) === i; }).sort();
-    return ['a'].concat(ids).map(function(id){ return Object.assign({}, pre[id], id === 'a' ? db : more[id], { id:id }); }).filter(function(c){ return c.id === 'a' || !c.del; }); }
+  function cars(db, day){ db = db || {}; var more = db.cars || {}, list = [Object.assign({}, db, { id:'a' })].concat(Object.keys(more).sort().filter(function(k){ return more[k] && !more[k].del; }).map(function(k){ return Object.assign({}, more[k], { id:k }); }));
+    return PRESET[day] ? byPerson(list, PRESET[day]) : list; }
   var UNLOAD = 20;                                                      // 매장마다 내리는 시간(가정)
   var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
