@@ -43,6 +43,13 @@
   try { CART = JSON.parse(localStorage.getItem('truck.cart') || '[]') || []; } catch(e){}
   var $ = function(i){ return document.getElementById(i); };
   function keep(){ try { localStorage.setItem('truck.cart', JSON.stringify(CART)); } catch(e){} }
+  /* 📷 2026-12-25 "키우니 사진이 흐리네??" — 담아 둔 목록(CART)은 폰에 저장되는데 큰 사진(BIG)은 화면 안에만 있어서,
+     보내기 전에 화면이 새로 열리면(앱 업데이트·폰 잠금) 큰 사진이 사라지고 200px 작은 사진이 '큰 사진' 자리에 저장됐다.
+     큰 사진도 폰에 같이 저장해 두었다가 다시 꺼낸다. 목록에서 빠진 사진은 지운다. */
+  function keepBig(k, v){ try { localStorage.setItem('truck.big.' + k, v); } catch(e){ console.warn('[truck big photo]', e); } }
+  function syncBig(){ try { var live = {}; CART.forEach(function(c){ if (c.k) live['truck.big.' + c.k] = 1; });
+    for (var i = localStorage.length - 1; i >= 0; i--){ var key = localStorage.key(i); if (!/^truck\.big\./.test(key || '')) continue; if (!live[key]) localStorage.removeItem(key); else if (!BIG[key.slice(10)]) BIG[key.slice(10)] = localStorage.getItem(key); } } catch(e){} }
+  syncBig();
   function dayName(d){ return new Date(d + 'T12:00:00Z').toLocaleDateString(LANG === 'ko' ? 'ko-KR' : LANG === 'es' ? 'es-US' : 'en-US', { weekday:'short', month:'short', day:'numeric', timeZone:'UTC' }); }
   function pic(x, c){ var u = /^[0-9a-f]{16,}$/i.test(x.img || '') ? './planogram-std/img/' + x.img + '.jpg' : /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.u || '') ? esc(x.u) : /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x.t || '') ? x.t : ''; if (/^e:/.test(x.img || '')) return '<span class="' + c + ' np">' + esc(x.img.slice(2)) + '</span>'; return u ? '<img class="' + c + '" loading="lazy" src="' + u + '" alt="">' : '<span class="' + c + ' np">📦</span>'; }
   function boss(){ var m = {}; try { m = JSON.parse(localStorage.getItem('chat.me')) || {}; } catch(e){} return isDrv() && brN(m.branch) !== 'LAS OLAS'; }   // 라스올라스 관리자는 요청 칸이 먼저
@@ -122,7 +129,7 @@
     BUSY = true; cart(); var day = truckDay(), now = Date.now(), u = {}, big = [], sent = CART.slice();
     sent.forEach(function(c, i){ var id = 'd' + now + String(100 + i) + Math.floor(Math.random() * 900 + 100), r = { item:String(c.item).trim().slice(0, 120), qty:+c.qty || 0, unit:c.unit, branch:BR, by:meName(), byBranch:meBranch(), at:now + i }; if (c.ko) r.ko = c.ko; if (c.img) r.img = c.img; if (c.t) { r.t = c.t; r.pc = 1; big.push([id, BIG[c.k] || c.t]); } u[id] = r; });
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + day), u).then(function(){
-      CART = []; BUSY = false; $('tkFind').value = ''; CAT = ''; form(); if (boss()) $('tkForm').open = false;
+      CART = []; BUSY = false; $('tkFind').value = ''; CAT = ''; keep(); syncBig(); form(); if (boss()) $('tkForm').open = false;
       big.forEach(function(b){ pushPhoto(b[0], b[1], 'order').catch(function(e){ console.warn('[truck photo]', e); }); });
       return KMDelivery.alertOwner('🚚 ' + BR + ' ' + sent.length + ' · ' + sent.map(function(c){ return (c.t ? '📷 ' : '') + c.item + qs(c); }).join(', ').slice(0, 600) + '\n' + dayName(day)).then(alertDone);
     }).catch(function(e){ BUSY = false; cart(); alert('❌ ' + (e.message || e)); });
@@ -184,7 +191,7 @@
   $('tkSend').addEventListener('click', send); $('tkGo').addEventListener('click', send); $('tkFind').addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } }); $('tkCam').addEventListener('click', function(){ $('tkFile').click(); });
   $('tkCart').addEventListener('change', function(e){ var q = e.target.getAttribute('data-qv'), n = e.target.getAttribute('data-nm'); if (q != null && CART[q]) CART[q].qty = String(e.target.value).trim() === '' ? '' : +String(e.target.value).replace(',', '.') || 0; if (n != null && CART[n]) CART[n].item = e.target.value; keep(); });
   $('tkFile').addEventListener('change', function(e){ var f = e.target.files && e.target.files[0]; if (!f) return; busy(true, t('compressing')); var k = 'k' + Date.now();
-    Promise.all([compress(f, 200, .55), compress(f, 1100, .6)]).then(function(r){ BIG[k] = r[1]; CART.push({ k:k, own:1, item:$('tkFind').value.trim(), t:r[0], img:'', qty:1, unit:'EA' }); $('tkFind').value = ''; busy(false); grid(); cart(); var n = $('tkCart').querySelector('[data-nm="' + (CART.length - 1) + '"]'); if (n) n.focus(); }).catch(function(){ busy(false); alert(L3('사진을 읽지 못했습니다.','Could not read the photo.','No se pudo leer la foto.')); }); e.target.value = ''; });
+    Promise.all([compress(f, 200, .55), compress(f, 1100, .6)]).then(function(r){ BIG[k] = r[1]; keepBig(k, r[1]); CART.push({ k:k, own:1, item:$('tkFind').value.trim(), t:r[0], img:'', qty:1, unit:'EA' }); $('tkFind').value = ''; busy(false); grid(); cart(); var n = $('tkCart').querySelector('[data-nm="' + (CART.length - 1) + '"]'); if (n) n.focus(); }).catch(function(){ busy(false); alert(L3('사진을 읽지 못했습니다.','Could not read the photo.','No se pudo leer la foto.')); }); e.target.value = ''; });
 
   window.printTruck = function(){
     var days = showDays(ALL, Date.now()), h = '';
