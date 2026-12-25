@@ -51,7 +51,7 @@
   // PC 화면에서만: 상품표가 새로 올라왔으면 찾아보기를 다시 만든다 (10MB)
   function reindex(force){
     return Promise.all([get('dispatch/posIdx/ts.json'), get('products/HOLLYWOOD/timestamp.json'), get('dispatch/posIdx/v.json')]).then(function(t){ if (!t[1] || (!force && t[0] === t[1] && t[2] === 2)) return 'same';
-      return Promise.all([get('products/HOLLYWOOD/rows.json'), fetch('./planogram-std/data/index.json').then(function(r){ return r.json(); }).then(function(j){ return Promise.all(j.categories.map(function(c){ return fetch('./planogram-std/data/' + c.key + '.json').then(function(r){ return r.json(); }); })); })]).then(function(a){
+      return Promise.all([get('products/HOLLYWOOD/rows.json'), KMPData('index').then(function(j){ return Promise.all(j.categories.map(function(c){ return KMPData(c.key); })); })]).then(function(a){
         var best = {}, mains = {}; a[1].forEach(function(j){ j.sections.forEach(function(s){ s.shelves.forEach(function(r){ r.forEach(function(x){ var n = nn(x.n); if (!best[n] || x.q > best[n]) { best[n] = x.q || 1; mains[n] = String(x.c).replace(/^=/, ''); } }); }); }); });
         var R = Array.isArray(a[0]) ? a[0] : (function(o){ var z = []; Object.keys(o || {}).forEach(function(k){ z[+k] = o[k]; }); return z; })(a[0]), n = build(R, mains), c = Object.keys(n).length; if (c < 5000) throw new Error('too few ' + c);
         return fetch(DB + 'dispatch/posIdx.json', { method:'PUT', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ts:t[1], v:2, n:n, b:buildCodes(R) }) }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return 'built ' + c; }); }); }); }

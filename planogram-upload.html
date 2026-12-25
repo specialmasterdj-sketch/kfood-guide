@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Kimchi Mart · 플래노그램 데이터 옮기기</title>
+<script type="module" src="./fb-auth-fetch.js?v=7"></script>
+<script type="module" src="./auth-gate.js?v=10"></script>
+<style>body{font-family:system-ui,'Malgun Gothic',sans-serif;background:#f3f0e8;margin:0;padding:20px;color:#222}main{max-width:640px;margin:auto;background:#fff;border-radius:16px;padding:22px}h1{font-size:1.25rem;color:#1a3a2e;margin:0 0 8px}p{line-height:1.6}button{width:100%;padding:16px;border:0;border-radius:12px;background:#1a3a2e;color:#fff;font-size:1.1rem;font-weight:800;cursor:pointer}button:disabled{background:#aaa}#bar{height:10px;background:#e5e0d4;border-radius:5px;margin:16px 0 8px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#2e8b57}#msg{font-weight:700;white-space:pre-wrap;line-height:1.6}details{margin-top:18px}</style></head>
+<body><main>
+<h1>🔒 플래노그램 데이터를 직원 전용 저장소로 옮기기</h1>
+<p>아래 버튼을 한 번 누르면 상품·가격·판매량 데이터가 로그인한 직원만 읽을 수 있는 곳으로 복사됩니다. 기존 화면은 그대로 쓸 수 있고, 다시 눌러도 괜찮습니다.</p>
+<button id="go" disabled>로그인 확인 중…</button>
+<div id="bar"><i></i></div><div id="msg"></div>
+<details><summary>새 데이터 파일을 직접 골라 올리기 (업데이트할 때)</summary><p><input type="file" id="pick" accept=".json" multiple></p></details>
+</main>
+<script>
+'use strict';
+var ROOT = 'https://kimchi-mart-order-default-rtdb.firebaseio.com/catalog/planogramStd/';
+var EXTRA = ['index', 'search', 'core', 'core1000', 'core-grocery1000', 'core-order', 'photos-extra'], ok = false, busy = false;
+var $ = function(i){ return document.getElementById(i); };
+function say(t){ $('msg').textContent = t; }
+function role(u){
+  ok = /^(OWNER|EXECUTIVE)$/.test(String((u && u.role) || '').toUpperCase());
+  $('go').disabled = !ok || busy; $('go').textContent = ok ? '지금 옮기기' : '사장님·임원만 할 수 있습니다';
+}
+window.addEventListener('km-auth-ready', function(e){ role(e.detail); });
+setTimeout(function(){ if (!ok) role(window.__currentUser); }, 3000);
+async function sha(s){ var b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(b)).slice(0, 8).map(function(x){ return x.toString(16).padStart(2, '0'); }).join(''); }
+async function call(path, opt){ var r = await fetch(ROOT + path + '.json', Object.assign({cache: 'no-store'}, opt || {})); if (!r.ok) throw new Error((opt ? '저장' : '읽기') + ' 거부 ' + r.status + ' (' + path + ')'); return r.json(); }
+async function run(list){                     // list = [[이름, 글]…] : 저장 → 다시 읽어 똑같은지 확인 → 전부 맞을 때만 버전표를 바꾼다
+  var v = {};
+  for (var i = 0; i < list.length; i++) {
+    var n = list[i][0], s = list[i][1]; JSON.parse(s); v[n] = await sha(s);
+    say((i + 1) + ' / ' + list.length + '  ' + n);
+    await call('files/' + n, {method: 'PUT', body: JSON.stringify({v: v[n], s: s})});
+    var back = await call('files/' + n); if (!back || back.s !== s) throw new Error(n + ' 확인 실패');
+    document.querySelector('#bar i').style.width = Math.round(100 * (i + 1) / list.length) + '%';
+  }
+  await call('filesV', {method: 'PATCH', body: JSON.stringify(v)});
+  var now = await call('filesV'); Object.keys(v).forEach(function(n){ if (now[n] !== v[n]) throw new Error('버전표 확인 실패'); });
+  say('✅ 완료: ' + list.length + '개 파일을 옮기고 하나씩 다시 읽어 확인했습니다.');
+}
+async function guard(f){ if (busy || !ok) return; busy = true; $('go').disabled = true; try { await f(); } catch(e){ say('❌ 멈췄습니다: ' + e.message + '\n앱은 예전 데이터로 그대로 작동합니다.'); } busy = false; $('go').disabled = false; }
+$('go').onclick = function(){ guard(async function(){
+  say('파일을 읽는 중…'); var t = Date.now(), one = async function(n){ var r = await fetch('./planogram-std/data/' + n + '.json?t=' + t, {cache: 'no-store'}); if (!r.ok) throw new Error(n + ' 파일 ' + r.status); return [n, await r.text()]; };
+  var ix = await one('index'), names = EXTRA.slice(1).concat(JSON.parse(ix[1]).categories.map(function(c){ return c.key; }));
+  await run([ix].concat(await Promise.all(names.map(one))));
+}); };
+$('pick').onchange = function(){ var fs = Array.from(this.files); guard(async function(){ var l = []; for (var f of fs) { if (!/^[\w-]+\.json$/.test(f.name)) throw new Error('파일 이름: ' + f.name); l.push([f.name.slice(0, -5), await f.text()]); } if (l.length) await run(l); }); };
+</script></body></html>
