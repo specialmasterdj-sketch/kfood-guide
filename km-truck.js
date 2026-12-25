@@ -53,7 +53,7 @@
   function dayName(d){ return new Date(d + 'T12:00:00Z').toLocaleDateString(LANG === 'ko' ? 'ko-KR' : LANG === 'es' ? 'es-US' : 'en-US', { weekday:'short', month:'short', day:'numeric', timeZone:'UTC' }); }
   function pic(x, c){ var u = /^[0-9a-f]{16,}$/i.test(x.img || '') ? './planogram-std/img/' + x.img + '.jpg' : /^https:\/\/firebasestorage\.googleapis\.com\//.test(x.u || '') ? esc(x.u) : /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x.t || '') ? x.t : ''; if (/^e:/.test(x.img || '')) return '<span class="' + c + ' np">' + esc(x.img.slice(2)) + '</span>'; return u ? '<img class="' + c + '" loading="lazy" src="' + u + '" alt="">' : '<span class="' + c + ' np">📦</span>'; }
   function boss(){ var m = {}; try { m = JSON.parse(localStorage.getItem('chat.me')) || {}; } catch(e){} return isDrv() && brN(m.branch) !== 'LAS OLAS'; }   // 라스올라스 관리자는 요청 칸이 먼저
-  function truckDay(){ return nextTruck(Date.now(), !!((TRIP || {}).arrive || {}).BACK); }
+  function truckDay(){ return nextTruck(Date.now(), CARS.length > 0 && CARS.every(function(c){ return (c.arrive || {}).BACK; }))   /* 두 대면 모두 복귀해야 다음 차 */; }
   function nm(x){ return esc((LANG === 'ko' && x.ko) || x.item); }
   function en(s){ return window.KMEsEn ? KMEsEn.line(s) : ''; }   // 스페인어로 쓴 글 밑에 영어 (2026-12-24 사장님)
   function nme(x){ return x.img || x.ko ? '' : en(x.item); }

@@ -7,6 +7,15 @@
   'use strict';
   var STOPS = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS','BACK'];   // BACK = 라스올라스 복귀
   var DRIVE = { HOLLYWOOD:16, PEMBROKE_PINES:30, CORAL_SPRINGS:35, BACK:35 };   // 구글 지도 12/22 오전 (앞 매장에서 오는 분)
+  // 🚚🚚 차마다 다른 동선 (2026-12-25 사장님 "두대가 동시에 배송을 다른 루트로"): trip.route = 'CORAL_SPRINGS,BACK'. 없으면 위 STOPS 그대로
+  var LEG = { 'HOLLYWOOD|OUT':16, 'HOLLYWOOD|PEMBROKE_PINES':30, 'CORAL_SPRINGS|PEMBROKE_PINES':35, 'CORAL_SPRINGS|OUT':35, 'OUT|PEMBROKE_PINES':35, 'CORAL_SPRINGS|HOLLYWOOD':45 };   // 뒤의 둘은 어림
+  function legMin(a, b){ var f = function(s){ return s === 'BACK' ? 'OUT' : s; }; return LEG[[f(a), f(b)].sort().join('|')] || 35; }
+  function routeOf(trip){ var r = String((trip || {}).route || '').split(',').filter(function(s, i, a){ return STOPS.indexOf(s) >= 0 && s !== 'BACK' && a.indexOf(s) === i; }); return r.length ? r.concat(['BACK']) : STOPS; }
+  // 2026-12-25 하루만: 사장님이 말로 정한 두 대의 동선. 앱에서 [동선]을 고치면 그쪽이 우선
+  var PRESET = { '2026-12-25': { a:{ route:'CORAL_SPRINGS,BACK', name:'DJ' }, b:{ route:'HOLLYWOOD,PEMBROKE_PINES,BACK', name:'Daniel Banos' } } };
+  // 그날의 차 목록: 첫 차(a)는 trip/{날짜} 자체, 나머지는 trip/{날짜}/cars/{id}
+  function cars(db, day){ db = db || {}; var pre = PRESET[day] || {}, more = db.cars || {}, ids = Object.keys(pre).concat(Object.keys(more)).filter(function(k, i, a){ return k !== 'a' && a.indexOf(k) === i; }).sort();
+    return ['a'].concat(ids).map(function(id){ return Object.assign({}, pre[id], id === 'a' ? db : more[id], { id:id }); }).filter(function(c){ return c.id === 'a' || !c.del; }); }
   var UNLOAD = 20;                                                      // 매장마다 내리는 시간(가정)
   var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
@@ -17,29 +26,42 @@
   // 위치로 자동 기록: 다음 매장 200m 안 = 도착, 있던 매장에서 400m 밖 = 출발 (도착을 누른 지 5분도 안 됐는데 8km 넘게 떨어져 있으면 잘못 누른 것이라 출발로 적지 않는다)
   function autoStep(trip, me, now){ var n = plan(trip, now).next; if (!n || n.stop === 'OUT') return null; var d = km(me, PLACES[n.stop]); return (n.kind === 'arrive' ? d < .2 : d > .4 && !(d > 8 && now - trip.arrive[n.stop].at < 5 * MIN)) ? n : null; }
   // "15분 뒤 도착" → 저장할 값
-  function etaPatch(trip, min, now, by){ var n = plan(trip, now).next, u = {}, i, to, lv; if (!n || !(trip.leave || {}).OUT) return null;
+  function etaPatch(trip, min, now, by){ var n = plan(trip, now).next, STOPS = routeOf(trip), u = {}, i, to, lv; if (!n || !(trip.leave || {}).OUT) return null;
     if (n.kind === 'leave'){ i = STOPS.indexOf(n.stop); to = STOPS[i + 1]; lv = now; u['leave/' + n.stop] = { at:now, by:by }; } else { to = n.stop; i = STOPS.indexOf(to); lv = trip.leave[i ? STOPS[i - 1] : 'OUT']; if (!lv) return null; lv = lv.at; }
-    u.late = Math.round((min + (now - lv) / MIN - DRIVE[to]) * 10) / 10 || .1; return u; }
+    u.late = Math.round((min + (now - lv) / MIN - legMin(i > 0 || n.kind === 'leave' ? STOPS[STOPS.indexOf(to) - 1] : 'OUT', to)) * 10) / 10 || .1; return u; }
   // 기록된 시각 고치기: "10:41" → 같은 날 그 시각
   function atTime(at, s){ var m = /^(\d{1,2}):?(\d{2})\s*(am|pm|오전|오후)?$/i.exec(String(s || '').trim()); if (!m) return 0; var p = new Date(at).toLocaleTimeString('en-GB', { timeZone:'America/New_York', hour:'2-digit', minute:'2-digit' }).split(':'), h = +m[1], x = (m[3] || '').toLowerCase(); if (h > 23 || +m[2] > 59) return 0; if (/pm|오후/.test(x) && h < 12) h += 12; if (/am|오전/.test(x) && h === 12) h = 0; return at + ((h * 60 + +m[2]) - (+p[0] * 60 + +p[1])) * MIN; }
   // 기록 고치기 (2026-12-22 사장님 "시간이 안 고쳐져"): 지난 시각이면 그대로, 앞으로의 시각이면 '아직 안 함' + 예상 도착으로
-  var ORDER = ['leave/OUT']; STOPS.forEach(function(s){ ORDER.push('arrive/' + s); if (s !== 'BACK') ORDER.push('leave/' + s); });
-  function clearFrom(trip, key){ var u = { late:null }, i = ORDER.indexOf(key); if (i < 0) return null; ORDER.slice(i).forEach(function(k){ var p = k.split('/'); if (((trip || {})[p[0]] || {})[p[1]]) u[k] = null; }); return u; }
+  function orderOf(trip){ var o = ['leave/OUT']; routeOf(trip).forEach(function(s){ o.push('arrive/' + s); if (s !== 'BACK') o.push('leave/' + s); }); return o; }
+  function clearFrom(trip, key){ var ORDER = orderOf(trip), u = { late:null }, i = ORDER.indexOf(key); if (i < 0) return null; ORDER.slice(i).forEach(function(k){ var p = k.split('/'); if (((trip || {})[p[0]] || {})[p[1]]) u[k] = null; }); return u; }
   function setTime(trip, key, at, now, by){ var p = key.split('/'), u = {}, t; if (!at) return null; if (at <= now + MIN) { u[key + '/at'] = at; return u; } if (key === 'leave/OUT') return null;
     u = clearFrom(trip, key); if (p[0] === 'arrive') { t = JSON.parse(JSON.stringify(trip)); Object.keys(u).forEach(function(k){ var q = k.split('/'); if (q[1]) delete t[q[0]][q[1]]; }); t.late = 0; var n = plan(t, now).next; if (n && n.kind === 'arrive' && n.stop === p[1]) Object.assign(u, etaPatch(t, (at - now) / MIN, now, by)); } return u; }
+  // 🧭 위치로 동선 자동 조정 (2026-12-25 사장님 "위치를 켜면 자동으로 지도 루트가 조정되어야"): 다음 매장에서 멀어지고 다른 매장에 가까워지면 그 매장을 먼저로
+  //    base = 이 구간을 시작한 자리. 다른 차가 이미 들렀거나 지금 가고 있는 매장은 고르지 않는다. 바꿀 것이 없으면 null
+  function autoRoute(my, base, me, all, now, slow){
+    var n = plan(my, now).next, r = routeOf(my), ar = my.arrive || {}; if (!n || n.kind !== 'arrive') return null;
+    var taken = {}; (all || []).forEach(function(c){ if (c.id === my.id) return; Object.keys(c.arrive || {}).forEach(function(s){ taken[s] = 1; }); routeOf(c).forEach(function(s){ if (r.indexOf(s) < 0) taken[s] = 1; }); var q = plan(c, now); if (q.started && !q.done && q.next.kind === 'arrive') taken[q.next.stop] = 1; });
+    var can = STOPS.filter(function(s){ return s !== 'BACK' && s !== n.stop && !ar[s] && !taken[s]; }), gain = function(s){ return km(base, PLACES[s]) - km(me, PLACES[s]); }, to = null;
+    if (slow) to = can.filter(function(s){ return r.indexOf(s) >= 0 && km(me, PLACES[s]) < .2; })[0];
+    if (!to && km(base, me) >= 3 && gain(n.stop) < -1.5) { to = can.sort(function(a, b){ return gain(b) - gain(a); })[0]; if (to && gain(to) < 2) to = null; }
+    if (!to) return null; var done = r.filter(function(s){ return ar[s]; }), rest = r.filter(function(s){ return !ar[s] && s !== to; });
+    return done.concat([to], rest).join(',');
+  }
+  // 두 번째 운전자가 위치만 켰을 때의 첫 동선: 아직 아무도 안 들렀고 다른 차가 지금 가는 곳이 아닌 매장
+  function freeRoute(all, now){ var t = {}; (all || []).forEach(function(c){ Object.keys(c.arrive || {}).forEach(function(s){ t[s] = 1; }); var q = plan(c, now); if (q.started && !q.done && q.next.kind === 'arrive') t[q.next.stop] = 1; }); var r = STOPS.filter(function(s){ return s === 'BACK' || !t[s]; }); return (r.length > 1 ? r : STOPS).join(','); }
   function dayKey(now){ return new Date(now).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
   // 각 매장: 도착했으면 실제 시각, 아니면 예상. 출발 전이면 eta 없음.
   function plan(trip, now){
-    trip = trip || {}; var lv = trip.leave || {}, ar = trip.arrive || {}, late = +trip.late || 0;
+    trip = trip || {}; var STOPS = routeOf(trip), lv = trip.leave || {}, ar = trip.arrive || {}, late = +trip.late || 0;
     var t = lv.OUT ? lv.OUT.at : 0, next = lv.OUT ? null : { kind:'leave', stop:'OUT' }, prev = 'OUT';
     var stops = STOPS.map(function(s, i){
       var r = { id:s, arrived: ar[s] ? ar[s].at : 0, left: lv[s] ? lv[s].at : 0, eta:0, driving:false };
       if (r.arrived){ t = r.arrived; }
       else if (t){
         if (prev !== 'OUT' && !lv[prev] && ar[prev]) t = Math.max(t, now);          // 아직 앞 매장에 있음
-        r.driving = !!lv[prev]; r.eta = t + DRIVE[s] * MIN;
+        var dm = legMin(prev, s); r.driving = !!lv[prev]; r.eta = t + dm * MIN;
         var gp = trip.pos, from = PLACES[prev];                                    // 차 위치가 있으면 남은 거리로 (직접 고친 시간이 우선)
-        if (r.driving && !late && gp && now - gp.at < 10 * MIN && gp.at > lv[prev].at) r.eta = gp.at + Math.min(DRIVE[s] * 2, DRIVE[s] * km(gp, PLACES[s]) / km(from, PLACES[s])) * MIN;
+        if (r.driving && !late && gp && now - gp.at < 10 * MIN && gp.at > lv[prev].at) r.eta = gp.at + Math.min(dm * 2, dm * km(gp, PLACES[s]) / km(from, PLACES[s])) * MIN;
         if (r.driving) r.eta = Math.max(r.eta + late * MIN, now);                     // 이미 지났으면 '곧 도착'
         t = r.eta;
       }
@@ -107,5 +129,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();
