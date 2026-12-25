@@ -5,21 +5,21 @@
 <script type="module" src="./auth-gate.js?v=10"></script>
 <style>body{font-family:system-ui,'Malgun Gothic',sans-serif;background:#f3f0e8;margin:0;padding:20px;color:#222}main{max-width:640px;margin:auto;background:#fff;border-radius:16px;padding:22px}h1{font-size:1.25rem;color:#1a3a2e;margin:0 0 8px}p{line-height:1.6}button{width:100%;padding:16px;border:0;border-radius:12px;background:#1a3a2e;color:#fff;font-size:1.1rem;font-weight:800;cursor:pointer}button:disabled{background:#aaa}#bar{height:10px;background:#e5e0d4;border-radius:5px;margin:16px 0 8px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#2e8b57}#msg{font-weight:700;white-space:pre-wrap;line-height:1.6}details{margin-top:18px}</style></head>
 <body><main>
-<h1>🔒 플래노그램 데이터를 직원 전용 저장소로 옮기기</h1>
-<p>아래 버튼을 한 번 누르면 상품·가격·판매량 데이터가 로그인한 직원만 읽을 수 있는 곳으로 복사됩니다. 기존 화면은 그대로 쓸 수 있고, 다시 눌러도 괜찮습니다.</p>
+<h1>🔒 플래노그램 새 데이터 올리기 (직원 전용)</h1>
+<p>플래노그램 데이터는 로그인한 직원만 읽을 수 있는 곳에 있습니다. 배치를 바꿨을 때만 아래 버튼으로 새 데이터 파일(.json)을 골라 올립니다.</p>
 <button id="go" disabled>로그인 확인 중…</button>
 <div id="bar"><i></i></div><div id="msg"></div>
-<details><summary>새 데이터 파일을 직접 골라 올리기 (업데이트할 때)</summary><p><input type="file" id="pick" accept=".json" multiple></p></details>
+<input type="file" id="pick" accept=".json" multiple hidden>
 </main>
 <script>
 'use strict';
 var ROOT = 'https://kimchi-mart-order-default-rtdb.firebaseio.com/catalog/planogramStd/';
-var EXTRA = ['index', 'search', 'core', 'core1000', 'core-grocery1000', 'core-order', 'photos-extra'], ok = false, busy = false;
+var ok = false, busy = false;
 var $ = function(i){ return document.getElementById(i); };
 function say(t){ $('msg').textContent = t; }
 function role(u){
   ok = /^(OWNER|EXECUTIVE)$/.test(String((u && u.role) || '').toUpperCase());
-  $('go').disabled = !ok || busy; $('go').textContent = ok ? '지금 옮기기' : '사장님·임원만 할 수 있습니다';
+  $('go').disabled = !ok || busy; $('go').textContent = ok ? '새 데이터 파일 고르기' : '사장님·임원만 할 수 있습니다';
 }
 window.addEventListener('km-auth-ready', function(e){ role(e.detail); });
 setTimeout(function(){ if (!ok) role(window.__currentUser); }, 3000);
@@ -39,10 +39,6 @@ async function run(list){                     // list = [[이름, 글]…] : 저
   say('✅ 완료: ' + list.length + '개 파일을 옮기고 하나씩 다시 읽어 확인했습니다.');
 }
 async function guard(f){ if (busy || !ok) return; busy = true; $('go').disabled = true; try { await f(); } catch(e){ say('❌ 멈췄습니다: ' + e.message + '\n앱은 예전 데이터로 그대로 작동합니다.'); } busy = false; $('go').disabled = false; }
-$('go').onclick = function(){ guard(async function(){
-  say('파일을 읽는 중…'); var t = Date.now(), one = async function(n){ var r = await fetch('./planogram-std/data/' + n + '.json?t=' + t, {cache: 'no-store'}); if (!r.ok) throw new Error(n + ' 파일 ' + r.status); return [n, await r.text()]; };
-  var ix = await one('index'), names = EXTRA.slice(1).concat(JSON.parse(ix[1]).categories.map(function(c){ return c.key; }));
-  await run([ix].concat(await Promise.all(names.map(one))));
-}); };
-$('pick').onchange = function(){ var fs = Array.from(this.files); guard(async function(){ var l = []; for (var f of fs) { if (!/^[\w-]+\.json$/.test(f.name)) throw new Error('파일 이름: ' + f.name); l.push([f.name.slice(0, -5), await f.text()]); } if (l.length) await run(l); }); };
+$('go').onclick = function(){ if (ok && !busy) $('pick').click(); };
+$('pick').onchange = function(){ var fs = Array.from(this.files); this.value = ''; guard(async function(){ var l = []; for (var f of fs) { if (!/^[\w-]+\.json$/.test(f.name)) throw new Error('파일 이름: ' + f.name); l.push([f.name.slice(0, -5), await f.text()]); } if (l.length) await run(l); }); };
 </script></body></html>
