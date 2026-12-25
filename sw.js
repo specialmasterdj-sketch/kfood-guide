@@ -2,7 +2,7 @@
 // Strategy: network-first for HTML/JS/CSS so the user always gets the latest
 // deploy when online; cache-fallback lets the app open when offline. Static
 // assets (icons, manifest) are cache-first since they never change in-place.
-const CACHE = 'kmtools-v1395';   // 📷 지점간 배송: 요청 사진이 작게 저장되던 것 수정
+const CACHE = 'kmtools-v1396';   // 🎬 직원 영상 교육 페이지 추가
 // 버전 고정(불변) 크로스오리진 의존성 전용 — 앱 버전 바뀌어도 지우지 않음.
 // firebasejs 10.14.1 / pretendard@v1.3.9 처럼 URL 에 버전이 박힌 파일만 담는다.
 const CDN_CACHE = 'kmtools-cdn-v1';
@@ -176,6 +176,9 @@ self.addEventListener('fetch', e => {
 
   // Never intercept Firebase Realtime DB traffic — needs live streaming
   if (url.hostname.endsWith('firebaseio.com') || url.hostname.endsWith('firebasedatabase.app')) return;
+
+  // 🎬 영상은 브라우저가 직접 받는다 (구간 요청·앞뒤로 넘기기, 2026-12-25)
+  if (/\.mp4$/i.test(url.pathname)) return;
 
   const isStatic = /\.(png|jpg|jpeg|gif|webp|svg|ico|woff2?)$/i.test(url.pathname)
                 || url.pathname.endsWith('.webmanifest');

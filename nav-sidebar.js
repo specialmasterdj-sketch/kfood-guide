@@ -136,6 +136,7 @@
     { ic: '📈', lbl: { ko:'앱 사용 통계',     en:'App Stats',     es:'Estadísticas' },             href: 'https://specialmasterdj-sketch.github.io/kimchi-rewards/admin-stats.html', target: '_blank', mgr: true },
 
     { sec: { ko:'트레이닝', en:'Training', es:'Capacitación' } },
+    { ic: '🎬', lbl: { ko:'직원 영상 교육',  en:'Staff Video Training', es:'Capacitación en Video' }, href: './staff-training.html', highlight: true },   // 2026-12-25 사장님: 신입 직원 짧은 교육 영상
     { ic: '🥩', lbl: { ko:'정육 트레이닝',  en:'Meat Training',     es:'Capacitación de Carne' }, href: 'https://specialmasterdj-sketch.github.io/kimchi-meat-training/', target: '_blank' },
     { ic: '🍱', lbl: { ko:'K-Food 가이드',  en:'K-Food Guide',     es:'Guía K-Food' },          href: 'https://specialmasterdj-sketch.github.io/kfood-guide/', target: '_blank' },
 
