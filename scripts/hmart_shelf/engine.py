@@ -59,6 +59,7 @@ TOPPLE = set(_load('topple.json', []))                       # 잘 쓰러지는 
 PLACE = _load('place.json', {})                              # 재분류한 상품: 바코드 → [통로, 구역 이름]
 ORIGIN = _load('origin.json', {})                            # 0 한국 · 1 일본 (origin.py) → 맨 윗단부터 한국, 일본, 그 밖 (2026-12-24 사장님)
 JAR = set(_load('jar.json', []))                             # 둥근 통(플라스틱 병·캔 통): 사진을 보고 고른 바코드 → 맨 윗단에 통끼리 (2026-12-25 사장님). 무거운 큰 통은 뺌
+LOOK = _load('look.json', {})                                # 사진 번호는 달라도 겉모습이 거의 같은 상품 → 한자리에 나란히 (2026-12-25)
 def jar(x): return x['c'] in JAR and not re.search(BULK, x['n'].upper())
 def lowb(x): return bool(LOWB.search(x['n'].upper()) or LOWB.search(str(x.get('b') or '').upper()))
 def rank(x):
@@ -89,13 +90,14 @@ def lines(xs):
     def f(a):
         while par.get(a, a) != a: a = par[a]
         return a
-    ph = collections.Counter(x['i'] for x in xs if x.get('i') and not x.get('ps'))
+    pic = lambda x: LOOK.get(x['i'], x['i'])
+    ph = collections.Counter(pic(x) for x in xs if x.get('i') and not x.get('ps'))
     for x in xs:
         n = re.sub(r'\([^)]*\)', ' ', x['n'].upper()); n = re.sub(r'\b(DS|FLV?|FLAVOU?R(ED)?|PACKS?|STI?CKS?|INSTANT|BOX|EA|PC|PCS|PK|SHTS?|OZ|LB|KG|G|ML|L|CT|CTN|CAN|BTL|BOTTLE|FAMILY|SIZE|LARGE|SMALL|MINI|BIG|S|M|XL)\b', ' ', re.sub(r'\d+(\.\d+)?', ' ', n))
         w = sorted(set(re.findall(r'[A-Z]{2,}', n))); k = ('n', ' '.join(w)) if len(w) > 1 else ('c', x['c'])
         par.setdefault(k, k); a = f(k)
-        if x.get('i') and not x.get('ps') and ph[x['i']] <= 6:
-            b = ('i', x['i']); par.setdefault(b, b); b = f(b)
+        if x.get('i') and not x.get('ps') and ph[pic(x)] <= 6:
+            b = ('i', pic(x)); par.setdefault(b, b); b = f(b)
             if a != b: par[b] = a
         x['_g'] = x['_n'] = k
     for x in xs: x['_g'] = f(x['_g'])
@@ -146,7 +148,7 @@ def split(items, r, W):
             while i >= 0 and P[j] - P[i] <= W + 1e-6:
                 m = P[j] - P[i]
                 if best[a - 1][i] < INF:
-                    c = best[a - 1][i] + (m - tgt) ** 2 + (1e6 * (1 + W * .97 - MAXF * m) if MAXF * m < W * .97 else 0) + 6000 * max(0, .985 - bestfill([x['w'] for x in items[i:j]], W))
+                    c = best[a - 1][i] + (m - tgt) ** 2 + (1e6 * (1 + W * .97 - MAXF * m) if MAXF * m < W * .97 else 0) + (900 if i and items[i].get('_g') is not None and items[i].get('_g') == items[i - 1].get('_g') else 0) + 6000 * max(0, .985 - bestfill([x['w'] for x in items[i:j]], W))
                     if c < best[a][j]: best[a][j] = c; prv[a][j] = i
                 i -= 1
     if best[r][n] >= INF: return None
@@ -216,7 +218,11 @@ def bay_layout(b, fams, W, S, chunks=None):
         tot = sum(x['w'] for x in f); a = 0
         if tot * MAXF < W * k * .97:              # 너무 적으면 한 덩어리에 몰아 둠
             parts[min(k - 1, i % k)][i] = list(f); continue
-        for x in f: parts[min(k - 1, int((a + x['w'] / 2) / tot * k))][i].append(x); a += x['w']
+        j = 0
+        while j < len(f):                         # 같은 줄 상품(_g)은 덩어리 경계에서 갈라놓지 않음 (너무 긴 줄은 예외)
+            e = j + 1
+            while e < len(f) and e - j < 8 and f[e].get('_g') == f[j].get('_g'): e += 1
+            g = f[j:e]; gw = sum(x['w'] for x in g); parts[min(k - 1, int((a + gw / 2) / tot * k))][i] += g; a += gw; j = e
     out = []
     for p in parts:
         r = pack(p, W, S)

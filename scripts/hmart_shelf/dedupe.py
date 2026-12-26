@@ -43,7 +43,8 @@ for cs in N.values():
         sv = bool(x.get('vc')) and x.get('vc') == y.get('vc') and x['v'] == y['v']; si = bool(x.get('i')) and x.get('i') == y.get('i') and not x.get('ps')
         pr = x['p'] and y['p'] and max(x['p'], y['p']) / min(x['p'], y['p']) <= 1.3
         if sv or (si and pr and re.search(r'\d\s*' + UN + r'\b', x['n'].upper())): join(a, b)
-for a, b in SAME:
+# same.json: 사진·이름을 하나씩 보고 같은 상품으로 확인한 쌍 (2026-12-25 사장님: '아직도 중복 셋업이 많아') — 바코드·이름 표기가 달라 위에서 못 잡는 것
+for a, b in SAME + [tuple(p) for p in rd(os.path.join(H, 'same.json'))]:
     if a in X and b in X: join(a, b)
 G = collections.defaultdict(list)
 for c in X: G[f(c)].append(c)
