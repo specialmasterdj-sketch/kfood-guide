@@ -424,7 +424,7 @@ const I18N = {
     emptyMsg: 'Vela POS 에서 위판매순.csv 다운로드 후<br>매니저에게 전달하면 등록됩니다.',
     emptyHint: '다른 지점 선택해 보세요 ↑',
     noMatch: '해당 항목 없음',
-    statCover: (b,n,q,r) => `📍 ${b} · ${n}개 상품 · 매출량 ${q}% / 매출액 ${r}% 커버`,
+    statCover: (b,n,q) => `📍 ${b} · ${n}개 상품 · 판매량 ${q}% 커버`,
     sales90: (q) => `📊 ${SOURCE_DAYS}일 ${q}개`,
     rowAvg: (d,m) => `일평균 ${d}/일 · 안전 ${m}개`,
     statusCrit: '긴급',
@@ -510,7 +510,7 @@ const I18N = {
     emptyMsg: 'Download 위판매순.csv from Vela POS<br>and forward to your manager for setup.',
     emptyHint: 'Try a different branch ↑',
     noMatch: 'No matching items',
-    statCover: (b,n,q,r) => `📍 ${b} · ${n} items · ${q}% volume / ${r}% revenue covered`,
+    statCover: (b,n,q) => `📍 ${b} · ${n} items · ${q}% of units sold`,
     sales90: (q) => `📊 ${SOURCE_DAYS} days: ${q} units`,
     rowAvg: (d,m) => `${d}/day avg · safety ${m}`,
     statusCrit: 'Critical',
@@ -596,7 +596,7 @@ const I18N = {
     emptyMsg: 'Descargue 위판매순.csv de Vela POS<br>y entréguelo al gerente.',
     emptyHint: 'Pruebe otra sucursal ↑',
     noMatch: 'Sin coincidencias',
-    statCover: (b,n,q,r) => `📍 ${b} · ${n} artículos · ${q}% volumen / ${r}% ingresos`,
+    statCover: (b,n,q) => `📍 ${b} · ${n} artículos · ${q}% de unidades vendidas`,
     sales90: (q) => `📊 ${SOURCE_DAYS} días: ${q} unidades`,
     rowAvg: (d,m) => `${d}/día prom. · seguridad ${m}`,
     statusCrit: 'Crítico',
@@ -1358,19 +1358,19 @@ async function loadTop500(){
         } catch(e){ console.warn('[top1000] sent items', e); }
         // 🍶 2026-12-15 사장님 "주류도 넣어 — 반드시 분류는 알코올로" → "이게 다 인기 제품은 아니야"
         //   top1000/alcohol.json 의 st = 이 매장 주류 판매 순위 (개수 아님). 이 매장 주류 순위 ALC_TOP 위까지만, 이미 있는 바코드는 빼고.
-        //   판매 개수는 모름 → qty 0, 주류 순위대로 맨 뒤에 (sbtls = -순위). 카드에는 '주류 판매 #순위' 로 보인다.
+        //   판매 개수는 모름 → qty 0, 주류 순위대로 맨 뒤에 (tie = 백만+순위). 카드에는 '주류 판매 #순위' 로 보인다.
         try {
           const ra = await fetch('./top1000/alcohol.json?v=20261221', { cache:'no-store' });
           if (ra.ok) {
             const dg = c => String(c).replace(/\D/g, '').replace(/^0+/, '');
             const have = new Set((d.items || []).map(p => dg(p.code)));
             ((await ra.json()).items || []).forEach(a => { const k = dg(a.code), ar = +((a.st || {})[BRANCH]) || 0; if (!k || have.has(k) || !ar || ar > ALC_TOP) return; have.add(k);
-              d.items.push({ code: a.code, name: a.name, dept: 'BEVERAGE', cat: 'ALCOHOL', vendor: '', qty: 0, sbtls: -ar, arank: ar, grp: 'alcohol', sub: a.sub || '', img: a.img || '', alc: 1 }); });
+              d.items.push({ code: a.code, name: a.name, dept: 'BEVERAGE', cat: 'ALCOHOL', vendor: '', qty: 0, tie: 1e6 + ar, arank: ar, grp: 'alcohol', sub: a.sub || '', img: a.img || '', alc: 1 }); });
           }
         } catch(e){ console.warn('[top1000] alcohol', e); }
         await loadMsHide();
         d.items = (d.items || []).filter(p => !isMsHidden(p.code));   // 🗑 사장님이 이 매장 Must-Stock 에서 뺀 상품
-        d.items = (d.items || []).sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((b.sbtls || 0) - (a.sbtls || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
+        d.items = (d.items || []).sort((a, b) => ((b.qty || 0) - (a.qty || 0)) || ((a.tie || 0) - (b.tie || 0))).map((p, i) => Object.assign(p, { rank: i + 1 }));
         // 제목에 개수: TOP 1000 + 사장님이 넣은 N = 총 M
         const nb = d.items.filter(p => p.base1k).length, ns = d.items.filter(p => p.t1sent).length, na = d.items.filter(p => p.alc).length;
         for (const L of ['ko', 'en', 'es']) if (I18N[L]) I18N[L].pageTitle = (ns || na)
@@ -1389,9 +1389,8 @@ async function loadTop500(){
             const have = new Set((d.items || []).map(p => p.code));
             const ex = ds[0].items.concat(ds[1].items).filter(p => !have.has(p.code) && ((p.qty && (!p.pk || p.wkc == null || p.wkc <= 26)) || (isAdded(p.code) && (p.add = 1))))
               .sort((a, b) => (b.qty || 0) - (a.qty || 0));
-            const n0 = (d.items || []).length, q0 = (d.items || []).reduce((s, p) => s + (p.qty || 0), 0), r0 = (d.items || []).reduce((s, p) => s + (p.sbtls || 0), 0);
+            const n0 = (d.items || []).length, q0 = (d.items || []).reduce((s, p) => s + (p.qty || 0), 0);
             if (d.coverageQty && q0) d.coverageQty *= 1 + ex.reduce((s, p) => s + (p.qty || 0), 0) / q0;
-            if (d.coverageRevenue && r0) d.coverageRevenue *= 1 + ex.reduce((s, p) => s + (p.sbtls || 0), 0) / r0;
             d.items = (d.items || []).concat(ex.map((p, i) => Object.assign(p, { rank: n0 + i + 1 })));
           }
         } catch(e){ console.warn('[top5000] extra lists', e); }
@@ -1427,8 +1426,7 @@ function updateStatLine(d){
     $('statLine').innerHTML = escHtml(t.statCover(
       branchLabel(),
       TOP500.length,
-      (LAST_COVERAGE.coverageQty*100).toFixed(0),
-      (LAST_COVERAGE.coverageRevenue*100).toFixed(0)
+      (LAST_COVERAGE.coverageQty*100).toFixed(0)
     ));
   }
 }
