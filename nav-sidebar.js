@@ -151,6 +151,13 @@
     { ic: '🚪', lbl: { ko:'로그아웃 / 계정 전환', en:'Sign out / Switch account', es:'Cerrar sesión / Cambiar cuenta' }, href: './auth.html?fresh=1', logout: true },
   ];
 
+  // 📱 2026-12-27 아이폰: 작은 입력칸을 누르면 화면이 확대된 채 남는 것 막기 (손가락으로 키우기는 그대로 된다)
+  try {
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      var vp = document.querySelector('meta[name=viewport]');
+      if (vp && !/maximum-scale/.test(vp.content)) vp.content += ', maximum-scale=1';
+    }
+  } catch(e){}
   const W = 200;
   const css = `
     body { margin-left: ${W}px !important; }

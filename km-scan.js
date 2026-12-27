@@ -14,7 +14,31 @@
   function say(s){ $('scanS').textContent = s; }
   function stop(){ S.on = false; S.run = 0; try { S.stream && S.stream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){} S.stream = null; var m = $('scanOv'); if (m) { m.style.display = 'none'; $('scanC').innerHTML = ''; } var f = O && O.onClose; O = null; if (f) f(); }
   function close(){ if (!S.on) return; if ((history.state || {}).sc) history.back(); else stop(); }
-  function zx(){ return window.ZXing ? Promise.resolve() : new Promise(function(a, b){ var s = document.createElement('script'); s.src = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'; s.onload = a; s.onerror = b; document.head.appendChild(s); }); }
+  function zx(){ return window.ZXing ? Promise.resolve() : new Promise(function(a, b){ var s = document.createElement('script'); s.src = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'; s.onload = a; s.onerror = function(){ var d = document.createElement('script'); d.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'; d.onload = a; d.onerror = b; document.head.appendChild(d); }; document.head.appendChild(s); }); }
+  /* 📱 2026-12-27 다른 화면도 함께 쓰는 아이폰 읽기 — 이미 재생 중인 영상(v)을 0.12초마다 떠서 읽는다.
+     live() 가 false 면 끝난다. qr=true 면 매대·장비 QR 도 읽는다.
+     (ZXing 의 decodeFrom…() 은 'playing' 신호를 기다리다 영영 시작하지 않는 일이 있다) */
+  function read(v, live, onText, qr){ return zx().then(function(){
+    var Z = window.ZXing, B = Z.BarcodeFormat, h = new Map(), R = new Z.MultiFormatReader(), cv = document.createElement('canvas'), n = 0;
+    h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [B.EAN_13, B.EAN_8, B.UPC_A, B.UPC_E, B.CODE_128, B.CODE_39, B.ITF].concat(qr ? [B.QR_CODE] : []));
+    h.set(Z.DecodeHintType.TRY_HARDER, true);
+    (function tick(){
+      if (!live()) return;
+      var W = v.videoWidth, H = v.videoHeight, text = '';
+      if (W) {
+        var band = qr ? n++ % 2 === 0 : n++ % 3 !== 2, sh = band ? H * .4 : H, k = Math.min(1, (band ? 1280 : 900) / W);
+        cv.width = Math.round(W * k); cv.height = Math.round(sh * k);
+        cv.getContext('2d', { willReadFrequently:true }).drawImage(v, 0, (H - sh) / 2, W, sh, 0, 0, cv.width, cv.height);
+        try { text = R.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))), h).getText(); } catch(e){}
+      }
+      if (text) { try { onText(text); } catch(e){ console.warn('[scan]', e && e.message); } }
+      setTimeout(tick, 120);
+    })(); }); }
+  // 카메라 열기 + 읽기. 돌려주는 stop() 으로 끈다. 카메라를 못 열면 reject
+  function start(v, onText, qr){ return cam().then(function(st){
+    var on = true, stop = function(){ on = false; st.getTracks().forEach(function(t){ t.stop(); }); if (v.srcObject === st) v.srcObject = null; };
+    v.srcObject = st;
+    return Promise.resolve(v.play()).then(function(){ return read(v, function(){ return on; }, function(x){ if (on) onText(x); }, qr); }).then(function(){ return { stop:stop }; }, function(e){ stop(); throw e; }); }); }
   function cam(){ var g = navigator.mediaDevices && navigator.mediaDevices.getUserMedia; if (!g) return Promise.reject(new Error('no camera')); return navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 } } }); }
   function open(o){
     if (S.on) return; O = o; S.on = true; S.last = ''; S.torch = false; var run = S.run = Date.now(), m = dom(), v = $('scanV'); m.style.display = 'flex'; $('scanT').textContent = o.title || ''; $('scanC').innerHTML = ''; $('scanL').classList.add('hidden'); say(L3('카메라 여는 중…','Opening camera…','Abriendo cámara…'));
@@ -23,12 +47,10 @@
     cam().then(function(st){ if (!live()) { st.getTracks().forEach(function(t){ t.stop(); }); return; } S.stream = st; v.srcObject = st; var tk = st.getVideoTracks()[0], c = tk && tk.getCapabilities ? tk.getCapabilities() : {}; if (c.torch) $('scanL').classList.remove('hidden'); if (c.focusMode && c.focusMode.indexOf('continuous') >= 0) tk.applyConstraints({ advanced:[{ focusMode:'continuous' }] }).catch(function(){});
       return Promise.resolve(v.play()).then(function(){ if (!live()) return;
         if ('BarcodeDetector' in window) { var d; try { d = new BarcodeDetector({ formats:['ean_13','ean_8','upc_a','upc_e','code_128','itf'] }); } catch(e) { d = new BarcodeDetector(); } ready(); (function tick(){ if (!live()) return; d.detect(v).then(function(a){ if (a && a.length && live()) hit(a[0].rawValue); }, function(){}).then(function(){ setTimeout(tick, 180); }); })(); return; }
-        return zx().then(function(){ if (!live()) return; var Z = window.ZXing, h = new Map(), B = Z.BarcodeFormat; h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [B.EAN_13, B.EAN_8, B.UPC_A, B.UPC_E, B.CODE_128, B.ITF]); h.set(Z.DecodeHintType.TRY_HARDER, true); var R = new Z.MultiFormatReader(), cv = document.createElement('canvas'), n = 0; ready();
-          // ZXing 의 영상 읽기는 이미 재생 중인 영상이면 시작하지 않는다 → 화면을 직접 떠서 읽는다 (가운데 띠 / 전체를 번갈아)
-          (function tick(){ if (!live()) return; var W = v.videoWidth, H = v.videoHeight; if (W) { var band = n++ % 3 !== 2, sh = band ? H * .4 : H, k = Math.min(1, (band ? 1280 : 900) / W); cv.width = Math.round(W * k); cv.height = Math.round(sh * k); cv.getContext('2d', { willReadFrequently:true }).drawImage(v, 0, (H - sh) / 2, W, sh, 0, 0, cv.width, cv.height); try { var r = R.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))), h); if (r) hit(r.getText()); } catch(e){} } setTimeout(tick, 120); })(); }); }); })
+        return read(v, live, hit).then(function(){ if (live()) ready(); }); }); })
       .catch(function(e){ console.warn('[scan]', e && e.message); if (live() && O.onFail) { var f = O.onFail; close(); f(e); return; } if (live()) say(L3('카메라를 열 수 없습니다. 카메라 허용을 확인하시거나, 창을 닫고 이름 칸에 바코드 숫자를 적어 주세요.','Cannot open the camera. Allow the camera, or close this and type the barcode number.','No se pudo abrir la cámara. Permita la cámara o escriba el número.')); });
   }
   window.addEventListener('popstate', function(){ if (S.on && !(history.state || {}).sc) stop(); });
   document.addEventListener('visibilitychange', function(){ if (document.hidden) close(); });
-  window.KMScan = { open:open, close:close, card:function(h){ if (S.on) $('scanC').innerHTML = h; }, on:function(){ return S.on; }, again:function(){ S.last = ''; }, hit:hit, clean:clean };
+  window.KMScan = { read:read, start:start, open:open, close:close, card:function(h){ if (S.on) $('scanC').innerHTML = h; }, on:function(){ return S.on; }, again:function(){ S.last = ''; }, hit:hit, clean:clean };
 })();

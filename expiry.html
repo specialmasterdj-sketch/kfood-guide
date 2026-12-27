@@ -11,7 +11,7 @@
 <script>
   // 🔄 BUST 마커 + 폴링 — 매장 직원 폰까지 자동 업데이트 (캐시로 옛 버전 보던 문제 해결)
   (function(){
-    var BUST = 'expiry_2026_12_06_groups';   // 🗂 부문 탭 + 카드 (오더센터처럼) — 이전: expiry_2026_07_18_no_kick_v2   // 🛑 no_kick + 상세뷰 base64 안전 렌더 + SDK 연결 시 30초 REST 폴링 중단(2중 렌더 제거)
+    var BUST = 'expiry_2026_12_27_iphone';   // 🗂 부문 탭 + 카드 (오더센터처럼) — 이전: expiry_2026_07_18_no_kick_v2   // 🛑 no_kick + 상세뷰 base64 안전 렌더 + SDK 연결 시 30초 REST 폴링 중단(2중 렌더 제거)
     var KEY = 'kmtools_bust_expiry';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -480,6 +480,7 @@ button{cursor:pointer}
 .toast.show{display:block;animation:slideUp .25s}
 .toast.danger{background:#dc2626}
 </style>
+<script src="./km-scan.js?v=3"></script>
 </head>
 <body>
 
@@ -1977,27 +1978,10 @@ async function scanBarcode(){
   // Path 2: ZXing fallback (covers iOS Safari + older browsers)
   statusEl.textContent = '📥 인식기 로딩 중…';
   try {
-    if (!window.ZXing) {
-      await new Promise((res, rej) => {
-        const s = document.createElement('script');
-        s.src = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
-        s.onload = res; s.onerror = rej;
-        document.head.appendChild(s);
-      });
-    }
-    // 찾을 코드를 좁혀 준다 — 전부 뒤지면 아이폰에서 느려 잘 못 잡는다.
-    // 매대 QR 도 읽어야 하므로 QR_CODE 는 반드시 넣는다.
-    const Z = window.ZXing, hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [
-      Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8,
-      Z.BarcodeFormat.UPC_A,  Z.BarcodeFormat.UPC_E,
-      Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39,
-      Z.BarcodeFormat.QR_CODE ]);
-    hints.set(Z.DecodeHintType.TRY_HARDER, true);   // 비뚤게 잡아도 읽히도록
-    const reader = new Z.BrowserMultiFormatReader(hints, 120);
-    statusEl.textContent = '📡 인식 중… (ZXing)';
-    __bcReader = reader;
-    reader.decodeFromVideoElementContinuously(video, (result) => {
+    // 📱 2026-12-27 아이폰에서 카메라만 켜지고 안 읽히던 것 → 공통 읽기(km-scan.js). 매대 QR 도 읽는다(true)
+    statusEl.textContent = '📡 인식 중…';
+    await KMScan.read(video, () => __bcActive, (text) => {
+      const result = { text };
       if (result && __bcActive) {
         const bay = bayCodeFromScan(result.text);
         if (__scanHandler) {
@@ -2019,14 +2003,13 @@ async function scanBarcode(){
         closeBcModal();
         autofillFromBarcode();
       }
-    });
+    }, true);
   } catch(e) {
     statusEl.textContent = '⚠️ 스캐너 로드 실패';
     setTimeout(closeBcModal, 1500);
   }
 }
 let __bcActive = false;
-let __bcReader = null;
 function closeBcModal(){
   __bcActive = false;
   __scanHandler = null;          // 취소하면 다음 스캔이 엉뚱한 작업으로 가지 않게
@@ -2036,10 +2019,6 @@ function closeBcModal(){
   if (video && video.srcObject) {
     video.srcObject.getTracks().forEach(t => t.stop());
     video.srcObject = null;
-  }
-  if (__bcReader) {
-    try { __bcReader.reset(); } catch(e){}
-    __bcReader = null;
   }
 }
 window.closeBcModal = closeBcModal;

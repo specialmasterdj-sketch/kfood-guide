@@ -11,6 +11,13 @@
 (function(){
   if (window.__kmBackButton) return;
   window.__kmBackButton = true;
+  // 📱 2026-12-27 아이폰: 작은 입력칸을 누르면 화면이 확대된 채 남는 것 막기 (손가락으로 키우기는 그대로 된다)
+  try {
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      var vp = document.querySelector('meta[name=viewport]');
+      if (vp && !/maximum-scale/.test(vp.content)) vp.content += ', maximum-scale=1';
+    }
+  } catch(e){}
   if (document.documentElement.getAttribute('data-km-back') === 'own') return;
   var page = (location.pathname.split('/').pop() || '').toLowerCase();
   if (/^(hub|apps|auth)\.html$/.test(page)) return;            // 홈·로그인 화면 자체
@@ -38,7 +45,7 @@
       '#kmBackBar .km-home-wrap{flex-direction:row!important;gap:6px!important;align-items:center}' +
       '@media(max-width:760px){body.km-bb-nav{padding-top:0!important}body.km-bb-nav #kmBackBar{padding-left:60px}' +
       // 📱 2026-12-27 아이폰 앱: 노치·시계 밑으로 들어가지 않게 안전 영역만큼 내린다 (다른 기기는 0)
-      'body.km-bb-nav #kmBackBar{padding-top:calc(env(safe-area-inset-top,0px) + 4px);min-height:calc(env(safe-area-inset-top,0px) + 50px)}' +
+      '#kmBackBar{padding-top:calc(env(safe-area-inset-top,0px) + 4px);min-height:calc(env(safe-area-inset-top,0px) + 50px)}' +
       // 폰은 자리가 좁다 — '←' 만 남기고, 오른쪽에 떠 있는 KO/EN/ES 는 조금 작게 해서 '🏠 첫 화면' 을 가리지 않게
       '#kmBackBtn .t{display:none}#kmBackBar button#kmBackBtn{padding:5px 11px}' +
       'body.km-bb-nav .km-navlang{transform:scale(.86);transform-origin:right top}}' +
