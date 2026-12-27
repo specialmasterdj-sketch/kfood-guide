@@ -56,10 +56,10 @@ const ROOMS = {
   'dm__ANA__DJ': { name: 'Ana 평가' },   // DM 방 이름에 키워드 있어도 제외돼야 함
   general: { name: '전체 공지' },
   grocery_eval: { name: '그로서리 평가' },
-  kfood_eval: { name: 'K-FOOD 평가' },
+  kfood_eval: { name: 'BIBIB' },
   meat_evalution_room: { name: '정육 평가' },
   seafood_evalution_room: { name: '해산물 평가' },
-  sushi: { name: '스시 평가' },
+  sushi: { name: 'SUSHI KING' },
 };
 ok(route('other', ROOMS) === 'grocery_eval', "기타(other) → grocery_eval (버그였던 케이스: bakery_eval 금지)");
 ok(route('meat', ROOMS) === 'meat_evalution_room', '고기(meat) → meat_evalution_room');
