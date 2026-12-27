@@ -209,7 +209,7 @@
     OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
     Object.keys(ROOMS).forEach(function(r){ FB.onValue(FB.query(FB.ref(FB.db, 'chat/messages/' + r), FB.orderByKey(), FB.limitToLast(40)), function(s){ ROOMS_NOW[r] = roomPosts(r, s.val()); truckTalk(); }, function(e){ console.warn('[truck room]', r, e && e.message); }); }); };
   fetch('./km-truck-items.json?v=2').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
-  if (boss()) { $('daily').classList.add('drv'); $('daily').parentNode.insertBefore($('secTrip'), $('daily')); } else $('tkForm').open = true;
+  if (boss()) { $('daily').classList.add('drv'); $('daily').parentNode.insertBefore($('secTrip'), $('daily').nextElementSibling);   /* 12/26 사장님: 요청 칸은 지점별 칸 바로 밑, 지도는 그 아래 */ } else $('tkForm').open = true;
   setInterval(function(){ $('tkFor') && form.day !== truckDay() && !document.activeElement.closest('#tkForm') && (form.day = truckDay(), form(), list()); }, 30000);
   window.addEventListener('hashchange', fromHash);
   truckRender(); fromHash(); subscribeTruck();
