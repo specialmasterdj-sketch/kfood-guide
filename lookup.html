@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>김치마트 상품조회</title>
 <link rel="manifest" href="pwa-assets/manifest.webmanifest">
 <meta name="theme-color" content="#1a5c3a">
@@ -51,6 +51,7 @@
     top: 0;
     z-index: 100;
   }
+  @media (max-width: 760px) { .header { position: static; } }   /* 📱 스크롤하면 빨간 머리줄이 아이폰 노치 밑으로 들어가던 것 */
   .header-icon { font-size: 22px; margin-right: 8px; }
   @media (max-width: 760px) { .header .lk-top { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; } .header .lk-langs { position: static !important; order: -1; width: 100%; justify-content: flex-end; margin: -6px 0 6px; } }
   .header h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; display: inline; }
@@ -401,12 +402,23 @@
   .loading-text { font-size: 14px; font-weight: 600; color: var(--text-muted); }
 
   canvas { display: none; }
+
+  /* 📷 아이폰 스캔 창 (km-scan.js) — ☰·언어 단추보다 위, 노치 아래 */
+  #scanOv{display:none;position:fixed;inset:0;z-index:2147483647;background:#0b1220;color:#fff;flex-direction:column}
+  #scanOv .hidden{display:none}
+  .sc-h{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px}.sc-h b{flex:1;font-size:16px}
+  .sc-h button{border:0;border-radius:11px;width:52px;height:46px;background:#1f2937;color:#fff;font-size:18px;cursor:pointer}
+  .sc-v{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}.sc-v video{width:100%;height:100%;object-fit:cover;display:block}
+  .sc-v i{position:absolute;left:9%;right:9%;top:50%;height:130px;transform:translateY(-50%);border:3px solid #fbbf24;border-radius:14px}
+  #scanS{text-align:center;font-weight:700;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px));font-size:15px}
 </style>
 <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <link rel="stylesheet" href="./km-design.css?v=3">
 <!-- ← 뒤로 · 🏠 홈 줄 (2026-09-19, 모든 앱 뒤로가기) -->
 <script src="./km-back-button.js?v=7" defer></script>
+<script>window.L3 = function(ko, en, es){ return LANG === 'en' ? en : LANG === 'es' ? es : ko; };</script>
+<script src="./km-scan.js?v=2" defer></script>
 </head>
 <body class="kmd">
 
@@ -1783,7 +1795,6 @@ function showSingleResultById(pid) {
 let videoStream = null;
 let scanInterval = null;
 let zxingReader = null;
-let zxingLiveActive = false;
 
 async function startCamera() {
   const overlay = document.getElementById('camera-overlay');
@@ -1804,50 +1815,28 @@ async function startCamera() {
     }
   }
 
-  // 아이폰 Safari: ZXing을 비디오 스트림에 직접 연결해 실시간 스캔.
-  // getUserMedia는 HTTPS + 사용자 제스처(버튼 클릭) 필요 — 둘 다 충족.
-  if (typeof ZXing !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
-    try {
-      overlay.classList.add('active');
-      if (!zxingReader) zxingReader = new ZXing.BrowserMultiFormatReader();
-      zxingLiveActive = true;
-
-      // Stability guard: count how many times each decoded value appears in
-      // a short rolling window. Commit the first value that hits 2 total
-      // (not necessarily consecutive), or any value after an 800ms scan
-      // window if only one decode ever arrived. Also require min 8 digits to
-      // reject obviously-truncated reads. EAN/UPC check digits are validated
-      // internally by ZXing, so short-but-valid 1D codes are still accepted.
-      const hits = new Map();
-      const scanStart = Date.now();
-      let committed = false;
-
-      await zxingReader.decodeFromConstraints(
-        { video: { facingMode: { ideal: 'environment' } } },
-        video,
-        (result /*, err, controls*/) => {
-          if (!zxingLiveActive || committed || !result) return;
-          const text = result.getText();
-          if (!text || text.replace(/\D/g,'').length < 8) return;
-          const n = (hits.get(text) || 0) + 1;
-          hits.set(text, n);
-          // Confirmed: 2+ matching decodes → commit.
-          if (n >= 2){ committed = true; handleScannedCode(text); return; }
-          // Single-hit grace: if only one decode arrived and 800ms has passed,
-          // accept it (handles good-quality single-frame decodes).
-          if (Date.now() - scanStart >= 800){ committed = true; handleScannedCode(text); }
-        }
-      );
-      return;
-    } catch(e) {
-      zxingLiveActive = false;
-      overlay.classList.remove('active');
-      console.warn('ZXing live scan unavailable:', e);
-    }
+  // 📱 2026-12-27 아이폰 "눌러도 스캔이 안 돼" — ZXing 의 영상 읽기는 이미 재생 중인 영상이면 시작하지 않고,
+  //   화질도 낮게(640x480) 열렸다. 배차 화면에서 쓰는 km-scan.js(화면을 직접 떠서 읽기 · 고화질)로 바꾼다.
+  if (window.KMScan) {
+    KMScan.open({
+      title: L3('📷 바코드 스캔', '📷 Scan barcode', '📷 Escanear código'),
+      onCode: code => { KMScan.close(); handleScannedCode(code); },
+      onFail: showPhotoFallback
+    });
+    return;
   }
+  showPhotoFallback();
+}
 
-  // 최후 폴백: 사진 찍어서 파일에서 인식
-  document.getElementById('barcode-file-input').click();
+// 카메라를 못 열면 사진 단추를 보여준다. (기다린 뒤 코드로 input.click() 하면 아이폰이 막아서 아무 일도 안 일어났다)
+function showPhotoFallback() {
+  document.getElementById('status-bar').innerHTML =
+    '<div style="color:#C8352A;font-weight:700;margin-bottom:8px">' + L3(
+      '카메라를 열 수 없습니다. 아이폰 설정에서 카메라를 허용하거나, 아래 단추로 바코드 사진을 찍어 주세요.',
+      'Cannot open the camera. Allow the camera in Settings, or take a photo of the barcode below.',
+      'No se pudo abrir la cámara. Permítala en Ajustes o tome una foto del código abajo.') + '</div>' +
+    '<button type="button" onclick="document.getElementById(\'barcode-file-input\').click()" style="background:#C8352A;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:800;font-family:inherit">' +
+    L3('📸 사진으로 찍기', '📸 Take a photo', '📸 Tomar una foto') + '</button>';
 }
 
 function startBarcodeDetectorScan(video) {
@@ -1914,7 +1903,6 @@ async function handleBarcodeFile(input) {
 
 function stopCamera() {
   if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
-  zxingLiveActive = false;
   if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
   if (zxingReader) { try { zxingReader.reset(); } catch(e) {} }
   // ZXing-attached stream lives on the <video> element; clear it too.

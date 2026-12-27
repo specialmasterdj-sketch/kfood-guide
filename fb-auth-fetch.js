@@ -221,7 +221,7 @@ if ('serviceWorker' in navigator) {
       const go = document.createElement('button');
       go.textContent = T[1];
       go.style.cssText = 'background:#22c55e;color:#06240f;border:0;border-radius:9px;padding:7px 12px;font:inherit;cursor:pointer';
-      go.onclick = () => __swApplyReload(true);
+      go.onclick = () => { if (window.kmHardRefresh) window.kmHardRefresh(); else __swApplyReload(true); };   // 느린 망에서 옛 저장본이 다시 열리지 않게
       // 🔄 2026-10-30 사장님: "모든 사용자가 반드시 업데이트하도록 유도" — '나중에'로 닫지 못하게. 띠는 누를 때까지 남는다.
       b.appendChild(t); b.appendChild(go);
       (document.body || document.documentElement).appendChild(b);
