@@ -37,8 +37,10 @@
     if (nn) { p.item = it; p.ko = null; if (x.gok) p.img = p.gok = null; if (x.gno) p.gno = null; } if (x.st && same(x.by, me)) p.st = p.ansBy = p.ansAt = p.ord = null; return p;
   }
   // 🛒 '자체 오더 필요' 알림을 받는 지점별 오더 책임자 (2026-12-26 사장님 "각 지점의 오더 책임자들에게"). 사장님이 정하신 오더 담당 명단, 노광호는 12/22 지시로 제외
+  // 두 지점 오더·결재 총괄 (2026-12-27 사장님). 버튼은 책임자와 같고, 묶음 자동 알림은 지점 담당자에게만 간다
+  var HEADS = { 'CORAL SPRINGS':['KWANGHO NOH'], 'LAS OLAS':['KWANGHO NOH'] };
   var LEADS = { 'MIAMI':['Ana Palacio','HAN'], 'HOLLYWOOD':['B.H.K','h.kim','Shreya Shrestha','Mirna Montoya'], 'PEMBROKE PINES':['Steve Hong','Darleny Parra'], 'CORAL SPRINGS':['Micaela Vargas','Brandon Amaguana'], 'LAS OLAS':['DANIEL BANOS','MARLEN MEDINA'] };
-  function isLead(n, b){ return (LEADS[b] || []).some(function(l){ return same(l, n); }); }
+  function isLead(n, b){ return (LEADS[b] || []).concat(HEADS[b] || []).some(function(l){ return same(l, n); }); }
   // 모아 둔 자체 오더 → 사람마다 지점별 한 통 (책임자 + 요청한 사람, 같은 사람은 한 번)
   function orderMsgs(q, me){ var by = {}, out = []; Object.keys(q || {}).forEach(function(k){ var x = q[k]; (by[x.branch] = by[x.branch] || []).push(x); });
     Object.keys(by).forEach(function(b){ var who = (LEADS[b] || []).slice(); by[b].forEach(function(x){ if (x.by && !who.some(function(w){ return same(w, x.by); })) who.push(x.by); });
@@ -124,14 +126,14 @@
   //    저장 dispatch/lasolas/selfOrder/{지점}/{요청 id}. 오더했음을 누르면 done, 3일 지나면 selfOrderDone/{월} 으로 옮긴다
   var SO = {}, SOB = '', SOK = false, SOM = false;
   function wr(d, x, p, so){ var u = {}, m = Object.assign(base(d, x.id), p); Object.keys(m).forEach(function(k){ u['daily/' + d + '/' + x.id + '/' + k] = m[k]; }); if (so !== undefined) u['selfOrder/' + soKey(x.branch) + '/' + x.id] = so; return FB.update(FB.ref(FB.db, 'dispatch/lasolas'), u); }
-  function soTab(){ if (SOB) return SOB; var m = brN(meBranch()), me = meName(), l = SHOPS.filter(function(b){ return isLead(me, b); })[0]; if (l) return l; if (!isDrv() && SHOPS.indexOf(m) >= 0) return m; return SHOPS.filter(function(b){ return soList(SO, b, Date.now()).wait.length; })[0] || SHOPS[0]; }
+  function soTab(){ if (SOB) return SOB; var m = brN(meBranch()), me = meName(), ls = SHOPS.filter(function(b){ return isLead(me, b); }), l = ls.filter(function(b){ return soList(SO, b, Date.now()).wait.length; })[0] || ls[0]; if (l) return l; if (!isDrv() && SHOPS.indexOf(m) >= 0) return m; return SHOPS.filter(function(b){ return soList(SO, b, Date.now()).wait.length; })[0] || SHOPS[0]; }
   function soDraw(){
     var drv = isDrv(), me = meName(), now = Date.now(), tot = 0, tab = soTab(), L = soList(SO, tab, now), h;
     var tabs = SHOPS.map(function(b){ var n = soList(SO, b, now).wait.length; tot += n; return '<button data-so="' + b + '" class="' + (b === tab ? 'on' : '') + '">' + b + ' <b>' + n + '</b></button>'; }).join('');
     var card = function(x){ var a = ' data-d="' + esc(x.day) + '" data-id="' + esc(x.id) + '" data-b="' + esc(x.branch) + '"';
       return '<div class="tkr' + (x.done ? ' p' : '') + '">' + big(Object.assign({ st:'order' }, x), a) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.sentAt || x.at) + '</small></div>' +
         (x.done ? '<div class="tka"><span class="tks p">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '<br><small>' + esc(x.done.by) + ' · ' + fmtTime(x.done.at) + '</small></span>' + (drv || same(x.done.by, me) || isLead(me, x.branch) ? '<button data-unord="1"' + a + ' aria-label="' + L3('되돌리기','Undo','Deshacer') + '">↩</button>' : '') + '</div>' : drv || same(x.by, me) || isLead(me, x.branch) ? '<div class="tka"><button class="p" data-ord="1"' + a + '>✅ ' + L3('오더했으면 누르기','Mark as ordered','Marcar como pedido') + '</button></div>' : '') + '</div>'; };
-    h = '<div class="sot">' + tabs + '</div><div class="tn" style="margin:0 0 9px">👤 ' + L3('오더 담당','Order leads','Encargados de pedidos') + ': ' + esc((LEADS[tab] || []).join(', ')) + '<br><b>⏳ ' + L3('오더할 것','To order','Por pedir') + ' ' + L.wait.length + ' · ✅ ' + L3('오더했음','Ordered','Pedido hecho') + ' ' + L.done.length + '</b></div>' +
+    h = '<div class="sot">' + tabs + '</div><div class="tn" style="margin:0 0 9px">👤 ' + L3('오더 담당','Order leads','Encargados de pedidos') + ': ' + esc((HEADS[tab] || []).concat(LEADS[tab] || []).join(', ')) + '<br><b>⏳ ' + L3('오더할 것','To order','Por pedir') + ' ' + L.wait.length + ' · ✅ ' + L3('오더했음','Ordered','Pedido hecho') + ' ' + L.done.length + '</b></div>' +
       (L.wait.length + L.done.length ? '<div class="tkgrid">' + L.wait.concat(L.done).map(card).join('') + '</div>' : '<div class="empty">' + (SOK ? L3('이 지점은 오더할 것이 없습니다','Nothing to order for this store','Nada que pedir para esta tienda') : '⏳') + '</div>');
     $('truckOrder').innerHTML = secHtml('order', '🛒 ' + L3('지점별 자체 오더','Order it yourself','Pídalo su tienda') + ' (' + tot + ')', h); eye(); }
   // 사장님·배송 담당 화면에서: 전에 눌러 둔 것도 지점별 목록으로 옮겨 담고, 끝난 지 3일 지난 것은 보관함으로

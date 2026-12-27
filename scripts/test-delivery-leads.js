@@ -14,3 +14,4 @@ console.log('ok leads');
   const all={PEMBROKE_PINES:{a:r,b:{...r,sentAt:T+9},c:{...r,done:{by:'x',at:T}},d:{...r,done:{by:'x',at:T-4*D}}},MIAMI:{z:r}}, l=K.soList(all,'PEMBROKE PINES',T+D);
   assert.equal([...l.wait].map(x=>x.id).join(),'b,a','새것 먼저, 다른 지점은 안 섞임'); assert.equal([...l.done].map(x=>x.id).join(),'c'); assert.equal(K.soList(null,'MIAMI',T).wait.length,0); console.log('ok self order'); }
 { const r=K.ordRec({item:'Water',qty:2,unit:'BOX',branch:'LAS OLAS',by:'Marlen'},'2026-12-27','DANIEL BANOS',5e12), l=K.soList({LAS_OLAS:{a:r}},'LAS OLAS',5e12+1); assert.equal(l.wait.length,0); assert.equal(l.done[0].done.by,'DANIEL BANOS'); assert.equal(l.done[0].qty,2); console.log('ok ordered directly'); }
+{ assert(K.isLead('Kwangho Noh','LAS OLAS')&&K.isLead('KWANGHO NOH','CORAL SPRINGS')&&!K.isLead('KWANGHO NOH','PEMBROKE PINES')); assert(!K.orderMsgs(q,'DJ').some(x=>/noh/i.test(x.to)),'총괄에게는 묶음 알림 없음'); console.log('ok heads'); }
