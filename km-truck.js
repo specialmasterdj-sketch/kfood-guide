@@ -48,8 +48,9 @@
   function soKey(b){ return String(b).replace(/ /g, '_'); }
   function soRec(x, day, now){ var r = { day:day, item:x.item, qty:+x.qty || 0, unit:x.unit || 'EA', branch:x.branch, by:x.by || '', at:x.at || now, sentAt:now }; ['ko','img','u','pc','gno'].forEach(function(k){ if (x[k]) r[k] = x[k]; }); return r; }
   // 한 지점: 아직 오더 안 한 것(새것 먼저) + 3일 안에 오더한 것
+  function ordRec(x, d, me, now){ return Object.assign(soRec(x, d, now), { done:{ by:me, at:now } }); }
   function soList(all, b, now){ var v = (all || {})[soKey(b)] || {}, a = Object.keys(v).map(function(k){ return Object.assign({}, v[k], { id:k }); }); return { wait:a.filter(function(x){ return !x.done; }).sort(function(p, q){ return q.sentAt - p.sentAt; }), done:a.filter(function(x){ return x.done && now - x.done.at < 3 * 864e5; }).sort(function(p, q){ return q.done.at - p.done.at; }) }; }
-  window.KMTruck = { soKey:soKey, soRec:soRec, soList:soList, LEADS:LEADS, isLead:isLead, orderMsgs:orderMsgs, same:same, editPatch:editPatch, count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
+  window.KMTruck = { soKey:soKey, soRec:soRec, ordRec:ordRec, soList:soList, LEADS:LEADS, isLead:isLead, orderMsgs:orderMsgs, same:same, editPatch:editPatch, count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
   var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
@@ -109,13 +110,15 @@
     return '<div class="tkw">' + (eb || '') + '<span class="tkb1' + (own ? ' own' : '') + '" data-pic="1"' + a + '>' + p + (+x.qty > 0 ? '<b class="tkq ' + esc(x.unit || 'EA') + '">' + qt(x) + '</b>' : !x.st ? '<b class="tkq q0">' + L3('수량 ?','Qty ?','Cant. ?') + '</b>' : '') + '</span></div>'; }
   function eye(){ if (EYE) document.querySelectorAll('img[data-hi]').forEach(function(m){ var h = HI[m.getAttribute('data-hi')]; if (!h) EYE.observe(m); }); }
   function row(x, d, drv, me){
-    var s = x.st === 'pick' ? ['p', '✅ ' + L3('완료','Done','Listo')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda')] : null;
+    var s = x.st === 'pick' ? ['p', '✅ ' + L3('완료','Done','Listo')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' && x.ord ? ['p', '🛒 ' + L3('오더했음','Ordered','Pedido hecho')] : x.st === 'order' ? ['o', '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda')] : null;
     var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬 ' + L3('채팅','Chat','Chat') + '</button>' + (drv ? '<button class="r" data-memo="1"' + a + '>📝 ' + L3('메모','Memo','Nota') + '</button>' : ''), mine = same(x.by, me), gm = guess(x), eb = mine || drv ? '<button class="pe" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
+    // 오더 담당자는 답을 기다리지 않고 요청 카드에서 바로 '오더했음' (2026-12-27 사장님 "오더 담당 매니저들이 보고 오더를 했다는 표시")
+    var lead = isLead(me, x.branch), ob = '<button class="p" data-ordn="1"' + a + '>✅ ' + L3('오더했으면 누르기','Mark as ordered','Marcar como pedido') + '</button>', ol = lead && !s ? '<div class="tka">' + ob + '</div>' : '';
     return '<div class="tkr ' + (s ? s[0] : '') + '">' + big(x, a, eb) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div>' + (!gm ? '' : mine || drv ? askBox('data-gok="1"' + a, 'data-gno="1"' + a) : '<div class="tkgq"><small>📷 ' + L3('사진은 아직 확인 전','Photo not confirmed yet','Foto sin confirmar') + '</small></div>') + (x.memo && x.memo.text ? '<div class="tkm mm">📝 ' + esc(x.memo.text) + '<br><small>' + esc(x.memo.by) + '</small></div>' : '') +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + en(r.text) + '</div>'; }).join('') +
-      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + (drv ? '<button data-ans=""' + a + '>↩</button>' : '') + '</div><div class="tka s">' + rb + '</div>'
-         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '><i>✅</i>' + L3('완료','Done','Listo') + '</button><button class="n" data-ans="none"' + a + '><i>❌</i>' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '><i>🛒</i>' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda') + '</button></div><div class="tka s">' + rb + '</div>'
-         : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button></div><div class="tka s">' + rb + '</div>' : '') + '</div>';
+      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + (x.st === 'order' && x.ord ? '<br><small>' + esc(x.ord.by) + ' · ' + fmtTime(x.ord.at) + '</small>' : '') + '</span>' + (x.st === 'order' && !x.ord && lead ? ob : '') + (x.st === 'order' && x.ord && !same(x.ord.by, x.ansBy) && (drv || lead) ? '<button data-unord="1" data-b="' + esc(x.branch) + '"' + a + '>↩</button>' : drv || (lead && x.ord) ? '<button data-ans=""' + a + '>↩</button>' : '') + '</div><div class="tka s">' + rb + '</div>'
+         : ol + (drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '><i>✅</i>' + L3('완료','Done','Listo') + '</button><button class="n" data-ans="none"' + a + '><i>❌</i>' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '><i>🛒</i>' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda') + '</button></div><div class="tka s">' + rb + '</div>'
+         : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button></div><div class="tka s">' + rb + '</div>' : ol ? '<div class="tka s">' + rb + '</div>' : '')) + '</div>';
   }
   // 🛒 지점별 자체 오더 목록 (2026-12-26 사장님 "누르면 자동으로 각 지점당 저장 → 각 지점의 오더 담당자가 실시간으로 본다")
   //    저장 dispatch/lasolas/selfOrder/{지점}/{요청 id}. 오더했음을 누르면 done, 3일 지나면 selfOrderDone/{월} 으로 옮긴다
@@ -127,8 +130,8 @@
     var tabs = SHOPS.map(function(b){ var n = soList(SO, b, now).wait.length; tot += n; return '<button data-so="' + b + '" class="' + (b === tab ? 'on' : '') + '">' + b + ' <b>' + n + '</b></button>'; }).join('');
     var card = function(x){ var a = ' data-d="' + esc(x.day) + '" data-id="' + esc(x.id) + '" data-b="' + esc(x.branch) + '"';
       return '<div class="tkr' + (x.done ? ' p' : '') + '">' + big(Object.assign({ st:'order' }, x), a) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.sentAt || x.at) + '</small></div>' +
-        (x.done ? '<div class="tka"><span class="tks p">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '<br><small>' + esc(x.done.by) + ' · ' + fmtTime(x.done.at) + '</small></span></div>' : drv || same(x.by, me) || isLead(me, x.branch) ? '<div class="tka"><button class="p" data-ord="1"' + a + '>✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; };
-    h = '<div class="sot">' + tabs + '</div><div class="tn" style="margin:0 0 9px">👤 ' + L3('오더 담당','Order leads','Encargados de pedidos') + ': ' + esc((LEADS[tab] || []).join(', ')) + '</div>' +
+        (x.done ? '<div class="tka"><span class="tks p">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '<br><small>' + esc(x.done.by) + ' · ' + fmtTime(x.done.at) + '</small></span>' + (drv || same(x.done.by, me) || isLead(me, x.branch) ? '<button data-unord="1"' + a + ' aria-label="' + L3('되돌리기','Undo','Deshacer') + '">↩</button>' : '') + '</div>' : drv || same(x.by, me) || isLead(me, x.branch) ? '<div class="tka"><button class="p" data-ord="1"' + a + '>✅ ' + L3('오더했으면 누르기','Mark as ordered','Marcar como pedido') + '</button></div>' : '') + '</div>'; };
+    h = '<div class="sot">' + tabs + '</div><div class="tn" style="margin:0 0 9px">👤 ' + L3('오더 담당','Order leads','Encargados de pedidos') + ': ' + esc((LEADS[tab] || []).join(', ')) + '<br><b>⏳ ' + L3('오더할 것','To order','Por pedir') + ' ' + L.wait.length + ' · ✅ ' + L3('오더했음','Ordered','Pedido hecho') + ' ' + L.done.length + '</b></div>' +
       (L.wait.length + L.done.length ? '<div class="tkgrid">' + L.wait.concat(L.done).map(card).join('') + '</div>' : '<div class="empty">' + (SOK ? L3('이 지점은 오더할 것이 없습니다','Nothing to order for this store','Nada que pedir para esta tienda') : '⏳') + '</div>');
     $('truckOrder').innerHTML = secHtml('order', '🛒 ' + L3('지점별 자체 오더','Order it yourself','Pídalo su tienda') + ' (' + tot + ')', h); eye(); }
   // 사장님·배송 담당 화면에서: 전에 눌러 둔 것도 지점별 목록으로 옮겨 담고, 끝난 지 3일 지난 것은 보관함으로
@@ -218,6 +221,8 @@
     }).then(function(ok){ if (!ok) alert(L3('답은 저장됐지만 ' + x.by + ' 님께 알림은 가지 않았습니다.','Saved, but the alert to ' + x.by + ' did not go.','Guardado, pero el aviso a ' + x.by + ' no se envió.')); })
     .catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; list(); cart(); });
   }
+  function ordered(d, id){ var x = (ALL[d] || {})[id], now = Date.now(), me = meName(); if (!x || BUSY || !FB) return; BUSY = true; x = Object.assign({}, x, { id:id }); var was = (SO[soKey(x.branch)] || {})[id], dn = { by:me, at:now };
+    wr(d, x, x.st === 'order' ? { ord:dn } : { st:'order', ansBy:me, ansAt:now, ord:dn }, was ? Object.assign({}, was, { done:dn }) : ordRec(x, d, me, now)).then(function(){ oqPut(d, id, null); }).catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; list(); }); }
   // 📝 메모: 카드에만 남고 알림은 가지 않는다 (알림이 가는 것은 채팅). 비우면 지워진다
   function memo(d, id){ var x = (ALL[d] || {})[id], old = x && x.memo && x.memo.text || '', tx = x && prompt(x.item + '\n' + L3('메모 (알림은 가지 않습니다)','Memo (no alert is sent)','Nota (sin aviso)'), old); if (!x || tx == null || !FB) return; tx = tx.trim().slice(0, 300); if (tx !== old) patch(d, id, { memo:tx ? { text:tx, by:meName(), at:Date.now() } : null }); }
   function reply(d, id){
@@ -251,7 +256,7 @@
   document.addEventListener('keydown', function(e){ if (ED && e.key === 'Escape') edClose(); });
 
   document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-memo],[data-ed],[data-ans],[data-rm],[data-ord],[data-so],[data-pic],[data-cat],[data-add],[data-q],[data-u],[data-del],[data-gok],[data-gno],[data-cok],[data-cno]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
+    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-memo],[data-ed],[data-ans],[data-rm],[data-ord],[data-ordn],[data-unord],[data-so],[data-pic],[data-cat],[data-add],[data-q],[data-u],[data-del],[data-gok],[data-gno],[data-cok],[data-cno]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
     if (g('go')) { SEL = g('go'); list(); $('tkOv').scrollTop = 0; try { history.pushState({ tk:1 }, ''); } catch(e){} seen(SEL); }
     else if (g('bk')) { if (history.state && history.state.tk) history.back(); else { SEL = ''; list(); } }
     else if (g('rep')) reply(d, id);
@@ -262,6 +267,8 @@
     else if (g('ed')) edit(d, id);
     else if (g('rm')) cancel(d, id);
     else if (g('so')) { SOB = g('so'); soDraw(); }
+    else if (g('ordn')) ordered(d, id);
+    else if (g('unord')) { var uo = {}; if ((RAW[d] || {})[id]) uo['daily/' + d + '/' + id + '/ord'] = null; uo['selfOrder/' + soKey(g('b')) + '/' + id + '/done'] = null; FB.update(FB.ref(FB.db, 'dispatch/lasolas'), uo).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
     else if (g('ord')) { var dn = { by:meName(), at:Date.now() }, ou = {}; ou['daily/' + d + '/' + id + '/ord'] = dn; ou['selfOrder/' + soKey(g('b')) + '/' + id + '/done'] = dn; FB.update(FB.ref(FB.db, 'dispatch/lasolas'), ou).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
     else if (g('pic')) { var x = (ALL[d] || {})[id] || (SO[soKey(g('b') || '')] || {})[id], im = b.querySelector('img'); if (x && x.pc) FB.get(FB.ref(FB.db, 'dispatchPhotos/' + id)).then(function(v){ v = v.val() || {}; var a = Object.keys(v).map(function(k){ return v[k]; }); openLightbox(a.length ? a : [x.t || im.src]); }, function(){ openLightbox([x.t || im.src]); }); else if (im) openLightbox([im.src]); }
     else if (g('cat')) { CAT = CAT === g('cat') ? '' : g('cat'); $('tkFind').value = ''; form(); }
