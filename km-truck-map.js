@@ -4,7 +4,7 @@
    · 매장 200m 안 = 도착, 400m 벗어남 = 출발 을 자동으로 기록. 브라우저라서 화면이 켜져 있을 때만 움직인다 */
 (function(){
   'use strict';
-  var W = null, LAST = null, LOCK = null, ALLV = false, STEP = 0, BASE = null, ERR = '';
+  var W = null, LAST = null, LOCK = null, ALLV = true, STEP = 0, BASE = null, ERR = '';
   var KEY = 'km.truck.gps', $ = function(i){ return document.getElementById(i); };
   function on(){ try { return localStorage.getItem(KEY) === '1'; } catch(e){ return false; } }
   // 이 폰이 위치를 보내는 차 (화면에서 다른 차를 보고 있어도 위치는 내 차에만 저장)
@@ -47,24 +47,37 @@
   window.truckJoin = function(){ if (!FB || Date.now() - (truckJoin.at || 0) < 5000) return; truckJoin.at = Date.now(); var id = 'c' + Date.now(); CARS.push({ id:id, name:meName(), route:KMDelivery.freeRoute(CARS, Date.now()) }); truckGps(true, id); };
   window.truckGpsOn = function(){ try { localStorage.setItem(KEY, '1'); } catch(e){} };
   function px(p, z){ var n = 256 * Math.pow(2, z), s = Math.sin(p.lat * Math.PI / 180); return { x:(p.lng + 180) / 360 * n, y:(.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; }
+  // ⏱ 지도 위 도착 시간 (2026-12-26 사장님 "시간도 지도상에, 실시간으로, 타임워치같이"): 예상 시각 + 1초마다 줄어드는 남은 시간
+  function left(ms){ var s = Math.round(ms / 1000), m = Math.floor(s / 60); return s < 30 ? L3('곧 도착','arriving','llegando') : m < 60 ? m + ':' + ('0' + s % 60).slice(-2) : Math.floor(m / 60) + 'h ' + ('0' + m % 60).slice(-2) + 'm'; }
+  function when(k, V, now){
+    var best = null, ar = 0; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
+    if (!best) return ar ? '<small>✅ ' + clock(ar) + '</small>' : '';
+    if (best.s.lost) return '<small>' + L3('위치 꺼짐','location off','sin ubicación') + '</small>';
+    var tick = best.v.p.next && best.v.p.next.kind === 'arrive';   // 매장에서 내리는 중이면 아직 출발 전이라 초는 세지 않는다
+    return '<small>' + clock(best.s.eta) + '</small><em' + (tick ? ' data-cd="' + best.s.eta + '"' : '') + '>' + left(best.s.eta - now) + '</em>';
+  }
+  setInterval(function(){ if (document.hidden) return; var n = Date.now(); document.querySelectorAll('#truckMap [data-cd]').forEach(function(e){ e.textContent = left(+e.getAttribute('data-cd') - n); }); }, 1000);
   function draw(){
     var el = $('truckMap'); if (!el || !$('secTrip').open) return;
     var drv = isDrv(), S = KMDelivery.PLACES, mine = active(), now = Date.now(), many = CARS.length > 1;
     // 차마다: 위치·다음 매장. 지도에는 배송 중인 차가 모두 함께 나온다
     var V = CARS.map(function(c){ var p = KMDelivery.plan(c, now), n = p.stops.filter(function(s){ return !s.arrived; })[0]; return { c:c, p:p, col:carCol(c), nx:n, pos:c.pos && p.started && !p.done ? c.pos : null, to:p.started && n ? S[n.id] : null }; });
-    var w = Math.max(240, el.clientWidth), h = many ? 340 : 300, all = [S.HOLLYWOOD, S.PEMBROKE_PINES, S.CORAL_SPRINGS, S.BACK], live = [], fit, z, a, b;
+    var w = Math.max(240, el.clientWidth), h = 340, all = [S.HOLLYWOOD, S.PEMBROKE_PINES, S.CORAL_SPRINGS, S.BACK], live = [], fit, z, a, b, tz, ts;
     V.forEach(function(v){ if (v.pos) { live.push(v.pos); if (v.to) live.push(v.to); } });
     fit = live.length && !ALLV ? live : all.concat(live);
-    for (z = 15; z > 8; z--) { var q = fit.map(function(f){ return px(f, z); }), X = q.map(function(f){ return f.x; }), Y = q.map(function(f){ return f.y; }); a = { x:Math.min.apply(0, X), y:Math.min.apply(0, Y) }; b = { x:Math.max.apply(0, X), y:Math.max.apply(0, Y) }; if (b.x - a.x < w - 110 && b.y - a.y < h - 100) break; }
+    for (z = 15; z > 8; z -= .1) { var q = fit.map(function(f){ return px(f, z); }), X = q.map(function(f){ return f.x; }), Y = q.map(function(f){ return f.y; }); a = { x:Math.min.apply(0, X), y:Math.min.apply(0, Y) }; b = { x:Math.max.apply(0, X), y:Math.max.apply(0, Y) }; if (b.x - a.x < w - 120 && b.y - a.y < h - 90) break; }
+    tz = Math.round(z); ts = 256 * Math.pow(2, z - tz);   // 매장이 모두 꽉 차게: 지도 조각을 조금 늘이거나 줄여 쓴다
     var ox = (a.x + b.x) / 2 - w / 2, oy = (a.y + b.y) / 2 - h / 2, t = '', x, y;
-    for (x = Math.floor(ox / 256); x * 256 < ox + w; x++) for (y = Math.floor(oy / 256); y * 256 < oy + h; y++) t += '<img alt="" src="https://tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png" style="left:' + Math.round(x * 256 - ox) + 'px;top:' + Math.round(y * 256 - oy) + 'px">';
+    for (x = Math.floor(ox / ts); x * ts < ox + w; x++) for (y = Math.floor(oy / ts); y * ts < oy + h; y++) t += '<img alt="" src="https://tile.openstreetmap.org/' + tz + '/' + x + '/' + y + '.png" style="left:' + Math.floor(x * ts - ox) + 'px;top:' + Math.floor(y * ts - oy) + 'px;width:' + Math.ceil(ts + 1) + 'px;height:' + Math.ceil(ts + 1) + 'px">';
     var at = function(f){ var r = px(f, z); return { x:Math.round(r.x - ox), y:Math.round(r.y - oy) }; }, ln = '', car = '', put = [];
     V.forEach(function(v){ if (!v.pos) return; var A = at(v.pos), B = v.to && at(v.to);
       put.forEach(function(o){ if (Math.abs(o.x - A.x) < 50 && Math.abs(o.y - A.y) < 60) A.x = o.x + (o.x + 110 > w ? -54 : 54); }); put.push(A);   // 두 대가 가까이 있으면 옆으로 비켜 둘 다 보이게
       if (B) ln += '<line x1="' + A.x + '" y1="' + A.y + '" x2="' + B.x + '" y2="' + B.y + '" stroke="' + v.col + '" stroke-width="5" stroke-dasharray="3 10" stroke-linecap="round"/>';
       car += '<span class="car" style="left:' + A.x + 'px;top:' + A.y + 'px;border-color:' + v.col + '">🚚</span>' + (many ? '<b class="carnm" style="left:' + A.x + 'px;top:' + (A.y - 45) + 'px;background:' + v.col + '">' + esc(carNm(v.c)) + '</b>' : ''); });
     if (ln) ln = '<svg width="' + w + '" height="' + h + '">' + ln + '</svg>';
-    var pin = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS','BACK'].map(function(k){ var r = at(S[k]), g = V.filter(function(v){ return v.to && v.nx.id === k; })[0]; return '<b class="pin' + (g ? ' go' : '') + '" style="left:' + r.x + 'px;top:' + r.y + 'px' + (g ? ';background:' + g.col + ';border-color:' + g.col : '') + '">' + esc(k === 'BACK' ? stopNm('OUT') : stopNm(k)) + '</b>'; }).join('');
+    var pin = ['HOLLYWOOD','PEMBROKE_PINES','CORAL_SPRINGS','BACK'].map(function(k){ var r = at(S[k]), g = V.filter(function(v){ return v.to && v.nx.id === k; })[0];
+      put.forEach(function(o){ if (Math.abs(o.x - r.x) < 70 && Math.abs(o.y - r.y) < 46) r.y = o.y + (r.y < o.y || o.y + 70 > h ? -48 : 48); });   // 차가 매장 이름과 시간을 가리지 않게
+      return '<b class="pin' + (g ? ' go' : '') + '" style="left:' + r.x + 'px;top:' + r.y + 'px' + (g ? ';background:' + g.col + ';border-color:' + g.col : '') + '">' + esc(k === 'BACK' ? stopNm('OUT') : stopNm(k)) + when(k, V, now) + '</b>'; }).join('');
     var bars = V.map(function(v){
       var c = v.c, p = v.p, me = mine && mine.id === c.id, ago = v.pos ? Math.floor((now - v.pos.at) / 60000) : 0, run = p.started && !p.done;
       var msg = ERR && isMine(c) ? '⚠️ ' + ERR : v.pos ? (ago < 2 ? '🟢 ' + L3('실시간','live','en vivo') : '🟠 ' + L3(ago + '분 전 위치', ago + ' min ago', 'hace ' + ago + ' min')) + (v.to ? ' · ' + stopNm(v.nx.id) + L3('(으)로 가는 중',' next',' próxima') : '') : run ? L3('아직 위치가 켜지지 않았습니다','Location is not on yet','Ubicación apagada') : p.done ? L3('배송 끝','done','listo') : L3('출발하면 차 위치가 보입니다','The truck shows here after it leaves','El camión aparece al salir');

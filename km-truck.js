@@ -70,24 +70,33 @@
     $('truckBoxes').innerHTML = SHOPS.map(function(b){ var c = count(ALL, b, Date.now());
       return '<button class="tkb' + (c.wait ? ' w' : c.n ? ' d' : '') + '" data-go="' + b + '"><span>' + b + '</span><b>' + (OK ? c.n : ERR ? '!' : '…') + '</b><i>' + (ERR && !OK ? L3('다시 열어 주세요','reopen page','abra de nuevo') : !OK ? '&nbsp;' : !c.n ? L3('요청 없음','no request','sin pedidos') : c.wait ? L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : L3('✓ 모두 답함','✓ all done','✓ listo')) + '</i></button>'; }).join('');
   }
+  // 🖼 한눈에 보이는 요청 카드 (2026-12-26 사장님 "눈에 확 띄는 요청 리스트, 사진이 너무 작아"): 사진 크게 + 수량은 사진 위에 크게
+  //    직접 찍은 사진은 200px 작은 것(t)만 목록에 있어 흐리다 → 화면에 보이는 카드만 큰 사진(dispatchPhotos)을 받아 바꾼다
+  var HI = {}, EYE = window.IntersectionObserver ? new IntersectionObserver(function(l){ l.forEach(function(e){ if (!e.isIntersecting) return; EYE.unobserve(e.target); var id = e.target.getAttribute('data-hi'); if (HI[id] || !FB) return; HI[id] = 1;
+    FB.get(FB.ref(FB.db, 'dispatchPhotos/' + id)).then(function(v){ v = v.val() || {}; var k = Object.keys(v)[0], u = k && v[k]; if (u && u.url) u = u.url; if (typeof u !== 'string' || !/^(https:|data:image\/)/.test(u)) return; HI[id] = u; document.querySelectorAll('img[data-hi]').forEach(function(m){ if (m.getAttribute('data-hi') === id) m.src = u; }); }).catch(function(){ delete HI[id]; }); }); }, { rootMargin:'200px' }) : null;
+  function big(x, a, eb){ var p = pic(x, 'tkp'), own = !x.img && (x.t || x.u);
+    if (/^<span/.test(p) && !x.img) p = '<span class="tkp tx">' + nm(x) + '</span>';                       // 사진이 없으면 이름을 크게
+    else if (x.t && x.pc) p = p.replace('<img ', '<img data-hi="' + esc(x.id) + '" ').replace(/src="[^"]*"/, function(s){ return HI[x.id] && HI[x.id] !== 1 ? 'src="' + esc(HI[x.id]) + '"' : s; });
+    return '<div class="tkw">' + (eb || '') + '<span class="tkb1' + (own ? ' own' : '') + '" data-pic="1"' + a + '>' + p + (+x.qty > 0 ? '<b class="tkq">' + qt(x) + '</b>' : '') + '</span></div>'; }
+  function eye(){ if (EYE) document.querySelectorAll('img[data-hi]').forEach(function(m){ var h = HI[m.getAttribute('data-hi')]; if (!h) EYE.observe(m); }); }
   function row(x, d, drv, me){
-    var s = x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : null;
-    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬</button>', mine = same(x.by, me), eb = mine || drv ? '<button class="r" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
-    return '<div class="tkr ' + (s ? s[0] : '') + '"><span data-pic="1"' + a + '>' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div><b class="tkq">' + qt(x) + '</b>' +
+    var s = x.st === 'pick' ? ['p', '✅ ' + L3('완료','Done','Listo')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda')] : null;
+    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬 ' + L3('채팅','Chat','Chat') + '</button>' + (drv ? '<button class="r" data-memo="1"' + a + '>📝 ' + L3('메모','Memo','Nota') + '</button>' : ''), mine = same(x.by, me), eb = mine || drv ? '<button class="pe" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
+    return '<div class="tkr ' + (s ? s[0] : '') + '">' + big(x, a, eb) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div>' + (x.memo && x.memo.text ? '<div class="tkm mm">📝 ' + esc(x.memo.text) + '<br><small>' + esc(x.memo.by) + '</small></div>' : '') +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + en(r.text) + '</div>'; }).join('') +
-      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + rb + eb + (drv ? '<button class="r" data-ans=""' + a + '>↩</button>' : '') + '</div>'
-         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '>✅ ' + L3('픽업','Picked up','Recogido') + '</button><button class="n" data-ans="none"' + a + '>❌ ' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '>🛒 ' + L3('오더 필요','Need order','Pedir') + '</button>' + rb + eb + '</div>'
-         : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button>' + rb + '</div>' : '') + '</div>';
+      (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + (drv ? '<button data-ans=""' + a + '>↩</button>' : '') + '</div><div class="tka s">' + rb + '</div>'
+         : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '><i>✅</i>' + L3('완료','Done','Listo') + '</button><button class="n" data-ans="none"' + a + '><i>❌</i>' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '><i>🛒</i>' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda') + '</button></div><div class="tka s">' + rb + '</div>'
+         : mine ? '<div class="tka"><button data-ed="1"' + a + '>✏️ ' + L3('고치기','Edit','Editar') + '</button><button data-rm="1"' + a + '>✕ ' + L3('취소','Cancel','Cancelar') + '</button></div><div class="tka s">' + rb + '</div>' : '') + '</div>';
   }
   function list(){
     var drv = isDrv(), me = meName(), days = showDays(ALL, Date.now()), cur = KMDelivery.dayKey(Date.now()), h = '';
     if (SEL) { days.forEach(function(d){ var m = pickDay(ALL, d, SEL, cur); if (!m.length) return;
-        h += '<div class="tkd">🚚 ' + (d === cur ? L3('오늘 차','Today\'s truck','Camión de hoy') : d > cur ? L3('다음 차','Next truck','Próximo camión') : L3('답 안 한 지난 요청','Still not answered','Sin respuesta')) + ' · ' + dayName(d) + '</div>' + m.map(function(x){ return row(x, d, drv, me); }).join(''); });
+        h += '<div class="tkd">🚚 ' + (d === cur ? L3('오늘 차','Today\'s truck','Camión de hoy') : d > cur ? L3('다음 차','Next truck','Próximo camión') : L3('답 안 한 지난 요청','Still not answered','Sin respuesta')) + ' · ' + dayName(d) + '</div><div class="tkgrid">' + m.map(function(x){ return row(x, d, drv, me); }).join('') + '</div>'; });
       if (!h) h = '<div class="empty">' + (ERR ? '⚠️ ' + L3('요청을 불러오지 못했습니다. 화면을 새로 열어 주세요.','Could not load the requests. Please reopen this page.','No se pudieron cargar los pedidos. Abra de nuevo.') : !OK ? '⏳' : L3('아직 들어온 요청이 없습니다','No requests yet','Aún no hay pedidos')) + '</div>';
       var c = count(ALL, SEL, Date.now()); $('tkOvT').innerHTML = esc(SEL) + '<small>' + (c.n ? L3('요청 ' + c.n + '개', c.n + ' requests', c.n + ' pedidos') + (c.wait ? ' · ' + L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : ' · ✓') : '') + '</small>'; }
     $('truckList').innerHTML = h; $('tkOv').style.display = SEL ? 'block' : 'none'; document.body.style.overflow = SEL || $('invOv').style.display === 'block' ? 'hidden' : '';
-    var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('오더 필요','Need to order','Hay que pedir') + ' (' + od.length + ')', od.map(function(x){ /* 🔍 2026-12-25 "사진이 작아 무었인지 모르겠슴 사진 클릭하면 크게 보이게 해줘" — 아래 목록처럼 사진을 누르면 크게 */ return '<div class="tkr"><span data-pic="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '" style="cursor:zoom-in">' + pic(x, 'tkp') + '</span><div class="tkn"><b>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div><b class="tkq">' + qt(x) + '</b>' + (drv ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join(''));
-    boxes(); if (window.calDraw) calDraw();
+    var od = toOrder(ALL); $('truckOrder').innerHTML = !od.length ? '' : secHtml('order', '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda') + ' (' + od.length + ')', '<div class="tkgrid">' + od.map(function(x){ /* 🔍 2026-12-25 "사진이 작아 무었인지 모르겠슴 사진 클릭하면 크게 보이게 해줘" — 아래 목록처럼 사진을 누르면 크게 */ return '<div class="tkr">' + big(x, ' data-d="' + x.day + '" data-id="' + esc(x.id) + '"') + '<div class="tkn"><b>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.branch) + ' · ' + dayName(x.day) + '</small></div>' + (drv || same(x.by, me) ? '<div class="tka"><button class="p" data-ord="1" data-d="' + x.day + '" data-id="' + esc(x.id) + '">✅ ' + L3('오더했음','Ordered','Pedido hecho') + '</button></div>' : '') + '</div>'; }).join('') + '</div>');
+    eye(); boxes(); if (window.calDraw) calDraw();
   }
 
   function form(){
@@ -140,10 +149,12 @@
     var x = (ALL[d] || {})[id]; if (!x || BUSY) return; BUSY = true;
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + d + '/' + id), st ? Object.assign(base(d, id), { st:st, ansBy:meName(), ansAt:Date.now() }) : { st:null, ansBy:null, ansAt:null, ord:null }).then(function(){
       if (!st) return true;
-      return KMDelivery.dm(x.by, (st === 'pick' ? '✅ Picked up: ' : st === 'none' ? '❌ Not available: ' : '🛒 Need to order: ') + x.item + qs(x) + ' (' + x.branch + ')', 'delivery_answer', link(x));
+      return KMDelivery.dm(x.by, (st === 'pick' ? '✅ Done: ' : st === 'none' ? '❌ Not available: ' : '🛒 Please order this for your store: ') + x.item + qs(x) + ' (' + x.branch + ')', 'delivery_answer', link(x));
     }).then(function(ok){ if (!ok) alert(L3('답은 저장됐지만 ' + x.by + ' 님께 알림은 가지 않았습니다.','Saved, but the alert to ' + x.by + ' did not go.','Guardado, pero el aviso a ' + x.by + ' no se envió.')); })
     .catch(function(e){ alert('❌ ' + (e.message || e)); }).then(function(){ BUSY = false; list(); cart(); });
   }
+  // 📝 메모: 카드에만 남고 알림은 가지 않는다 (알림이 가는 것은 채팅). 비우면 지워진다
+  function memo(d, id){ var x = (ALL[d] || {})[id], old = x && x.memo && x.memo.text || '', tx = x && prompt(x.item + '\n' + L3('메모 (알림은 가지 않습니다)','Memo (no alert is sent)','Nota (sin aviso)'), old); if (!x || tx == null || !FB) return; tx = tx.trim().slice(0, 300); if (tx !== old) patch(d, id, { memo:tx ? { text:tx, by:meName(), at:Date.now() } : null }); }
   function reply(d, id){
     var x = (ALL[d] || {})[id], tx = x && (prompt(x.item + '\n' + L3('답글을 쓰세요','Write a reply','Escriba una respuesta')) || '').trim().slice(0, 500); if (!tx || !FB) return; var me = meName(), now = Date.now(), u = {};
     u = base(d, id); u['rep/m' + now + Math.floor(Math.random() * 900 + 100)] = { by:me, text:tx, at:now };
@@ -172,10 +183,11 @@
   document.addEventListener('keydown', function(e){ if (ED && e.key === 'Escape') edClose(); });
 
   document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-ed],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
+    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-memo],[data-ed],[data-ans],[data-rm],[data-ord],[data-pic],[data-cat],[data-add],[data-q],[data-u]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
     if (g('go')) { SEL = g('go'); list(); $('tkOv').scrollTop = 0; try { history.pushState({ tk:1 }, ''); } catch(e){} seen(SEL); }
     else if (g('bk')) { if (history.state && history.state.tk) history.back(); else { SEL = ''; list(); } }
     else if (g('rep')) reply(d, id);
+    else if (g('memo')) memo(d, id);
     else if (b.hasAttribute('data-ans')) answer(d, id, g('ans'));
     else if (g('ed')) edit(d, id);
     else if (g('rm')) cancel(d, id);

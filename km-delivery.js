@@ -64,7 +64,7 @@
   // 각 매장: 도착했으면 실제 시각, 아니면 예상. 출발 전이면 eta 없음.
   function plan(trip, now){
     trip = trip || {}; var STOPS = routeOf(trip), lv = trip.leave || {}, ar = trip.arrive || {}, late = +trip.late || 0;
-    var t = lv.OUT ? lv.OUT.at : 0, next = lv.OUT ? null : { kind:'leave', stop:'OUT' }, prev = 'OUT';
+    var t = lv.OUT ? lv.OUT.at : 0, next = lv.OUT ? null : { kind:'leave', stop:'OUT' }, prev = 'OUT', lost = false;
     var stops = STOPS.map(function(s, i){
       var r = { id:s, arrived: ar[s] ? ar[s].at : 0, left: lv[s] ? lv[s].at : 0, eta:0, driving:false };
       if (r.arrived){ t = r.arrived; }
@@ -73,6 +73,9 @@
         var dm = legMin(prev, s); r.driving = !!lv[prev]; r.eta = t + dm * MIN;
         var gp = trip.pos, from = PLACES[prev];                                    // 차 위치가 있으면 남은 거리로 (직접 고친 시간이 우선)
         if (r.driving && !late && gp && now - gp.at < 10 * MIN && gp.at > lv[prev].at) r.eta = gp.at + Math.min(dm * 2, dm * km(gp, PLACES[s]) / km(from, PLACES[s])) * MIN;
+        // 예상 시간이 10분 넘게 지났는데 차 위치도 끊겼으면 '곧 도착'이 아니라 모르는 것 (2026-12-26)
+        if (r.driving && r.eta + late * MIN < now - 10 * MIN && !(gp && now - gp.at < 10 * MIN)) lost = true;
+        r.lost = lost;
         if (r.driving) r.eta = Math.max(r.eta + late * MIN, now);                     // 이미 지났으면 '곧 도착'
         t = r.eta;
       }

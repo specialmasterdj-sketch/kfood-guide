@@ -58,7 +58,7 @@
     return collect(M, all, Object.assign({}, ORD[M], ORDERS), ROUTE_ROUNDS, ROUTE_ITEMS, KMDelivery.dayKey);
   }
   function state(x){
-    if (x.k === 'd') return x.st === 'pick' ? ['p', '✅ ' + L3('픽업','Picked up','Recogido')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', x.ord ? '🛒 ' + L3('오더했음','Ordered','Pedido hecho') : '🛒 ' + L3('오더 필요','Need to order','Hay que pedir')] : x.rm && x.day < FIRST ? ['', ''] : ['', '⏳ ' + L3('답 기다림','Waiting for answer','Esperando respuesta')];
+    if (x.k === 'd') return x.st === 'pick' ? ['p', '✅ ' + L3('완료','Done','Listo')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', x.ord ? '🛒 ' + L3('오더했음','Ordered','Pedido hecho') : '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda')] : x.rm && x.day < FIRST ? ['', ''] : ['', '⏳ ' + L3('답 기다림','Waiting for answer','Esperando respuesta')];
     if (x.k === 'o') return x.st === 'sent' ? ['p', '📤 ' + t('fSent')] : x.st === 'prepared' ? ['p', '👨‍🍳 ' + t('fPrep')] : x.st === 'inprogress' ? ['', '👀 ' + t('fProg')] : ['', '🛒 ' + t('fReq')];
     return x.st === 'received' ? ['p', '✅ ' + L3('받았음','Received','Recibido')] : x.st === 'cancelled' ? ['n', '✕ ' + L3('취소됨','Cancelled','Cancelado')] : ['', routeStageTxt(x.st)];
   }
