@@ -248,7 +248,7 @@
     }
     .km-navbackdrop.show { display: block; }
     @media (max-width: 760px) {
-      body { margin-left: 0 !important; padding-top: 60px !important; }
+      body { margin-left: 0 !important; padding-top: calc(env(safe-area-inset-top, 0px) + 60px) !important; }
       .km-navside { transform: translateX(-100%); transition: transform .25s ease; box-shadow: 2px 0 18px rgba(0,0,0,.25); z-index: 2147483646; }
       .km-navside.open { transform: translateX(0); }
       .km-navtoggle { display: flex; align-items: center; justify-content: center; }
@@ -309,7 +309,8 @@
       ? `<a class="km-backbtn" href="./apps.html" onclick="event.preventDefault();if(history.length>1)history.back();else location.href='./apps.html'">${backLbl}</a>`
       : '';
     const homeTitle = pickLbl({ ko:'첫 화면으로', en:'Go to home', es:'Ir al inicio' });
-    let html = `<a class="km-brand" href="./tasks.html" title="${homeTitle}" aria-label="${pickLbl({ ko:'김치마트', en:'Kimchi Mart', es:'Kimchi Mart' })}"><img class="km-brand-logo" data-km-home="1" src="./pwa-assets/kimchi-text-logo.png?v=2" alt="KIMCHI"><span class="km-brand-home">🏠 ${pickLbl({ ko:'첫 화면', en:'Home', es:'Inicio' })}</span></a>${backHtml}`;
+    const refreshHtml = `<a class="km-backbtn" href="#" data-km-refresh="1">🔄 ${pickLbl({ ko:'새로고침', en:'Refresh', es:'Actualizar' })}</a>`;
+    let html = `<a class="km-brand" href="./tasks.html" title="${homeTitle}" aria-label="${pickLbl({ ko:'김치마트', en:'Kimchi Mart', es:'Kimchi Mart' })}"><img class="km-brand-logo" data-km-home="1" src="./pwa-assets/kimchi-text-logo.png?v=2" alt="KIMCHI"><span class="km-brand-home">🏠 ${pickLbl({ ko:'첫 화면', en:'Home', es:'Inicio' })}</span></a>${backHtml}${refreshHtml}`;
     for (let i = 0; i < visible.length; i++) {
       const it = visible[i];
       if (it.sec) {
@@ -338,6 +339,7 @@
       html += `<a href="${it.href}"${tgt}${hl}${clsAttr}${badgeAttr}${logoutAttr}><span class="ic">${it.ic}</span><span class="lbl">${pickLbl(it.lbl)}</span></a>`;
     }
     aside.innerHTML = html;
+    aside.querySelectorAll('a[data-km-refresh]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); hardRefresh(); }));
     // 🚪 로그아웃 — 확인 후 기기 신원까지 삭제하고 완전 로그아웃으로 이동
     aside.querySelectorAll('a[data-km-logout]').forEach(a => {
       a.addEventListener('click', (e) => {
@@ -369,6 +371,93 @@
       });
     });
   }
+  // 🔄 2026-12-27 사장님 "아이폰 사용자들이 refresh 가 안 돼" — 홈 화면에 설치한 아이폰 앱에는 새로고침 단추도,
+  //   당겨서 새로고침도 없다(안드로이드는 있다). ① 맨 위에서 아래로 당기기 ② 왼쪽 메뉴 '🔄 새로고침'.
+  //   location.reload() 는 느린 망에서 sw.js 가 0.8초 뒤 옛 저장본을 주므로, 새 화면을 먼저 받아 저장본을 바꾼 뒤 연다.
+  let refreshing = false, pill = null;
+  function showPill(text, y){
+    if (!pill) {
+      pill = document.createElement('div');
+      pill.id = 'kmPull';
+      pill.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:2147483647;background:#1a5c3a;color:#fff;padding:9px 16px;border-radius:22px;font-size:14px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.3);pointer-events:none;white-space:nowrap';
+      document.body.appendChild(pill);
+    }
+    pill.textContent = text;
+    pill.style.display = 'block';
+    pill.style.opacity = y == null ? 1 : Math.min(1, y / 90);
+  }
+  function hidePill(){ if (pill) pill.style.display = 'none'; }
+  async function hardRefresh(){
+    if (refreshing) return;
+    const drafts = [...document.querySelectorAll('textarea')].some(x => x.value && x.offsetParent);
+    if (drafts && !confirm(pickLbl({ ko:'쓰던 글이 지워질 수 있습니다. 새로고침할까요?', en:'Text you are typing may be lost. Refresh?', es:'Puede perder el texto que escribe. ¿Actualizar?' }))) return;
+    refreshing = true;
+    showPill(pickLbl({ ko:'🔄 새로고침 중…', en:'🔄 Refreshing…', es:'🔄 Actualizando…' }));
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const q = new URLSearchParams(location.search);
+      q.set('bust', Date.now());
+      const next = location.pathname + '?' + q;
+      const res = await fetch(next, { cache:'no-store', signal: ctl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const body = await res.blob();
+      if (window.caches) {
+        try {
+          const keep = { headers: { 'Content-Type': 'text/html; charset=utf-8' } };
+          for (const k of await caches.keys()) {
+            if (k.indexOf('kmtools-v') !== 0) continue;
+            const c = await caches.open(k);
+            for (const r of await c.keys()) {   // 예전 새로고침이 남긴 같은 화면 저장본 정리
+              const u = new URL(r.url);
+              if (u.pathname === location.pathname && u.searchParams.has('bust')) await c.delete(r);
+            }
+            await c.put(location.pathname, new Response(body, keep));
+            await c.put(next, new Response(body, keep));
+          }
+        } catch (_) {}
+      }
+      try { if (typeof window.__kmSaveResumeState === 'function') window.__kmSaveResumeState(); } catch (_) {}
+      location.replace(next + location.hash);
+    } catch (_) {
+      refreshing = false;
+      showPill(pickLbl({ ko:'📶 인터넷 연결을 확인해 주세요', en:'📶 Check your internet connection', es:'📶 Revise su conexión a internet' }));
+      setTimeout(() => { if (!refreshing) hidePill(); }, 3000);
+    } finally { clearTimeout(timer); }
+  }
+  window.kmHardRefresh = hardRefresh;
+
+  // 당겨서 새로고침 — 아이폰 '설치한 앱'에서만. 화면이 맨 위일 때만, 팝업·안쪽 스크롤 칸에서는 안 한다.
+  if (navigator.standalone === true) {
+    const PULL = 90;
+    let x0 = 0, y0 = null, dy = 0;
+    const inner = el => {
+      for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        if (s.position === 'fixed') return true;
+        if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1) return true;
+      }
+      return false;
+    };
+    const top = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+    document.addEventListener('touchstart', e => {
+      y0 = null; dy = 0;
+      if (refreshing || e.touches.length !== 1 || !top() || inner(e.target)) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      if (e.touches.length !== 1 || dy < -5 || Math.abs(e.touches[0].clientX - x0) > Math.max(40, dy)) { y0 = null; dy = 0; hidePill(); return; }
+      if (dy > 25) showPill(dy >= PULL ? pickLbl({ ko:'↑ 놓으면 새로고침', en:'↑ Release to refresh', es:'↑ Suelte para actualizar' }) : pickLbl({ ko:'↓ 당겨서 새로고침', en:'↓ Pull to refresh', es:'↓ Tire para actualizar' }), dy);
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+      const go = y0 !== null && dy >= PULL;
+      y0 = null; dy = 0;
+      if (go) hardRefresh(); else if (!refreshing) hidePill();
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => { y0 = null; dy = 0; if (!refreshing) hidePill(); }, { passive: true });
+  }
+
   renderInner();
 
   const toggle = document.createElement('button');
