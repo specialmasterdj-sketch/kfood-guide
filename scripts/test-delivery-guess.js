@@ -1,0 +1,6 @@
+// 📷 글만 올라온 요청에 사진 붙이기: 확실할 때만 (2026-12-26 사장님)
+const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),R=path.join(__dirname,'..');const c={window:{}};vm.createContext(c);vm.runInContext(fs.readFileSync(R+'/km-truck-guess.js','utf8'),c);
+const j=f=>JSON.parse(fs.readFileSync(R+'/'+f,'utf8')),cats=j('km-truck-items.json'),full=j('km-truck-all.json'),f=n=>c.window.KMGuess.find(n,cats,full);
+for(const [n,re] of [['Las olas necesita fresh ginger',/^ginger/i],['Las olas necesita enoky mushrooms',/enoki/i],['Mayonannaise',/mayonnaise/i],['Las olas need kimchi from Hollywood',/^kimchi small/i],['Ground pork',/ground pork/i],['eggs',/^eggs/i],['Seaweed salad',/seaweed salad/i]]){const r=f(n);assert(r&&re.test(r.n),n+' → '+(r&&r.n));assert(fs.existsSync(R+'/planogram-std/img/'+r.img+'.jpg'),'사진 파일 있음 '+n)}
+for(const n of ['Flat cabbage','bbq boom chicken powder','SOJU (ANY BRAND)','Tofu','milk','Water bottle','Turtle chips','Fresh beef ribeye/galbi combo','Pork belly 6cm cut','Lays chip any kinds','','See photo'])assert.equal(f(n),null,'애매하면 글만: '+n);
+const d=full.filter(x=>x[1]&&!fs.existsSync(R+'/planogram-std/img/'+x[1]+'.jpg'));assert.equal(d.length,0,'없는 사진 '+d.length);console.log('ok guess');

@@ -34,7 +34,7 @@
   function editPatch(x, v, me, now){
     var it = String(v.item || '').trim().slice(0, 120), q = +v.qty || 0, un = v.unit || 'EA', nn = it !== x.item && it !== x.ko; if (!it || (!nn && q === (+x.qty || 0) && un === (x.unit || 'EA'))) return null;
     var p = { qty:q, unit:un, ed:{ by:me, at:now, was:((nn ? x.item : '') + (+x.qty > 0 ? ' x' + x.qty + (x.unit && x.unit !== 'EA' ? ' ' + x.unit : '') : '')).trim() }, seenBy:null, seenAt:null };
-    if (nn) { p.item = it; p.ko = null; } if (x.st && same(x.by, me)) p.st = p.ansBy = p.ansAt = p.ord = null; return p;
+    if (nn) { p.item = it; p.ko = null; if (x.gok) p.img = p.gok = null; if (x.gno) p.gno = null; } if (x.st && same(x.by, me)) p.st = p.ansBy = p.ansAt = p.ord = null; return p;
   }
   // 🛒 '자체 오더 필요' 알림을 받는 지점별 오더 책임자 (2026-12-26 사장님 "각 지점의 오더 책임자들에게"). 사장님이 정하신 오더 담당 명단, 노광호는 12/22 지시로 제외
   var LEADS = { 'MIAMI':['Ana Palacio','HAN'], 'HOLLYWOOD':['B.H.K','h.kim','Shreya Shrestha','Mirna Montoya'], 'PEMBROKE PINES':['Steve Hong','Darleny Parra'], 'CORAL SPRINGS':['Micaela Vargas','Brandon Amaguana'], 'LAS OLAS':['DANIEL BANOS','MARLEN MEDINA'] };
@@ -46,7 +46,7 @@
         out.push({ to:w, branch:b, text:'🛒 ' + b + ': please order ' + (it.length > 1 ? 'these ' + it.length + ' items' : 'this') + ' for your store.\n' + it.map(function(x){ return '• ' + (x.item === 'See photo' ? 'See photo (from ' + x.by + ')' : x.item) + x.q; }).join('\n').slice(0, 1500) }); }); });
     return out; }
   function soKey(b){ return String(b).replace(/ /g, '_'); }
-  function soRec(x, day, now){ var r = { day:day, item:x.item, qty:+x.qty || 0, unit:x.unit || 'EA', branch:x.branch, by:x.by || '', at:x.at || now, sentAt:now }; ['ko','img','u','pc'].forEach(function(k){ if (x[k]) r[k] = x[k]; }); return r; }
+  function soRec(x, day, now){ var r = { day:day, item:x.item, qty:+x.qty || 0, unit:x.unit || 'EA', branch:x.branch, by:x.by || '', at:x.at || now, sentAt:now }; ['ko','img','u','pc','gno'].forEach(function(k){ if (x[k]) r[k] = x[k]; }); return r; }
   // 한 지점: 아직 오더 안 한 것(새것 먼저) + 3일 안에 오더한 것
   function soList(all, b, now){ var v = (all || {})[soKey(b)] || {}, a = Object.keys(v).map(function(k){ return Object.assign({}, v[k], { id:k }); }); return { wait:a.filter(function(x){ return !x.done; }).sort(function(p, q){ return q.sentAt - p.sentAt; }), done:a.filter(function(x){ return x.done && now - x.done.at < 3 * 864e5; }).sort(function(p, q){ return q.done.at - p.done.at; }) }; }
   window.KMTruck = { soKey:soKey, soRec:soRec, soList:soList, LEADS:LEADS, isLead:isLead, orderMsgs:orderMsgs, same:same, editPatch:editPatch, count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
@@ -93,7 +93,16 @@
   //    직접 찍은 사진은 200px 작은 것(t)만 목록에 있어 흐리다 → 화면에 보이는 카드만 큰 사진(dispatchPhotos)을 받아 바꾼다
   var HI = {}, EYE = window.IntersectionObserver ? new IntersectionObserver(function(l){ l.forEach(function(e){ if (!e.isIntersecting) return; EYE.unobserve(e.target); var id = e.target.getAttribute('data-hi'); if (HI[id] || !FB) return; HI[id] = 1;
     FB.get(FB.ref(FB.db, 'dispatchPhotos/' + id)).then(function(v){ v = v.val() || {}; var k = Object.keys(v)[0], u = k && v[k]; if (u && u.url) u = u.url; if (typeof u !== 'string' || !/^(https:|data:image\/)/.test(u)) return; HI[id] = u; document.querySelectorAll('img[data-hi]').forEach(function(m){ if (m.getAttribute('data-hi') === id) m.src = u; }); }).catch(function(){ delete HI[id]; }); }); }, { rootMargin:'200px' }) : null;
-  function big(x, a, eb){ var p = pic(x, 'tkp'), own = !x.img && (x.t || x.u || x.pc);
+  // 📷 글만 올라온 요청: 우리 상품 사진이 확실히 있으면 붙이고 "이 사진이 맞나요? OK / NO" (2026-12-26 사장님). OK = img+gok 저장, NO = gno(글만)
+  var GL = false;
+  function guess(x){ if (!window.KMGuess || x.img || x.t || x.u || x.pc || x.gno || !x.item || /^See photo/.test(x.item)) return null; if (!FULL) { if (!GL) { GL = true; loadAll(function(){ list(); cart(); askWho(); }); } return null; } return KMGuess.find(x.item, CATS, FULL); }
+  function askBox(ok, no){ return '<div class="tkgq"><b>📷 ' + L3('이 사진이 맞나요?','Is this the right photo?','¿Es esta la foto correcta?') + '</b><span><button type="button" class="p" ' + ok + '>OK</button><button type="button" ' + no + '>' + L3('NO (글만)','NO (text only)','NO (solo texto)') + '</button></span></div>'; }
+  // 채팅으로 왔거나 답하지 않고 보낸 요청: 사장님·배송 담당 화면이 올린 사람에게 앱 알림으로 한 번만 묻는다 (1:1 채팅은 보내지 않는다)
+  function askWho(){ if (!isDrv() || !OK || !FB || !FULL) return; var cur = truckDay(), by = {}, now = Date.now(), u = {};
+    [KMDelivery.dayKey(now), cur].forEach(function(d){ live(ALL[d]).forEach(function(x){ if (x.gqa || same(x.by, meName()) || !guess(x) || u['daily/' + d + '/' + x.id + '/gqa']) return; var m = Object.assign(base(d, x.id), { gqa:now }); Object.keys(m).forEach(function(k){ u['daily/' + d + '/' + x.id + '/' + k] = m[k]; }); (by[x.by] = by[x.by] || []).push(x); }); });
+    if (!Object.keys(u).length) return;
+    FB.update(FB.ref(FB.db, 'dispatch/lasolas'), u).then(function(){ return Promise.all(Object.keys(by).map(function(n){ var l = by[n], v = {}; v['p' + now] = { from:'Store Delivery', text:'📷 Is this the right photo for ' + l.map(function(x){ return x.item; }).join(', ').slice(0, 200) + '? Tap OK or NO.', ts:now, url:link(l[0]) }; return FB.update(FB.ref(FB.db, 'inventory/notify/' + KMDelivery.norm(n)), v); })); }).catch(function(e){ console.warn('[photo ask]', e && e.message); }); }
+  function big(x, a, eb){ var gm = guess(x); if (gm) x = Object.assign({}, x, { img:gm.img }); var p = pic(x, 'tkp'), own = !x.img && (x.t || x.u || x.pc);
     if (/^<span/.test(p) && !x.img && x.pc) p = '<img class="tkp" data-hi="' + esc(x.id) + '" alt="" src="' + (HI[x.id] && HI[x.id] !== 1 ? esc(HI[x.id]) : 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=') + '">';
     else if (/^<span/.test(p) && !x.img) p = '<span class="tkp tx">' + nm(x) + '</span>';                       // 사진이 없으면 이름을 크게
     else if (x.t && x.pc) p = p.replace('<img ', '<img data-hi="' + esc(x.id) + '" ').replace(/src="[^"]*"/, function(s){ return HI[x.id] && HI[x.id] !== 1 ? 'src="' + esc(HI[x.id]) + '"' : s; });
@@ -101,8 +110,8 @@
   function eye(){ if (EYE) document.querySelectorAll('img[data-hi]').forEach(function(m){ var h = HI[m.getAttribute('data-hi')]; if (!h) EYE.observe(m); }); }
   function row(x, d, drv, me){
     var s = x.st === 'pick' ? ['p', '✅ ' + L3('완료','Done','Listo')] : x.st === 'none' ? ['n', '❌ ' + L3('없음','Not available','No hay')] : x.st === 'order' ? ['o', '🛒 ' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda')] : null;
-    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬 ' + L3('채팅','Chat','Chat') + '</button>' + (drv ? '<button class="r" data-memo="1"' + a + '>📝 ' + L3('메모','Memo','Nota') + '</button>' : ''), mine = same(x.by, me), eb = mine || drv ? '<button class="pe" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
-    return '<div class="tkr ' + (s ? s[0] : '') + '">' + big(x, a, eb) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div>' + (x.memo && x.memo.text ? '<div class="tkm mm">📝 ' + esc(x.memo.text) + '<br><small>' + esc(x.memo.by) + '</small></div>' : '') +
+    var a = ' data-d="' + d + '" data-id="' + esc(x.id) + '"', rb = '<button class="r" data-rep="1"' + a + '>💬 ' + L3('채팅','Chat','Chat') + '</button>' + (drv ? '<button class="r" data-memo="1"' + a + '>📝 ' + L3('메모','Memo','Nota') + '</button>' : ''), mine = same(x.by, me), gm = guess(x), eb = mine || drv ? '<button class="pe" data-ed="1"' + a + ' aria-label="' + L3('고치기·취소','Edit or cancel','Editar o cancelar') + '">✏️</button>' : '';
+    return '<div class="tkr ' + (s ? s[0] : '') + '">' + big(x, a, eb) + '<div class="tkn"><b' + (x.item === 'See photo' ? ' class="sp"' : '') + '>' + nm(x) + '</b>' + nme(x) + '<small>' + esc(x.by) + ' · ' + fmtTime(x.at) + (x.rm ? ' · ' + esc(ROOMS[x.rm] || '') : '') + (x.seenBy && !x.st ? ' · 👀 ' + esc(x.seenBy) + L3(' 확인',' saw it',' lo vio') : '') + (x.ed ? '<br>✏️ ' + fmtTime(x.ed.at) + ' ' + L3('고침','changed','cambiado') + (x.ed.was ? ' (' + L3('전: ','was: ','antes: ') + esc(x.ed.was) + ')' : '') : '') + '</small></div>' + (!gm ? '' : mine || drv ? askBox('data-gok="1"' + a, 'data-gno="1"' + a) : '<div class="tkgq"><small>📷 ' + L3('사진은 아직 확인 전','Photo not confirmed yet','Foto sin confirmar') + '</small></div>') + (x.memo && x.memo.text ? '<div class="tkm mm">📝 ' + esc(x.memo.text) + '<br><small>' + esc(x.memo.by) + '</small></div>' : '') +
       Object.keys(x.rep || {}).sort().map(function(k){ var r = x.rep[k]; return '<div class="tkm"><small>' + esc(r.by) + ' · ' + fmtTime(r.at) + '</small><br>' + esc(r.text) + en(r.text) + '</div>'; }).join('') +
       (s ? '<div class="tka"><span class="tks ' + s[0] + '">' + s[1] + '</span>' + (drv ? '<button data-ans=""' + a + '>↩</button>' : '') + '</div><div class="tka s">' + rb + '</div>'
          : drv ? '<div class="tka"><button class="p" data-ans="pick"' + a + '><i>✅</i>' + L3('완료','Done','Listo') + '</button><button class="n" data-ans="none"' + a + '><i>❌</i>' + L3('없음','None','No hay') + '</button><button class="o" data-ans="order"' + a + '><i>🛒</i>' + L3('자체 오더 필요','Order it yourself','Pídalo su tienda') + '</button></div><div class="tka s">' + rb + '</div>'
@@ -160,14 +169,15 @@
     } else { var c = (CATS || []).filter(function(c){ return c.id === CAT; })[0]; if (c) h = c.items.map(tile).join(''); }
     $('tkGrid').innerHTML = h;
   }
+  function cartAsk(c, i){ var g = c.own ? guess(c) : null; return g ? '<div class="tkga"><img src="./planogram-std/img/' + g.img + '.jpg" alt="">' + askBox('data-cok="' + i + '"', 'data-cno="' + i + '"') + '</div>' : ''; }
   function cart(){
-    $('tkCart').innerHTML = CART.map(function(c, i){ return '<div class="tkr">' + pic(c, 'tkp') + '<div class="tkn">' + (c.own ? '<input class="tki" data-nm="' + i + '" value="' + esc(c.item) + '" placeholder="' + L3('이름 (선택)','Name (optional)','Nombre (opcional)') + '">' : '<b>' + nm(c) + '</b>') + '</div><button class="tkx" data-del="' + i + '" aria-label="' + L3('빼기','Remove','Quitar') + '">✕</button><div class="tkqr"><b>' + L3('몇 개?','How many?','¿Cuántos?') + '</b><div class="tkc"><button data-q="-1" data-i="' + i + '">−</button><input inputmode="decimal" data-qv="' + i + '" value="' + esc(c.qty) + '" placeholder="?"><button data-q="1" data-i="' + i + '">+</button></div>' + units(c.unit, 'data-u="' + i + '"') + '</div></div>'; }).join('');
+    $('tkCart').innerHTML = CART.map(function(c, i){ return '<div class="tkr">' + pic(c, 'tkp') + '<div class="tkn">' + (c.own ? '<input class="tki" data-nm="' + i + '" value="' + esc(c.item) + '" placeholder="' + L3('이름 (선택)','Name (optional)','Nombre (opcional)') + '">' : '<b>' + nm(c) + '</b>') + '<div data-gs="' + i + '">' + cartAsk(c, i) + '</div></div><button class="tkx" data-del="' + i + '" aria-label="' + L3('빼기','Remove','Quitar') + '">✕</button><div class="tkqr"><b>' + L3('몇 개?','How many?','¿Cuántos?') + '</b><div class="tkc"><button data-q="-1" data-i="' + i + '">−</button><input inputmode="decimal" data-qv="' + i + '" value="' + esc(c.qty) + '" placeholder="?"><button data-q="1" data-i="' + i + '">+</button></div>' + units(c.unit, 'data-u="' + i + '"') + '</div></div>'; }).join('');
     var b = $('tkSend'); b.style.display = CART.length ? '' : 'none'; b.disabled = BUSY; b.textContent = BUSY ? '…' : '🚚 ' + L3(CART.length + '개 요청 보내기','Send ' + CART.length + (CART.length > 1 ? ' items' : ' item'),'Enviar ' + CART.length); mark(); keep();
   }
   // 아직 안 고른 칸은 주황 테두리, 보내기를 눌렀는데 비어 있으면 빨간 테두리
   function mark(){ var left = 0, rows = $('tkCart').children; CART.forEach(function(c, i){ var r = rows[i]; if (!r) return; if (noQty(c) || noUnit(c)) left++; r.classList.toggle('mq', noQty(c)); r.classList.toggle('mu', noUnit(c)); });
     var b = $('tkSend'); if (!BUSY && CART.length) { b.classList.toggle('wait', !!left); if (left) b.textContent = L3('수량과 낱개·박스를 고르세요 (' + left + '개 남음)','Choose quantity and EA or BOX (' + left + ' left)','Elija cantidad y UNIDAD o CAJA (faltan ' + left + ')'); else b.textContent = '🚚 ' + L3(CART.length + '개 요청 보내기','Send ' + CART.length + (CART.length > 1 ? ' items' : ' item'),'Enviar ' + CART.length); } }
-  function loadAll(cb){ if (typeof cb === 'function') loadAll.cb = cb; if (loadAll.on) return; loadAll.on = true; fetch('./km-truck-all.json?v=1').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(j){ FULL = j; }, function(){ FULL = []; loadAll.on = false; }).then(function(){ grid(); if (loadAll.cb) loadAll.cb(); }); }
+  function loadAll(cb){ if (typeof cb === 'function') loadAll.cb = cb; if (loadAll.on) return; loadAll.on = true; fetch('./km-truck-all.json?v=2').then(function(r){ if (!r.ok) throw 0; return r.json(); }).then(function(j){ FULL = j; }, function(){ FULL = []; loadAll.on = false; }).then(function(){ grid(); if (loadAll.cb) loadAll.cb(); }); }
   function add(x){ var f = null; CART.forEach(function(c){ if (c.item === x[0] && c.img === x[2] && !c.own) f = c; }); if (f) f.qty = (+f.qty || 1) + 1; else CART.push({ item:x[0], ko:x[1] || '', img:x[2] || '', qty:'', unit:'', q2:1 }); $('tkFind').value = ''; grid(); cart(); }
   function send(){
     if (BUSY) return; var q = $('tkFind').value.trim(), l = CART[CART.length - 1];
@@ -178,9 +188,11 @@
     CART.forEach(function(c){ if (!String(c.item || '').trim()) c.item = 'See photo'; });
     for (var mi = 0; mi < CART.length; mi++) if (noQty(CART[mi]) || noUnit(CART[mi])) { cart(); $('tkCart').classList.add('try'); var mr = $('tkCart').children[mi]; if (mr) mr.scrollIntoView({ block:'center' });
       alert(noQty(CART[mi]) ? L3('몇 개가 필요한지 적어 주세요.','Please enter how many you need.','Escriba cuántos necesita.') : L3('낱개인지 박스인지 골라 주세요.','Please choose EA (single pieces) or BOX.','Elija UNIDAD o CAJA.')); return; }
+    if (!FULL && CART.some(function(c){ return c.own && !c.t && !c.gno; })) { loadAll(send); return; }   // 상품 목록을 다 받은 뒤 사진을 묻는다 (못 받으면 글만 보냄)
+    for (mi = 0; mi < CART.length; mi++) if (CART[mi].own && guess(CART[mi])) { cart(); var ga = $('tkCart').children[mi]; if (ga) ga.scrollIntoView({ block:'center' }); alert(L3('사진이 맞는지 OK 또는 NO 를 눌러 주세요.','Is the photo right? Please tap OK or NO.','¿La foto es correcta? Toque OK o NO.')); return; }
     $('tkCart').classList.remove('try');
     BUSY = true; cart(); var day = truckDay(), now = Date.now(), u = {}, big = [], sent = CART.slice();
-    sent.forEach(function(c, i){ var id = 'd' + now + String(100 + i) + Math.floor(Math.random() * 900 + 100), r = { item:String(c.item).trim().slice(0, 120), qty:+c.qty || 0, unit:c.unit, branch:BR, by:meName(), byBranch:meBranch(), at:now + i }; if (c.ko) r.ko = c.ko; if (c.img) r.img = c.img; if (c.t) { r.t = c.t; r.pc = 1; big.push([id, BIG[c.k] || c.t]); } u[id] = r; });
+    sent.forEach(function(c, i){ var id = 'd' + now + String(100 + i) + Math.floor(Math.random() * 900 + 100), r = { item:String(c.item).trim().slice(0, 120), qty:+c.qty || 0, unit:c.unit, branch:BR, by:meName(), byBranch:meBranch(), at:now + i }; if (c.ko) r.ko = c.ko; if (c.img) r.img = c.img; if (c.gok) r.gok = 1; if (c.gno) r.gno = 1; if (c.t) { r.t = c.t; r.pc = 1; big.push([id, BIG[c.k] || c.t]); } u[id] = r; });
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/daily/' + day), u).then(function(){
       CART = []; BUSY = false; $('tkFind').value = ''; CAT = ''; keep(); syncBig(); form(); if (boss()) $('tkForm').open = false;
       big.forEach(function(b){ pushPhoto(b[0], b[1], 'order').catch(function(e){ console.warn('[truck photo]', e); }); });
@@ -239,12 +251,14 @@
   document.addEventListener('keydown', function(e){ if (ED && e.key === 'Escape') edClose(); });
 
   document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-memo],[data-ed],[data-ans],[data-rm],[data-ord],[data-so],[data-pic],[data-cat],[data-add],[data-q],[data-u],[data-del]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
+    var b = e.target.closest && e.target.closest('[data-go],[data-bk],[data-rep],[data-memo],[data-ed],[data-ans],[data-rm],[data-ord],[data-so],[data-pic],[data-cat],[data-add],[data-q],[data-u],[data-del],[data-gok],[data-gno],[data-cok],[data-cno]'); if (!b) return; var g = function(k){ return b.getAttribute('data-' + k); }, d = g('d'), id = g('id'), i;
     if (g('go')) { SEL = g('go'); list(); $('tkOv').scrollTop = 0; try { history.pushState({ tk:1 }, ''); } catch(e){} seen(SEL); }
     else if (g('bk')) { if (history.state && history.state.tk) history.back(); else { SEL = ''; list(); } }
     else if (g('rep')) reply(d, id);
     else if (g('memo')) memo(d, id);
     else if (b.hasAttribute('data-ans')) answer(d, id, g('ans'));
+    else if (g('gok') || g('gno')) { var gx = (ALL[d] || {})[id], gg = gx && guess(gx); if (!gg) return; var gp = g('gok') ? { img:gg.img, gok:1 } : { gno:1 }, gs = (SO[soKey(gx.branch)] || {})[id]; wr(d, Object.assign({}, gx, { id:id }), gp, gs ? Object.assign({}, gs, gp) : undefined).catch(function(e){ alert('❌ ' + (e.message || e)); }); }
+    else if (g('cok') || g('cno')) { i = +(g('cok') || g('cno')); var gc = CART[i], cg = gc && guess(gc); if (cg && g('cok')) { gc.img = cg.img; gc.gok = 1; } else if (gc) gc.gno = 1; cart(); }
     else if (g('ed')) edit(d, id);
     else if (g('rm')) cancel(d, id);
     else if (g('so')) { SOB = g('so'); soDraw(); }
@@ -260,7 +274,7 @@
   $('tkBr').addEventListener('change', function(){ BR = this.value; });
   $('tkSend').addEventListener('click', send); $('tkGo').addEventListener('click', send); $('tkFind').addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } }); $('tkCam').addEventListener('click', function(){ $('tkFile').click(); });
   $('tkCart').addEventListener('input', function(e){ var q = e.target.getAttribute('data-qv'); if (q != null && CART[q]) { CART[q].qty = +String(e.target.value).replace(',', '.') || ''; mark(); } });
-  $('tkCart').addEventListener('change', function(e){ var q = e.target.getAttribute('data-qv'), n = e.target.getAttribute('data-nm'); if (q != null && CART[q]) CART[q].qty = String(e.target.value).trim() === '' ? '' : +String(e.target.value).replace(',', '.') || 0; if (n != null && CART[n]) CART[n].item = e.target.value; keep(); });
+  $('tkCart').addEventListener('change', function(e){ var q = e.target.getAttribute('data-qv'), n = e.target.getAttribute('data-nm'); if (q != null && CART[q]) CART[q].qty = String(e.target.value).trim() === '' ? '' : +String(e.target.value).replace(',', '.') || 0; if (n != null && CART[n]) { var cn = CART[n]; if (cn.item !== e.target.value) { cn.item = e.target.value; if (cn.gok) { cn.img = ''; cn.gok = 0; } cn.gno = 0; } var gs = $('tkCart').querySelector('[data-gs="' + n + '"]'); if (gs) gs.innerHTML = cartAsk(cn, n); } keep(); });
   $('tkFile').addEventListener('change', function(e){ var f = e.target.files && e.target.files[0]; if (!f) return; busy(true, t('compressing')); var k = 'k' + Date.now();
     Promise.all([compress(f, 200, .55), compress(f, 1100, .6)]).then(function(r){ BIG[k] = r[1]; keepBig(k, r[1]); CART.push({ k:k, own:1, item:$('tkFind').value.trim(), t:r[0], img:'', qty:'', unit:'', q2:1 }); $('tkFind').value = ''; busy(false); grid(); cart(); var n = $('tkCart').querySelector('[data-nm="' + (CART.length - 1) + '"]'); if (n) n.focus(); }).catch(function(){ busy(false); alert(L3('사진을 읽지 못했습니다.','Could not read the photo.','No se pudo leer la foto.')); }); e.target.value = ''; });
 
@@ -277,7 +291,7 @@
   window.truckTalk = function(){ mix(); if (OK) list(); };
   window.truckRender = function(){ form(); list(); };
   window.subscribeTruck = function(){ if (!FB || OFF) return;
-    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); soTidy(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
+    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); soTidy(); askWho(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
     FB.onValue(FB.ref(FB.db, 'dispatch/lasolas/selfOrder'), function(s){ SO = s.val() || {}; SOK = true; soDraw(); soTidy(); }, function(e){ console.warn('[self order]', e && e.message); });
     Object.keys(ROOMS).forEach(function(r){ FB.onValue(FB.query(FB.ref(FB.db, 'chat/messages/' + r), FB.orderByKey(), FB.limitToLast(40)), function(s){ ROOMS_NOW[r] = roomPosts(r, s.val()); truckTalk(); }, function(e){ console.warn('[truck room]', r, e && e.message); }); }); };
   fetch('./km-truck-items.json?v=2').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
