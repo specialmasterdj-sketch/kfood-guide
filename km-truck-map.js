@@ -47,16 +47,13 @@
   window.truckJoin = function(){ if (!FB || Date.now() - (truckJoin.at || 0) < 5000) return; truckJoin.at = Date.now(); var id = 'c' + Date.now(); CARS.push({ id:id, name:meName(), route:KMDelivery.freeRoute(CARS, Date.now()) }); truckGps(true, id); };
   window.truckGpsOn = function(){ try { localStorage.setItem(KEY, '1'); } catch(e){} };
   function px(p, z){ var n = 256 * Math.pow(2, z), s = Math.sin(p.lat * Math.PI / 180); return { x:(p.lng + 180) / 360 * n, y:(.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; }
-  // ⏱ 지도 위 도착 시간 (2026-12-26 사장님 "시간도 지도상에, 실시간으로, 타임워치같이"): 예상 시각 + 1초마다 줄어드는 남은 시간
-  function left(ms){ var s = Math.round(ms / 1000), m = Math.floor(s / 60); return s < 30 ? L3('곧 도착','arriving','llegando') : m < 60 ? m + ':' + ('0' + s % 60).slice(-2) : Math.floor(m / 60) + 'h ' + ('0' + m % 60).slice(-2) + 'm'; }
+  // 지도 위에는 도착 예정 시간만 (2026-12-27 사장님 "시간이 이상해. 예상 도착 시간만 필요해": 남은 시간 21:29 가 시각처럼 보였다)
   function when(k, V, now){
     var best = null, ar = 0; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
-    if (!best) return ar ? '<small>✅ ' + clock(ar) + '</small>' : '';
+    if (!best) return ar ? '<small>✅</small>' : '';
     if (best.s.lost) return '<small>' + L3('위치 꺼짐','location off','sin ubicación') + '</small>';
-    var tick = best.v.p.next && best.v.p.next.kind === 'arrive';   // 매장에서 내리는 중이면 아직 출발 전이라 초는 세지 않는다
-    return '<small>' + clock(best.s.eta) + '</small><em' + (tick ? ' data-cd="' + best.s.eta + '"' : '') + '>' + left(best.s.eta - now) + '</em>';
+    return '<em>' + clock(best.s.eta) + '</em>';
   }
-  setInterval(function(){ if (document.hidden) return; var n = Date.now(); document.querySelectorAll('#truckMap [data-cd]').forEach(function(e){ e.textContent = left(+e.getAttribute('data-cd') - n); }); }, 1000);
   function draw(){
     var el = $('truckMap'); if (!el || !$('secTrip').open) return;
     var drv = isDrv(), S = KMDelivery.PLACES, mine = active(), now = Date.now(), many = CARS.length > 1;
