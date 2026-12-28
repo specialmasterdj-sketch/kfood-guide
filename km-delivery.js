@@ -118,6 +118,7 @@
   function norm(s){ return String(s || '').trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_가-힣]/g, '').toUpperCase(); }
   function canDrive(m){ m = m || me(); var n = String(m.name || '').replace(/\s+/g, '').toUpperCase(), r = String(m.role || '').trim().toUpperCase();
     return /^(OWNER|EXECUTIVE)$/.test(r) || n === 'KWANGHONOH' || n === '노광호' || (isHub(m.branch || '') && /MANAGER|SUPERVISOR|ASST|GERENTE|매니저|점장/.test(r)); }
+  function isDriver(){ return norm(me().name) === norm(DRIVER); }   // 배송 전담 기사 폰 (tasks.html 맨 위의 이름과 같게)
   function put(path, method, body){ return fetch(DB + '/' + path + '.json', { method:method, headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) }).then(function(r){ if (!r.ok) throw new Error(r.status); return r; }); }
   function msg(text, meta){ var m = me(), ts = Date.now(); return { id:'m' + ts + Math.floor(Math.random() * 900), v:{ sender:m.name, senderBranch:m.branch || '', senderRole:m.role || '', isManager:!!m.isManager, color:'#1b5e20', text:text, ts:ts, photos:[], files:[], meta:meta || {} } }; }
   function dmRoom(name){ return 'dm__' + [norm(name), norm(OWNER)].sort().join('__'); }
@@ -143,5 +144,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, isDriver:isDriver, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();
