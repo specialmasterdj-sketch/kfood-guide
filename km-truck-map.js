@@ -12,7 +12,7 @@
   function sync(){ if (active() && FB) start(); else stop(); }
   function start(){
     if (W != null || !navigator.geolocation) return;
-    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); try { localStorage.setItem('km.driver.blocked', '1'); } catch(x){} stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:10000, timeout:30000 });
+    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); try { localStorage.setItem('km.driver.blocked', '1'); } catch(x){} stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:2000, timeout:30000 });
     lock();
   }
   function stop(){ if (W != null) { navigator.geolocation.clearWatch(W); W = null; } if (LOCK) { try { LOCK.release(); } catch(e){} LOCK = null; } }
@@ -26,7 +26,9 @@
     // 🧭 가는 방향에 맞춰 동선 자동 조정. 매장에 도착·출발할 때마다 기준 자리를 새로 잡는다
     var leg = my.id + Object.keys(my.leave || {}).length + '/' + Object.keys(my.arrive || {}).length + KMDelivery.routeOf(my).join();
     if (!BASE || BASE.leg !== leg) BASE = { leg:leg, lat:me.lat, lng:me.lng };
-    var nr = !a && c.accuracy <= 100 ? KMDelivery.autoRoute(my, BASE, me, CARS, now, !(c.speed > 7)) : null;
+    var fix = KMDelivery.isDriver(), fx = fix && !a && c.accuracy <= 100 && now - STEP > 15000 ? KMDelivery.fixedStep(my, me, now, !(c.speed > 7), meName()) : null;
+    if (fx) { STEP = now; Object.assign(u, fx); u.late = null; LAST = null; }
+    var nr = !fix && !a && c.accuracy <= 100 ? KMDelivery.autoRoute(my, BASE, me, CARS, now, !(c.speed > 7)) : null;
     if (nr) { u.route = nr; u.late = null; LAST = null; BASE = null; }
     if (!a && LAST && now - LAST.at < 60000 && (now - LAST.at < 15000 || KMDelivery.km(LAST, me) < .08)) return;
     u.pos = a && a.stop === 'BACK' ? null : { lat:me.lat, lng:me.lng, at:now, by:meName() }; LAST = { lat:me.lat, lng:me.lng, at:now, car:my.id };
@@ -54,8 +56,8 @@
   function px(p, z){ var n = 256 * Math.pow(2, z), s = Math.sin(p.lat * Math.PI / 180); return { x:(p.lng + 180) / 360 * n, y:(.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; }
   // 지도 위에는 도착 예정 시간만 (2026-12-27 사장님 "시간이 이상해. 예상 도착 시간만 필요해": 남은 시간 21:29 가 시각처럼 보였다)
   function when(k, V, now){
-    var best = null, ar = 0; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
-    if (!best) return ar ? '<small>✅</small>' : '';
+    var best = null, ar = 0, sk = false; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.skip) sk = true; else if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
+    if (!best) return ar ? '<small>✅</small>' : sk ? '<small>' + L3('기록 없음','no record','sin registro') + '</small>' : '';
     if (best.s.lost) return '<small>' + L3('위치 꺼짐','location off','sin ubicación') + '</small>';
     return '<em>' + clock(best.s.eta) + '</em>';
   }

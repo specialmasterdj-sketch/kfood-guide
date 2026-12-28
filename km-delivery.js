@@ -47,7 +47,7 @@
   // 기록 고치기 (2026-12-22 사장님 "시간이 안 고쳐져"): 지난 시각이면 그대로, 앞으로의 시각이면 '아직 안 함' + 예상 도착으로
   function orderOf(trip){ var o = ['leave/OUT']; routeOf(trip).forEach(function(s){ o.push('arrive/' + s); if (s !== 'BACK') o.push('leave/' + s); }); return o; }
   function clearFrom(trip, key){ var ORDER = orderOf(trip), u = { late:null }, i = ORDER.indexOf(key); if (i < 0) return null; ORDER.slice(i).forEach(function(k){ var p = k.split('/'); if (((trip || {})[p[0]] || {})[p[1]]) u[k] = null; }); return u; }
-  function setTime(trip, key, at, now, by){ var p = key.split('/'), u = {}, t; if (!at) return null; if (at <= now + MIN) { u[key + '/at'] = at; return u; } if (key === 'leave/OUT') return null;
+  function setTime(trip, key, at, now, by){ var p = key.split('/'), u = {}, t; if (!at) return null; if (at <= now + MIN) { u[key + '/at'] = at; var o = ((trip || {})[p[0]] || {})[p[1]] || {}; if (o.est) u[key + '/est'] = null; if (o.skip) u[key + '/skip'] = null; return u; } if (key === 'leave/OUT') return null;
     u = clearFrom(trip, key); if (p[0] === 'arrive') { t = JSON.parse(JSON.stringify(trip)); Object.keys(u).forEach(function(k){ var q = k.split('/'); if (q[1]) delete t[q[0]][q[1]]; }); t.late = 0; var n = plan(t, now).next; if (n && n.kind === 'arrive' && n.stop === p[1]) Object.assign(u, etaPatch(t, (at - now) / MIN, now, by)); } return u; }
   // 🧭 위치로 동선 자동 조정 (2026-12-25 사장님 "위치를 켜면 자동으로 지도 루트가 조정되어야"): 다음 매장에서 멀어지고 다른 매장에 가까워지면 그 매장을 먼저로
   //    base = 이 구간을 시작한 자리. 다른 차가 이미 들렀거나 지금 가고 있는 매장은 고르지 않는다. 바꿀 것이 없으면 null
@@ -60,6 +60,16 @@
     if (!to) return null; var done = r.filter(function(s){ return ar[s]; }), rest = r.filter(function(s){ return !ar[s] && s !== to; });
     return done.concat([to], rest).join(',');
   }
+  // 🔒 전담 기사는 순서 고정: 라스올라스 → 할리우드 → 펨브록 → 코럴스프링 → 라스올라스 (2026-12-28 사장님). 저절로 바꾸지 않는다
+  //    위치를 늦게 켜서 앞 매장 기록이 없으면 순서를 바꾸는 대신 그 매장을 '기록 없음'(skip)으로 두고 이어 간다. 나중에 들르면 도착으로 채운다
+  function fixedStep(my, me, now, slow, by){
+    var n = plan(my, now).next, r = routeOf(my), ar = my.arrive || {}, lv = my.leave || {}, u = {}, s; if (!slow || !n || n.stop === 'OUT') return null;
+    s = r.filter(function(x){ return x !== 'BACK' && km(me, PLACES[x]) < .2; })[0]; if (!s) return null; var ok = { at:now, by:by, gps:true };
+    if (ar[s]) { if (!ar[s].skip) return null; u['arrive/' + s] = ok; u['leave/' + s] = ok; return u; }
+    if (r.indexOf(s) <= r.indexOf(n.stop)) return null;
+    r.slice(0, r.indexOf(s)).forEach(function(x){ if (!ar[x]) u['arrive/' + x] = { at:now - 2000, by:by, skip:1 }; if (!lv[x]) u['leave/' + x] = ar[x] ? { at:now - 1000, by:by, gps:true } : { at:now - 1000, by:by, skip:1 }; });
+    u['arrive/' + s] = ok; return u;
+  }
   // 두 번째 운전자가 위치만 켰을 때의 첫 동선: 아직 아무도 안 들렀고 다른 차가 지금 가는 곳이 아닌 매장
   function freeRoute(all, now){ var t = {}; (all || []).forEach(function(c){ Object.keys(c.arrive || {}).forEach(function(s){ t[s] = 1; }); var q = plan(c, now); if (q.started && !q.done && q.next.kind === 'arrive') t[q.next.stop] = 1; }); var r = STOPS.filter(function(s){ return s === 'BACK' || !t[s]; }); return (r.length > 1 ? r : STOPS).join(','); }
   function dayKey(now){ return new Date(now).toLocaleDateString('en-CA', { timeZone:'America/New_York' }); }
@@ -68,7 +78,7 @@
     trip = trip || {}; var STOPS = routeOf(trip), lv = trip.leave || {}, ar = trip.arrive || {}, late = +trip.late || 0;
     var t = lv.OUT ? lv.OUT.at : 0, next = lv.OUT ? null : { kind:'leave', stop:'OUT' }, prev = 'OUT', lost = false;
     var stops = STOPS.map(function(s, i){
-      var r = { id:s, arrived: ar[s] ? ar[s].at : 0, left: lv[s] ? lv[s].at : 0, eta:0, driving:false };
+      var r = { id:s, arrived: ar[s] ? ar[s].at : 0, left: lv[s] ? lv[s].at : 0, eta:0, driving:false }; if ((ar[s] || {}).est) r.est = 1; if ((ar[s] || {}).skip) r.skip = 1;
       if (r.arrived){ t = r.arrived; }
       else if (t){
         if (prev !== 'OUT' && !lv[prev] && ar[prev]) t = Math.max(t, now);          // 아직 앞 매장에 있음
@@ -146,5 +156,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { nav:nav, autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, isDriver:isDriver, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { fixedStep:fixedStep, nav:nav, autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, isDriver:isDriver, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();

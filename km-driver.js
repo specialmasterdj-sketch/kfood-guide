@@ -15,18 +15,18 @@
   function go(){ var c = mine(); if (c) truckGps(true, c.id); else truckJoin(); }
   function unwatch(){ if (W != null) { navigator.geolocation.clearWatch(W); W = null; } if (LK) { try { LK.release(); } catch(e){} LK = null; } }
   function lock(){ if (W != null && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function(l){ LK = l; }, function(){}); }
-  // 현재 위치는 15초마다, 지나온 길은 80m 움직일 때마다 한 점
+  // 현재 위치는 5초마다 (2026-12-28 사장님 "움직이는 대로 실시간으로"), 지나온 길은 80m 움직일 때마다 한 점
   function publish(g){ var a = g.coords, now = Date.now(), at = { lat:+a.latitude.toFixed(5), lng:+a.longitude.toFixed(5) }, u = {}; if (!FB || !ready() || a.accuracy > 150) return;
     if (a.accuracy <= 100 && (!TR || K.km(TR, at) >= .08)) { TR = at; u['track/' + now] = at.lat + ',' + at.lng; }
-    if (SENT && now - SENT < 15000 && !u['track/' + now]) return; SENT = now; u.pos = { lat:at.lat, lng:at.lng, at:now, by:meName() };
+    if (SENT && now - SENT < 5000 && !u['track/' + now]) return; SENT = now; u.pos = { lat:at.lat, lng:at.lng, at:now, by:meName() };
     FB.update(FB.ref(FB.db, 'dispatch/lasolas/driver/' + K.dayKey(now)), u).catch(function(e){ SENT = null; console.warn('[driver pos]', e && e.message); }); }
   function watch(){
     if (W != null || !navigator.geolocation) return;
     W = navigator.geolocation.watchPosition(function(g){ seen(g); step({ lat:g.coords.latitude, lng:g.coords.longitude }, g.coords.accuracy); draw(); }, function(e){
-      if (e.code === 1) { set(RKEY, ''); unwatch(); set(BKEY, '1'); } draw(); }, { enableHighAccuracy:true, maximumAge:10000, timeout:30000 }); lock();
+      if (e.code === 1) { set(RKEY, ''); unwatch(); set(BKEY, '1'); } draw(); }, { enableHighAccuracy:true, maximumAge:2000, timeout:30000 }); lock();
   }
   // 아이폰은 한 번 막으면 다시 묻지 않는다 → 푸는 순서를 그대로 보여 준다 (화면을 다시 열어도 남는다)
-  function blocked(){ return get(BKEY) ? L3('위치가 막혀 있습니다.\n1. 아이폰 설정 → 개인정보 보호 및 보안 → 위치 서비스 켜기\n2. 같은 화면에서 Safari 웹사이트 → 앱을 사용하는 동안\n3. 돌아와서 위의 버튼 누르기 → 허용','Location is blocked.\n1. iPhone Settings → Privacy & Security → Location Services → On\n2. Same screen: Safari Websites → While Using the App\n3. Come back, tap the button above → Allow','La ubicación está bloqueada.\n1. Ajustes del iPhone → Privacidad y seguridad → Localización → Activar\n2. En la misma pantalla: Sitios web de Safari → Al usar la app\n3. Vuelve aquí, toca el botón de arriba → Permitir') : ''; }
+  function blocked(){ return get(BKEY) ? L3('위치가 막혀 있습니다.\n1. 아이폰 설정 → 개인정보 보호 및 보안 → 위치 서비스 켜기\n2. 같은 화면에서 Safari 웹사이트 → 앱을 사용하는 동안\n3. 돌아와서 위의 버튼 누르기 → 허용','Location is blocked.\n1. iPhone Settings → Privacy & Security → Location Services → On\n2. Same screen: Safari Websites → While Using the App\n3. Come back, tap the button above → Allow','La ubicación está bloqueada.\n1. Configuración del iPhone → Privacidad y seguridad → Localización → Activar\n2. En la misma pantalla: Sitios web de Safari → Al usar la app\n3. Vuelve aquí, toca el botón de arriba → Permitir') : ''; }
   // 📲 아이폰은 자동 설치가 없다. 사파리로 열었을 때만 순서를 보여 준다
   function install(){ return window.KMInstall && KMInstall.need() ? '<div class="ins"><b>📲 ' + L3('바탕화면에 넣기','Put the app on your home screen','Pon la app en tu pantalla de inicio') + '</b>' + KMInstall.steps(L3) + '</div>' : ''; }
   // 📍 누르면 폰이 준 실제 위치를 받아서 '확인됨 · 어디 근처 · 몇 시' 로 보여 준다 (2026-12-28 사장님 "누르면 위치가 확인되어야 해")
