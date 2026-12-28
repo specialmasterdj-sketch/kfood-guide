@@ -159,6 +159,7 @@
     $('tkTitle').textContent = '➕ ' + L3('필요한 물건 요청','Request items','Pedir artículos');
     $('tkBr').innerHTML = '<option value="">' + L3('지점 선택','Choose store','Elija tienda') + '</option>' + SHOPS.map(function(b){ return '<option' + (b === BR ? ' selected' : '') + '>' + b + '</option>'; }).join('');
     $('tkCats').innerHTML = (CATS || []).map(function(c){ return '<button data-cat="' + c.id + '" class="' + (c.id === CAT ? 'on' : '') + '"><b>' + c.ic + '</b>' + esc(L3.apply(null, c.n)) + '</button>'; }).join('');
+    $('tkShot').textContent = '📷 ' + L3('바로 사진 찍기','Take a photo','Tomar foto'); $('tkCam').title = L3('사진첩에서 고르기','Choose from gallery','Elegir de la galería'); $('tkCam').setAttribute('aria-label', $('tkCam').title);
     $('tkFind').placeholder = L3('무엇이 필요한가요?','What do you need?','¿Qué necesita?'); $('tkGo').textContent = L3('보내기','Send','Enviar');
     grid(); cart();
   }
@@ -177,6 +178,7 @@
   function cartAsk(c, i){ var g = c.own ? guess(c) : null; return g ? '<div class="tkga"><img src="./planogram-std/img/' + g.img + '.jpg" alt="">' + askBox('data-cok="' + i + '"', 'data-cno="' + i + '"') + '</div>' : ''; }
   function cart(){
     $('tkCart').innerHTML = CART.map(function(c, i){ return '<div class="tkr">' + pic(c, 'tkp') + '<div class="tkn">' + (c.own ? '<input class="tki" data-nm="' + i + '" value="' + esc(c.item) + '" placeholder="' + L3('이름 (선택)','Name (optional)','Nombre (opcional)') + '">' : '<b>' + nm(c) + '</b>') + '<div data-gs="' + i + '">' + cartAsk(c, i) + '</div></div><button class="tkx" data-del="' + i + '" aria-label="' + L3('빼기','Remove','Quitar') + '">✕</button><div class="tkqr"><b>' + L3('몇 개?','How many?','¿Cuántos?') + '</b><div class="tkc"><button data-q="-1" data-i="' + i + '">−</button><input inputmode="decimal" data-qv="' + i + '" value="' + esc(c.qty) + '" placeholder="?"><button data-q="1" data-i="' + i + '">+</button></div>' + units(c.unit, 'data-u="' + i + '"') + '</div></div>'; }).join('');
+    var mo = $('tkMore'); mo.style.display = CART.some(function(c){ return c.t; }) ? '' : 'none'; mo.textContent = '📷 ' + L3('하나 더 찍기','Take another photo','Tomar otra foto');
     var b = $('tkSend'); b.style.display = CART.length ? '' : 'none'; b.disabled = BUSY; b.textContent = BUSY ? '…' : '🚚 ' + L3(CART.length + '개 요청 보내기','Send ' + CART.length + (CART.length > 1 ? ' items' : ' item'),'Enviar ' + CART.length); mark(); keep();
   }
   // 아직 안 고른 칸은 주황 테두리, 보내기를 눌렀는데 비어 있으면 빨간 테두리
@@ -281,11 +283,13 @@
   });
   $('tkFind').addEventListener('input', grid); $('tkFind').addEventListener('focus', loadAll);
   $('tkBr').addEventListener('change', function(){ BR = this.value; });
-  $('tkSend').addEventListener('click', send); $('tkGo').addEventListener('click', send); $('tkFind').addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } }); $('tkCam').addEventListener('click', function(){ $('tkFile').click(); });
+  $('tkSend').addEventListener('click', send); $('tkGo').addEventListener('click', send); $('tkFind').addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } }); $('tkCam').addEventListener('click', function(){ $('tkFile').click(); }); [$('tkShot'), $('tkMore')].forEach(function(b){ b.addEventListener('click', function(){ $('tkShotFile').click(); }); });
   $('tkCart').addEventListener('input', function(e){ var q = e.target.getAttribute('data-qv'); if (q != null && CART[q]) { CART[q].qty = +String(e.target.value).replace(',', '.') || ''; mark(); } });
   $('tkCart').addEventListener('change', function(e){ var q = e.target.getAttribute('data-qv'), n = e.target.getAttribute('data-nm'); if (q != null && CART[q]) CART[q].qty = String(e.target.value).trim() === '' ? '' : +String(e.target.value).replace(',', '.') || 0; if (n != null && CART[n]) { var cn = CART[n]; if (cn.item !== e.target.value) { cn.item = e.target.value; if (cn.gok) { cn.img = ''; cn.gok = 0; } cn.gno = 0; } var gs = $('tkCart').querySelector('[data-gs="' + n + '"]'); if (gs) gs.innerHTML = cartAsk(cn, n); } keep(); });
-  $('tkFile').addEventListener('change', function(e){ var f = e.target.files && e.target.files[0]; if (!f) return; busy(true, t('compressing')); var k = 'k' + Date.now();
-    Promise.all([compress(f, 200, .55), compress(f, 1100, .6)]).then(function(r){ BIG[k] = r[1]; keepBig(k, r[1]); CART.push({ k:k, own:1, item:$('tkFind').value.trim(), t:r[0], img:'', qty:'', unit:'', q2:1 }); $('tkFind').value = ''; busy(false); grid(); cart(); var n = $('tkCart').querySelector('[data-nm="' + (CART.length - 1) + '"]'); if (n) n.focus(); }).catch(function(){ busy(false); alert(L3('사진을 읽지 못했습니다.','Could not read the photo.','No se pudo leer la foto.')); }); e.target.value = ''; });
+  // 📷 바로 찍기 = 카메라가 바로 열린다 (2026-12-28 사장님). 🖼 = 사진첩. 찍은 뒤에는 수량 칸이 보이게 하고 자판은 띄우지 않는다
+  function took(e){ var shot = e.target.id === 'tkShotFile', f = e.target.files && e.target.files[0]; if (!f) return; busy(true, t('compressing')); var k = 'k' + Date.now();
+    Promise.all([compress(f, 200, .55), compress(f, 1100, .6)]).then(function(r){ BIG[k] = r[1]; keepBig(k, r[1]); CART.push({ k:k, own:1, item:$('tkFind').value.trim(), t:r[0], img:'', qty:'', unit:'', q2:1 }); $('tkFind').value = ''; busy(false); grid(); cart(); var n = $('tkCart').querySelector('[data-nm="' + (CART.length - 1) + '"]'); if (n && shot) n.closest('.tkr').scrollIntoView({ block:'center' }); else if (n) n.focus(); }).catch(function(){ busy(false); alert(L3('사진을 읽지 못했습니다.','Could not read the photo.','No se pudo leer la foto.')); }); e.target.value = ''; }
+  $('tkFile').addEventListener('change', took); $('tkShotFile').addEventListener('change', took);
 
   window.printTruck = function(){
     var days = showDays(ALL, Date.now()), h = '';
