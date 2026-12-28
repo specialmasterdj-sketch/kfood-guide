@@ -30,7 +30,14 @@
   // 📲 아이폰은 자동 설치가 없다. 사파리로 열었을 때만 순서를 보여 준다
   function install(){ var ua = navigator.userAgent || ''; if (!/iPhone|iPad/.test(ua) || navigator.standalone === true) return '';
     if (/CriOS|FxiOS|EdgiOS|GSA|FBAN|FBAV|Instagram/.test(ua)) return '<div class="ins"><b>📲 ' + L3('바탕화면에 넣으려면 Safari 로 이 주소를 여세요','To add the app, open this page in Safari','Para instalar la app, abre esta página en Safari') + '</b></div>';
-    return '<div class="ins"><b>📲 ' + L3('바탕화면에 넣기','Put the app on your home screen','Pon la app en tu pantalla de inicio') + '</b><ol><li>' + L3('화면 맨 아래 가운데 네모+화살표(⬆️) 누르기','Tap the square with the arrow (⬆️) at the bottom of Safari','Toca el cuadro con la flecha (⬆️) abajo en Safari') + '</li><li>' + L3('나온 목록을 <b>위로 밀어</b> 내려가서 「홈 화면에 추가」','<b>Scroll down</b> the list and tap "Add to Home Screen"','<b>Baja</b> en la lista y toca "Agregar a inicio"') + '</li><li>' + L3('오른쪽 위 「추가」','Tap "Add" at the top right','Toca "Agregar" arriba a la derecha') + '</li><li>' + L3('새 아이콘으로 열고 한 번 더 로그인','Open it from the new icon and sign in one more time','Ábrela desde el icono nuevo y entra una vez más') + '</li></ol></div>'; }
+    // 메뉴 이름은 앱 언어가 아니라 그 아이폰의 언어로 적는다 (앱은 영어, 폰은 스페인어일 수 있다)
+    var pl = String(navigator.language || 'en').slice(0, 2), M = pl === 'es' ? ['Agregar a inicio','Editar acciones','Agregar'] : pl === 'ko' ? ['홈 화면에 추가','동작 편집','추가'] : ['Add to Home Screen','Edit Actions','Add'], q = function(i){ return '<b>“' + M[i] + '”</b>'; };
+    return '<div class="ins"><b>📲 ' + L3('바탕화면에 넣기','Put the app on your home screen','Pon la app en tu pantalla de inicio') + '</b><ol><li>' +
+      L3('화면 맨 아래 가운데 <b>네모+화살표</b> 누르기 (안 보이면 맨 아래 주소를 한 번 누르면 나옵니다)','Tap the <b>square with the arrow</b> at the bottom middle (not there? Tap the web address at the bottom first)','Toca el <b>cuadro con la flecha</b> abajo en el centro (¿no está? Toca primero la dirección de abajo)') + '</li><li>' +
+      L3('나온 창을 <b>위로 밀어 올리고</b> ' + q(0),'<b>Swipe the menu up</b> and tap ' + q(0),'<b>Desliza el menú hacia arriba</b> y toca ' + q(0)) + '</li><li>' +
+      L3('목록에 없으면 맨 아래 ' + q(1) + ' → ' + q(0) + ' 옆 초록 ＋','Not in the list? Go to the very bottom: ' + q(1) + ' → green ＋ next to ' + q(0),'¿No está? Hasta abajo: ' + q(1) + ' → ＋ verde junto a ' + q(0)) + '</li><li>' +
+      L3('오른쪽 위 ' + q(2),'Tap ' + q(2) + ' at the top right','Toca ' + q(2) + ' arriba a la derecha') + '</li><li>' +
+      L3('새 아이콘으로 열고 한 번만 더 로그인','Open the new icon and sign in one last time','Abre el icono nuevo y entra una última vez') + '</li></ol></div>'; }
   // 📍 누르면 폰이 준 실제 위치를 받아서 '확인됨 · 어디 근처 · 몇 시' 로 보여 준다 (2026-12-28 사장님 "누르면 위치가 확인되어야 해")
   function seen(g){ NOTE = ''; ASK = 0; set(BKEY, ''); SEEN = { lat:g.coords.latitude, lng:g.coords.longitude, at:Date.now() }; publish(g); }
   function check(){ ASK = Date.now(); navigator.geolocation.getCurrentPosition(function(g){ seen(g); step(SEEN, g.coords.accuracy); draw(); }, function(e){ ASK = 0;
