@@ -7,7 +7,7 @@ const mk=(o={})=>{ const ls={'chat.me':JSON.stringify({name:o.name||drv,role:'SU
  const c={window:{},document:{visibilityState:'visible',addEventListener(){},getElementById:()=>st.box},localStorage:store(ls),sessionStorage:store({}),navigator:{userAgent:o.ua||'',language:o.pl||'en',standalone:!!o.app,geolocation:{getCurrentPosition:(ok,er)=>{st.one=[ok,er]},watchPosition:f=>{st.w=f;return 1},clearWatch(){st.w=null}}},setInterval(){},setTimeout(){},console,Date,Math,JSON,Promise,
   L3:(k,e)=>e,esc:s=>s,stopNm:s=>s,clock:()=>'10:41',meName:()=>o.name||drv,CARS:o.cars||[{id:'a'}],TRIP_DAY:'x',FB:{ref:(d,p)=>p,update:(p,u)=>{st.pub.push([p,u]);return Promise.resolve()}},truckGps:(v,id)=>st.calls.push(['gps',v,id]),truckJoin:()=>st.calls.push(['join'])};
  c.isMine=x=>!!x.driver&&x.driver.by===c.meName(); c.myCar=()=>c.CARS.filter(c.isMine)[0]||null;
- vm.createContext(c); vm.runInContext(rd('km-delivery.js'),c); c.KMDelivery=c.window.KMDelivery; vm.runInContext(rd('km-driver.js'),c); st.ls=ls; st.K=c.KMDelivery; st.d=c.window.KMDriver; return st; };
+ vm.createContext(c); vm.runInContext(rd('km-delivery.js'),c); c.KMDelivery=c.window.KMDelivery; c.document.readyState='loading'; vm.runInContext(rd('km-iphone-install.js'),c); c.KMInstall=c.window.KMInstall; vm.runInContext(rd('km-driver.js'),c); st.ls=ls; st.K=c.KMDelivery; st.d=c.window.KMDriver; return st; };
 let s=mk(); assert(/Turn on my location/.test(s.box.innerHTML)&&!s.w,'누르기 전에는 위치를 안 읽음');
 s=mk({name:'Ana R.'}); assert.equal(s.box.innerHTML,'','다른 직원에게는 안 보임');
 s=mk({ls:{'km.driver.ready':DAY}}); assert(/Leave Las Olas/.test(s.box.innerHTML)&&s.w);
@@ -26,5 +26,5 @@ s.w(G(26.0501,-80.2)); assert.equal(s.pub.length,1,'거의 안 움직이면 바�
 s.click('off'); assert(!s.w&&/Turn on my location/.test(s.box.innerHTML),'끄면 멈춤');
 s=mk({ls:{'km.driver.ready':'2020-01-01'}}); assert(!s.w&&/Turn on my location/.test(s.box.innerHTML));
 // 📲 설치 안내: 사파리로 연 아이폰에만, 메뉴 이름은 폰 언어로
-const IP='Mozilla/5.0 (iPhone; CPU iPhone OS 17_6) Version/17.6 Mobile Safari'; assert(/Agregar a inicio/.test(mk({ua:IP,pl:'es-US'}).box.innerHTML)); assert(/Add to Home Screen/.test(mk({ua:IP}).box.innerHTML)); assert(!/home screen/.test(mk({ua:IP,app:1}).box.innerHTML)); assert(!/home screen/.test(mk().box.innerHTML)); assert(/in Safari/.test(mk({ua:IP+' CriOS/130'}).box.innerHTML));
+const IP='Mozilla/5.0 (iPhone; CPU iPhone OS 17_6) Version/17.6 Mobile Safari'; assert(/Agregar a inicio/.test(mk({ua:IP,pl:'es-US'}).box.innerHTML)); assert(/Add to Home Screen/.test(mk({ua:IP}).box.innerHTML)); assert(!/home screen/.test(mk({ua:IP,app:1}).box.innerHTML)); assert(!/home screen/.test(mk().box.innerHTML)); assert(/<b>Safari<\/b>/.test(mk({ua:IP+' CriOS/130'}).box.innerHTML));
 console.log('🎉 전부 통과');
