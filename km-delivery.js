@@ -32,6 +32,8 @@
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
 
   // 구글 지도 좌표
+  // 🧭 길 안내: 아이폰은 지도 앱을 바로 연다. 구글 지도 웹 주소는 바탕화면 앱 위를 덮은 채 남아서, 앱을 열면 지도가 나왔다 (2026-12-28 사장님)
+  function nav(p){ return /iPhone|iPad/.test((typeof navigator !== 'undefined' && navigator.userAgent) || '') ? 'href="maps://?daddr=' + p.lat + ',' + p.lng + '&dirflg=d"' : 'target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lng + '"'; }
   var PLACES = { OUT:{ lat:26.12802, lng:-80.15027 }, HOLLYWOOD:{ lat:26.03303, lng:-80.15097 }, PEMBROKE_PINES:{ lat:26.00657, lng:-80.29670 }, CORAL_SPRINGS:{ lat:26.26379, lng:-80.24930 } }; PLACES.BACK = PLACES.OUT;
   function km(a, b){ var r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; }
   // 위치로 자동 기록: 다음 매장 200m 안 = 도착, 있던 매장에서 400m 밖 = 출발 (도착을 누른 지 5분도 안 됐는데 8km 넘게 떨어져 있으면 잘못 누른 것이라 출발로 적지 않는다)
@@ -144,5 +146,5 @@
       put('chat/rooms/' + ROOM, 'PATCH', { lastMsg:x.v.text.slice(0, 40), lastTs:x.v.ts, lastSender:m.name }).catch(function(){});
     });
   }
-  window.KMDelivery = { autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, isDriver:isDriver, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
+  window.KMDelivery = { nav:nav, autoRoute:autoRoute, freeRoute:freeRoute, cars:cars, routeOf:routeOf, norm:norm, PLACES:PLACES, km:km, autoStep:autoStep, etaPatch:etaPatch, atTime:atTime, clearFrom:clearFrom, setTime:setTime, STOPS:STOPS, DRIVE:DRIVE, UNLOAD:UNLOAD, ROOM:ROOM, dayKey:dayKey, plan:plan, lastStep:lastStep, loadPatch:loadPatch, unloadPatch:unloadPatch, canDrive:canDrive, isDriver:isDriver, alertOwner:alertOwner, dm:dm, isTalk:isTalk, say:say, dmRoom:dmRoom };
 })();

@@ -27,4 +27,6 @@ s.click('off'); assert(!s.w&&/Turn on my location/.test(s.box.innerHTML),'끄면
 s=mk({ls:{'km.driver.ready':'2020-01-01'}}); assert(!s.w&&/Turn on my location/.test(s.box.innerHTML));
 // 📲 설치 안내: 사파리로 연 아이폰에만, 메뉴 이름은 폰 언어로
 const IP='Mozilla/5.0 (iPhone; CPU iPhone OS 17_6) Version/17.6 Mobile Safari'; assert(/Agregar a inicio/.test(mk({ua:IP,pl:'es-US'}).box.innerHTML)); assert(/Add to Home Screen/.test(mk({ua:IP}).box.innerHTML)); assert(!/home screen/.test(mk({ua:IP,app:1}).box.innerHTML)); assert(!/home screen/.test(mk().box.innerHTML)); assert(/<b>Safari<\/b>/.test(mk({ua:IP+' CriOS/130'}).box.innerHTML));
+// 🧭 길 안내: 아이폰은 지도 앱, 그 밖은 구글 지도
+const T={'km.truck.gps':'1'}, CR=()=>[{id:'a',driver:{name:drv,by:drv},leave:{OUT:{at:Date.now()}}}]; const ih=mk({ua:IP,app:1,ls:{...T},cars:CR()}).box.innerHTML; assert(/href="maps:\/\/\?daddr=26\.03303,-80\.15097&dirflg=d"/.test(ih)&&!/google\.com/.test(ih)); assert(/google\.com\/maps/.test(mk({ls:{...T},cars:CR()}).box.innerHTML));
 console.log('🎉 전부 통과');
