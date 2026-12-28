@@ -28,7 +28,7 @@
   function cars(db, day){ db = db || {}; var more = db.cars || {}, list = [Object.assign({}, db, { id:'a' })].concat(Object.keys(more).sort().filter(function(k){ return more[k] && !more[k].del; }).map(function(k){ return Object.assign({}, more[k], { id:k }); }));
     return PRESET[day] ? byPerson(list, PRESET[day]) : list; }
   var UNLOAD = 20;                                                      // 매장마다 내리는 시간(가정)
-  var MIN = 60000, OWNER = 'DJ', ROOM = 'dispatch_log';
+  var MIN = 60000, OWNER = 'DJ', DRIVER = 'Gerardo Rufiles', ROOM = 'dispatch_log';
   var DB = 'https://kimchi-mart-order-default-rtdb.firebaseio.com';
 
   // 구글 지도 좌표
@@ -121,8 +121,8 @@
   function put(path, method, body){ return fetch(DB + '/' + path + '.json', { method:method, headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) }).then(function(r){ if (!r.ok) throw new Error(r.status); return r; }); }
   function msg(text, meta){ var m = me(), ts = Date.now(); return { id:'m' + ts + Math.floor(Math.random() * 900), v:{ sender:m.name, senderBranch:m.branch || '', senderRole:m.role || '', isManager:!!m.isManager, color:'#1b5e20', text:text, ts:ts, photos:[], files:[], meta:meta || {} } }; }
   function dmRoom(name){ return 'dm__' + [norm(name), norm(OWNER)].sort().join('__'); }
-  // 사장님께 바로 한 줄. 성공하면 true
-  function alertOwner(text){ return dm(OWNER, text, 'delivery_need'); }
+  // 사장님과 배송 전담(2026-12-28 "이제는 제라도가 전담이야")께 한 줄씩. 담당이 바뀌면 DRIVER 만 고친다
+  function alertOwner(text){ return Promise.all([OWNER, DRIVER].map(function(n){ return dm(n, text, 'delivery_need'); })).then(function(r){ return r[0] && r[1]; }); }
   // 🔔 답 알림 (2026-12-22 사장님 "답을 하면 글을 올린 사람에게 알림이 가도록"): 1:1 방은 채팅 화면이 열려 있을 때만 울린다
   //    → inventory/notify/{받는 이름}/{id} 에도 적으면 fb-auth-fetch.js 가 그 사람이 보는 어느 화면에서든 띄운다
   function notify(to, text, x, url){ return put('inventory/notify/' + norm(to) + '/' + x.id, 'PUT', { from:x.v.sender, text:text.slice(0, 300), ts:x.v.ts, url:url || '' }); }
