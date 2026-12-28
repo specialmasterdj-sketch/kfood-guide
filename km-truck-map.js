@@ -12,14 +12,14 @@
   function sync(){ if (active() && FB) start(); else stop(); }
   function start(){
     if (W != null || !navigator.geolocation) return;
-    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:10000, timeout:30000 });
+    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); try { localStorage.setItem('km.driver.blocked', '1'); } catch(x){} stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:10000, timeout:30000 });
     lock();
   }
   function stop(){ if (W != null) { navigator.geolocation.clearWatch(W); W = null; } if (LOCK) { try { LOCK.release(); } catch(e){} LOCK = null; } }
   function lock(){ if (W != null && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function(l){ LOCK = l; }, function(){}); }
   document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') { sync(); lock(); } });
   function got(g){
-    ERR = ''; var c = g.coords, me = { lat:+c.latitude.toFixed(5), lng:+c.longitude.toFixed(5) }, now = Date.now(), my = active(); if (!my) { stop(); return; } if (c.accuracy > 300) return;
+    ERR = ''; try { localStorage.removeItem('km.driver.blocked'); } catch(x){} if (window.KMDriver) KMDriver.seen(g); var c = g.coords, me = { lat:+c.latitude.toFixed(5), lng:+c.longitude.toFixed(5) }, now = Date.now(), my = active(); if (!my) { stop(); return; } if (c.accuracy > 300) return;
     var a = c.accuracy <= 100 && now - STEP > 15000 ? KMDelivery.autoStep(my, me, now) : null, u = {};
     if (a) { STEP = now; u[a.kind + '/' + a.stop] = { at:now, by:meName(), gps:true }; u.late = null; }
     if (LAST && LAST.car !== my.id) LAST = null;
