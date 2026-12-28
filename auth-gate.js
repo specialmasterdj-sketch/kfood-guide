@@ -14,17 +14,20 @@
 //   정확한 원인(HTTP 코드)을 화면에 표시 + km.authTrace 에 기록.
 
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, indexedDBLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, initializeAuth, GoogleAuthProvider, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, indexedDBLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getDatabase, ref, get, set, update, onValue } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 
 const cfg = { apiKey:"AIzaSyBwL0Wa1Q8aFhZp5hsn9gTw5aZwXUdAVy4", authDomain:"kimchi-mart-order.firebaseapp.com", databaseURL:"https://kimchi-mart-order-default-rtdb.firebaseio.com", projectId:"kimchi-mart-order" };
 const app = getApps().length ? getApp() : initializeApp(cfg);
-const auth = getAuth(app);
+const __ls = (() => { try { return localStorage.getItem('km.auth.ls') === '1'; } catch(_){ return false; } })();
+function __kmAuth(a){ try { return initializeAuth(a, { persistence: __ls ? [browserLocalPersistence] : [indexedDBLocalPersistence, browserLocalPersistence] }); } catch(_){ return getAuth(a); } }
+const auth = __kmAuth(app);
 const db = getDatabase(app);
 // 명시적 persistence — IndexedDB 우선 (PWA · iOS 에서 cookie/localStorage
 // 보다 오래 살아남음), 실패 시 localStorage fallback. 페이지 이동 / 앱 재시작
 // 마다 재로그인 요구되는 핵심 원인이 persistence 미설정이었음.
-setPersistence(auth, indexedDBLocalPersistence)
+import('./km-auth-probe.js').catch(() => {});
+setPersistence(auth, __ls ? browserLocalPersistence : indexedDBLocalPersistence)
   .catch(() => setPersistence(auth, browserLocalPersistence))
   .catch(e => console.warn('[auth-gate] setPersistence failed', e));
 
@@ -40,6 +43,8 @@ function gateTrace(ev, extra){
   } catch(_){}
 }
 // 로그인 화면으로 돌려보낼 때 사유 전달 — auth.html 진단 박스가 읽음.
+// 처음은 영어 (2026-12-28 사장님)
+const L3 = (ko, en, es) => { let l = ''; try { l = localStorage.getItem('tasks.lang') || localStorage.getItem('km.lang') || ''; } catch(_){} return l === 'ko' ? ko : l === 'es' ? es : en; };
 function setBounce(reason){
   try { sessionStorage.setItem('km.authBounce', JSON.stringify({ t: Date.now(), from: location.pathname.split('/').pop(), reason })); } catch(_){}
 }
@@ -452,8 +457,8 @@ function showSlowNetBanner(err){
     if (document.getElementById('__kmSlowNet')) return;
     const b = document.createElement('div');
     b.id = '__kmSlowNet';
-    b.innerHTML = '🐢 인터넷이 느려 계정 확인을 건너뛰고 열었습니다 — 저장된 정보로 동작 중입니다. ' +
-                  '<u style="cursor:pointer">다시 확인</u>';
+    b.innerHTML = '🐢 ' + L3('인터넷이 느려 계정 확인을 건너뛰고 열었습니다 — 저장된 정보로 동작 중입니다. ','Slow internet — using saved account info. ','Internet lento — usando datos guardados. ') +
+                  '<u style="cursor:pointer">' + L3('다시 확인','Check again','Revisar') + '</u>';
     b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99998;background:#fef3c7;color:#92400e;' +
       'padding:7px 12px;font-size:12.5px;font-weight:800;text-align:center;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif;' +
@@ -687,7 +692,7 @@ async function _maybeRedirect(user){
   if (__redirected) return;
   __redirected = true;
   gateTrace('gate:redirect-login', hadPreviousLogin ? 'session-restore-timeout' : 'no-login-history');
-  setBounce(hadPreviousLogin ? '로그인 세션 복원 실패 (기기에서 세션이 사라짐)' : '');
+  setBounce(hadPreviousLogin ? L3('로그인 세션 복원 실패 (기기에서 세션이 사라짐)','this phone lost the sign-in','este teléfono perdió la sesión') : '');
   const ret = encodeURIComponent(location.pathname + location.search);
   location.replace('./auth.html?return=' + ret);
 }
@@ -705,20 +710,20 @@ setTimeout(() => {
   if (auth.currentUser && !auth.currentUser.isAnonymous) return;
   if (document.getElementById('__authGateEscape')) return;
   gateTrace('gate:escape-28s');
-  setBounce('28초 로그인 확인 실패 (escape 화면)');
+  setBounce(L3('28초 동안 로그인 확인 실패','login check took over 28 seconds','la revisión tardó más de 28 segundos'));
   const esc = document.createElement('div');
   esc.id = '__authGateEscape';
   esc.style.cssText = 'position:fixed;inset:0;background:rgba(245,247,250,.98);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;font-family:"Segoe UI","Malgun Gothic",Arial,sans-serif';
   esc.innerHTML = ''
     + '<div style="background:#fff;border-radius:18px;padding:34px 28px;max-width:420px;width:100%;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.10)">'
     +   '<div style="font-size:3em;margin-bottom:8px">⏳</div>'
-    +   '<h1 style="font-size:1.2em;color:#dc2626;margin-bottom:14px;font-weight:800">로딩이 너무 오래 걸려요</h1>'
+    +   '<h1 style="font-size:1.2em;color:#dc2626;margin-bottom:14px;font-weight:800">' + L3('로딩이 너무 오래 걸려요','This is taking too long','Está tardando demasiado') + '</h1>'
     +   '<div style="color:#6b7280;font-size:.92em;line-height:1.6;margin-bottom:18px">'
-    +     '28초 동안 로그인 확인이 안 됐습니다.<br>로그인 화면으로 이동해서 다시 시도해 주세요.'
+    +     L3('28초 동안 로그인 확인이 안 됐습니다.<br>먼저 새로고침을 눌러 주세요.','We could not check your sign-in.<br>Tap Refresh first.','No pudimos revisar tu sesión.<br>Primero toca Actualizar.')
     +   '</div>'
-    +   '<button onclick="location.replace(\'./auth.html\')" style="background:#1a5c3a;color:#fff;border:0;border-radius:10px;padding:13px 28px;font-weight:800;font-size:.95em;cursor:pointer;font-family:inherit;width:100%;margin-bottom:8px">🔁 로그인 화면으로</button>'
-    +   '<button onclick="location.reload()" style="background:#f1f5f9;color:#374151;border:0;border-radius:10px;padding:11px;font-weight:700;font-size:.88em;cursor:pointer;font-family:inherit;width:100%;margin-bottom:8px">🔄 페이지 새로고침</button>'
-    +   '<button onclick="location.replace(\'./auth.html?fresh=1\')" style="background:#fff;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px;font-weight:700;font-size:.82em;cursor:pointer;font-family:inherit;width:100%">🧹 완전 초기화 후 처음부터 로그인</button>'
+    +   '<button onclick="location.replace(\'./auth.html\')" style="background:#1a5c3a;color:#fff;border:0;border-radius:10px;padding:13px 28px;font-weight:800;font-size:.95em;cursor:pointer;font-family:inherit;width:100%;margin-bottom:8px">🔁 ' + L3('로그인 화면으로','Go to sign in','Ir a iniciar sesión') + '</button>'
+    +   '<button onclick="location.reload()" style="background:#f1f5f9;color:#374151;border:0;border-radius:10px;padding:11px;font-weight:700;font-size:.88em;cursor:pointer;font-family:inherit;width:100%;margin-bottom:8px">🔄 ' + L3('페이지 새로고침','Refresh','Actualizar') + '</button>'
+    +   '<button onclick="location.replace(\'./auth.html?fresh=1\')" style="background:#fff;color:#b91c1c;border:1px solid #fecaca;border-radius:10px;padding:10px;font-weight:700;font-size:.82em;cursor:pointer;font-family:inherit;width:100%">🧹 ' + L3('완전 초기화 후 처음부터 로그인','Reset and sign in again','Reiniciar y entrar de nuevo') + '</button>'
     + '</div>';
   document.body.appendChild(esc);
 }, 28000);
@@ -806,7 +811,8 @@ window.__authGate = {
 // ============================================================
 (function(){
   'use strict';
-  var IDLE_MS = 72 * 60 * 60 * 1000;  // 3일 (2026-10-31 사장님 승인 — 그 전엔 6시간)
+  // 📱 2026-12-28 사장님 "한번 로그인하면 그 핸드폰을 기억해야지": 휴대폰은 안 써도 로그아웃하지 않는다. 여럿이 쓰는 컴퓨터·태블릿만 3일
+  var IDLE_MS = (/iPhone|iPod/.test(navigator.userAgent) || /Android.*Mobile/.test(navigator.userAgent)) ? Infinity : 72 * 60 * 60 * 1000;  // 3일 (2026-10-31 사장님 승인 — 그 전엔 6시간)
   var WARN_MS = 2 * 60 * 1000;       // 2분 전 알림
   var KEY = 'km_lastActivity';
   var timer = null, warnBox = null, gone = false, lastWrite = 0;

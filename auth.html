@@ -203,16 +203,19 @@ input, select { font-size: 16px !important; min-height: 48px; }
 
 <script type="module">
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, signInWithEmailAndPassword, setPersistence, browserLocalPersistence, indexedDBLocalPersistence, RecaptchaVerifier, signInWithPhoneNumber } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, initializeAuth, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, signInWithEmailAndPassword, setPersistence, browserLocalPersistence, indexedDBLocalPersistence, RecaptchaVerifier, signInWithPhoneNumber } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getDatabase, ref, get, set, onValue } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 
 const cfg = { apiKey:"AIzaSyBwL0Wa1Q8aFhZp5hsn9gTw5aZwXUdAVy4", authDomain:"kimchi-mart-order.firebaseapp.com", databaseURL:"https://kimchi-mart-order-default-rtdb.firebaseio.com", projectId:"kimchi-mart-order" };
 const app = getApps().length ? getApp() : initializeApp(cfg);
-const auth = getAuth(app);
+const __ls = (() => { try { return localStorage.getItem('km.auth.ls') === '1'; } catch(_){ return false; } })();
+function __kmAuth(a){ try { return initializeAuth(a, { persistence: __ls ? [browserLocalPersistence] : [indexedDBLocalPersistence, browserLocalPersistence] }); } catch(_){ return getAuth(a); } }
+const auth = __kmAuth(app);
+import('./km-auth-probe.js').catch(() => {});
 const db = getDatabase(app);
 // auth-gate.js 와 동일 — IndexedDB 우선, localStorage fallback. 한 번 로그인
 // 하면 페이지 이동 / 앱 재시작에도 세션 유지됨.
-setPersistence(auth, indexedDBLocalPersistence)
+setPersistence(auth, __ls ? browserLocalPersistence : indexedDBLocalPersistence)
   .catch(() => setPersistence(auth, browserLocalPersistence))
   .catch(()=>{});
 const provider = new GoogleAuthProvider();
@@ -675,7 +678,7 @@ window.doEmailSignIn = async function(){
   show('loadingView');
   try {
     // 영구 세션 확실히 — sign-in 직전에 persistence 재확인 (race 방지)
-    try { await setPersistence(auth, indexedDBLocalPersistence); }
+    try { await setPersistence(auth, __ls ? browserLocalPersistence : indexedDBLocalPersistence); }
     catch(_) { try { await setPersistence(auth, browserLocalPersistence); } catch(_){} }
     await signInWithEmailAndPassword(auth, email, pwd);
     // onAuthStateChanged below takes over from here
@@ -720,7 +723,7 @@ window.doSendPhoneCode = async function(){
   if (id) _saveChatMe(id, null, null);             // chat.me + km.joinPin 미리 저장
   const btn = document.getElementById('phSendBtn'); btn.disabled = true;
   try {
-    try { await setPersistence(auth, indexedDBLocalPersistence); }
+    try { await setPersistence(auth, __ls ? browserLocalPersistence : indexedDBLocalPersistence); }
     catch(_){ try { await setPersistence(auth, browserLocalPersistence); } catch(_){} }
     if (!window.__recaptcha){
       try { const rc = document.getElementById('recaptcha-container'); if (rc) rc.innerHTML = ''; } catch(_){}
@@ -785,16 +788,16 @@ window.doGoogleSignIn = async function(){
   btn.disabled = true;
   show('loadingView');
   try {
-    try { await setPersistence(auth, indexedDBLocalPersistence); }
+    try { await setPersistence(auth, __ls ? browserLocalPersistence : indexedDBLocalPersistence); }
     catch(_) { try { await setPersistence(auth, browserLocalPersistence); } catch(_){} }
-    await signInWithPopup(auth, provider);
+    await signInWithPopup(auth, provider, browserPopupRedirectResolver);
     // onAuthStateChanged below will take it from here
   } catch (e) {
     btn.disabled = false;
     show('signinView');
     if (e.code === 'auth/popup-blocked' || e.code === 'auth/popup-closed-by-user') {
       // Popup blocked — fall back to redirect flow
-      try { await signInWithRedirect(auth, provider); return; } catch(_){}
+      try { sessionStorage.setItem('km.gRedirect','1'); await signInWithRedirect(auth, provider, browserPopupRedirectResolver); return; } catch(_){}
     }
     const friendly = friendlyAuthError(e.code);
     showError(friendly || (t('signinErr') + (e.code || e.message || 'unknown')));
@@ -1036,7 +1039,7 @@ async function __doFreshSignout(){
   try { localStorage.setItem('km_logout_at', String(Date.now())); } catch(_){}
   try { var _bc = new BroadcastChannel('km-auth'); _bc.postMessage('logout'); _bc.close(); } catch(_){}
   show('signinView');
-  if (__expiredArrival) showError(M('6시간 동안 사용하지 않아 자동 로그아웃되었습니다. 다시 인증해 주세요.','Signed out after 6 hours without use. Please sign in again.','Sesión cerrada tras 6 horas sin uso. Entra de nuevo.'));
+  if (__expiredArrival) showError(M('3일 동안 사용하지 않아 자동 로그아웃되었습니다. 다시 인증해 주세요.','Signed out after 3 days without use. Please sign in again.','Sesión cerrada tras 3 días sin uso. Entra de nuevo.'));
   // 🔁 1.5초 뒤 다시 확인 — 그 사이 다른 탭이 되살렸으면 한 번 더 지우고 알려 준다
   setTimeout(async function(){
     var back = null;
@@ -1115,16 +1118,16 @@ onAuthStateChanged(auth, async (user) => {
     return;
   }
   trace('auth:user', user.phoneNumber || user.email || user.uid.slice(0,8));
-  // ⏳ 2026-10-29 사장님: 6시간 동안 아무것도 안 했으면 로그아웃 (그 사이 한 번이라도 쓰면 계속 유지) — auth-gate.js 와 같은 규칙
+  // ⏳ auth-gate.js 와 같은 규칙: 휴대폰은 계속 기억(2026-12-28 사장님), 컴퓨터·태블릿은 3일 동안 안 쓰면 로그아웃
   try {
     const __at = Date.parse(user.metadata && user.metadata.lastSignInTime);
     let __la = 0; try { __la = parseInt(localStorage.getItem('km_lastActivity') || '0', 10) || 0; } catch(_){}
     const __last = Math.max(isFinite(__at) ? __at : 0, __la);
-    if (__last && Date.now() - __last >= 6 * 60 * 60 * 1000) {
-      trace('auth:idle-6h-expired');
+    if (__last && !(/iPhone|iPod/.test(navigator.userAgent) || /Android.*Mobile/.test(navigator.userAgent)) && Date.now() - __last >= 72 * 60 * 60 * 1000) {
+      trace('auth:idle-72h-expired');
       try { await signOut(auth); } catch(_){}
       show('signinView');
-      showError(M('6시간 동안 사용하지 않아 자동 로그아웃되었습니다. 다시 인증해 주세요.','Signed out after 6 hours without use. Please sign in again.','Sesión cerrada tras 6 horas sin uso. Entra de nuevo.'));
+      showError(M('3일 동안 사용하지 않아 자동 로그아웃되었습니다. 다시 인증해 주세요.','Signed out after 3 days without use. Please sign in again.','Sesión cerrada tras 3 días sin uso. Entra de nuevo.'));
       return;
     }
   } catch(_){}
@@ -1398,7 +1401,7 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 // Handle redirect-flow result if signInWithPopup fell back
-getRedirectResult(auth).catch(()=>{});
+if (sessionStorage.getItem('km.gRedirect')) { sessionStorage.removeItem('km.gRedirect'); getRedirectResult(auth, browserPopupRedirectResolver).catch(()=>{}); }
 </script>
 </body>
 </html>
