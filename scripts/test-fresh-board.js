@@ -24,6 +24,7 @@ ok(row('Miami').includes('<td>✓</td>') && (row('Miami').match(/miss/g) || []).
 ok(row('Hollywood').includes('<td>✓</td>') && !row('Hollywood').includes('data-has'), '매장 보고 ✓');
 ok(['Miami','Pembroke','Hollywood','Coral','Las Olas'].every(row), '다섯 지점 모두'); ok(!h.includes('🏆'), 'Must-Stock 자료가 없는 날은 칸을 만들지 않음');
 ok(/\.fresh-board\{flex-shrink:0;/.test(B), '방이 길어도 표가 눌려 지점 줄이 잘리지 않음');
+ok(['업무 현황 빠른 공지','긴급 오더 요청','Quick work updates','Avisos de trabajo'].every(x => s.includes(x)), '매니징 룸 성격 메모 (한·영·스페인어)');
 // 첫 화면 (tasks.html)
 const tk = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');
 ok(tk.includes('if (empSeesBoard()) return empBoardBar(cur, fix);') && !tk.includes('empStoreBoardHtml'), '지점 버튼과 표는 한 자리 (이름 중복 없음)'); ok(/emp-goal\.mini:not\(\.open\) \.txt\{[^}]*line-clamp:2/.test(tk), '이번 주 목표는 두 줄로');
