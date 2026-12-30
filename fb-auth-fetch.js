@@ -12,7 +12,7 @@
 // fetch 호출 → RTDB rules 가 거부 (이제 모든 노드 status='approved' 요구).
 // 인증 흐름은 auth.html / auth-gate.js 가 담당.
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
 const cfg = {
   apiKey: "AIzaSyBwL0Wa1Q8aFhZp5hsn9gTw5aZwXUdAVy4",
@@ -25,7 +25,12 @@ const cfg = {
   storageBucket: "kimchi-mart-order.firebasestorage.app"
 };
 const app = getApps().length ? getApp() : initializeApp(cfg);
-const auth = getAuth(app);
+// 📱 2026-12-28 아이폰 "28초 로그인 확인 실패": getAuth() 는 아이폰에서 구글 팝업용 창(apis.google.com)을 먼저 불러오고
+//   그게 끝나야(최대 60초) 로그인 확인을 시작한다. 전화 로그인에는 필요 없으므로 빼고 시작한다.
+//   km.auth.ls = 이 폰의 IndexedDB 가 거듭 멈춰서 localStorage 에 로그인을 보관하는 폰 (km-auth-probe.js)
+const __ls = (() => { try { return localStorage.getItem('km.auth.ls') === '1'; } catch(_){ return false; } })();
+function __kmAuth(a){ try { return initializeAuth(a, { persistence: __ls ? [browserLocalPersistence] : [indexedDBLocalPersistence, browserLocalPersistence] }); } catch(_){ return getAuth(a); } }
+const auth = __kmAuth(app);
 
 // Wait for the very first auth-state callback before letting any RTDB
 // fetch fire. Without this guard, page-load fetches race the IndexedDB

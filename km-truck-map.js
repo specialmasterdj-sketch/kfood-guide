@@ -4,7 +4,7 @@
    · 매장 200m 안 = 도착, 400m 벗어남 = 출발 을 자동으로 기록. 브라우저라서 화면이 켜져 있을 때만 움직인다 */
 (function(){
   'use strict';
-  var W = null, LAST = null, LOCK = null, ALLV = true, STEP = 0, BASE = null, ERR = '';
+  var W = null, LAST = null, LOCK = null, ALLV = true, STEP = 0, BASE = null, ERR = '', DV = {}, DVD = '', DVO = null;
   var KEY = 'km.truck.gps', $ = function(i){ return document.getElementById(i); };
   function on(){ try { return localStorage.getItem(KEY) === '1'; } catch(e){ return false; } }
   // 이 폰이 위치를 보내는 차 (화면에서 다른 차를 보고 있어도 위치는 내 차에만 저장)
@@ -12,21 +12,23 @@
   function sync(){ if (active() && FB) start(); else stop(); }
   function start(){
     if (W != null || !navigator.geolocation) return;
-    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:10000, timeout:30000 });
+    W = navigator.geolocation.watchPosition(got, function(e){ ERR = e.code === 1 ? L3('위치 권한이 꺼져 있습니다. 폰 설정에서 이 앱의 위치를 허용해 주세요.','Location is blocked. Please allow it in phone settings.','Ubicación bloqueada. Permítala en ajustes.') : L3('위치를 찾는 중입니다','Finding location','Buscando ubicación'); if (e.code === 1) { localStorage.removeItem(KEY); try { localStorage.setItem('km.driver.blocked', '1'); } catch(x){} stop(); } draw(); }, { enableHighAccuracy:true, maximumAge:2000, timeout:30000 });
     lock();
   }
   function stop(){ if (W != null) { navigator.geolocation.clearWatch(W); W = null; } if (LOCK) { try { LOCK.release(); } catch(e){} LOCK = null; } }
   function lock(){ if (W != null && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').then(function(l){ LOCK = l; }, function(){}); }
   document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'visible') { sync(); lock(); } });
   function got(g){
-    ERR = ''; var c = g.coords, me = { lat:+c.latitude.toFixed(5), lng:+c.longitude.toFixed(5) }, now = Date.now(), my = active(); if (!my) { stop(); return; } if (c.accuracy > 300) return;
+    ERR = ''; try { localStorage.removeItem('km.driver.blocked'); } catch(x){} if (window.KMDriver) KMDriver.seen(g); var c = g.coords, me = { lat:+c.latitude.toFixed(5), lng:+c.longitude.toFixed(5) }, now = Date.now(), my = active(); if (!my) { stop(); return; } if (c.accuracy > 300) return;
     var a = c.accuracy <= 100 && now - STEP > 15000 ? KMDelivery.autoStep(my, me, now) : null, u = {};
     if (a) { STEP = now; u[a.kind + '/' + a.stop] = { at:now, by:meName(), gps:true }; u.late = null; }
     if (LAST && LAST.car !== my.id) LAST = null;
     // 🧭 가는 방향에 맞춰 동선 자동 조정. 매장에 도착·출발할 때마다 기준 자리를 새로 잡는다
     var leg = my.id + Object.keys(my.leave || {}).length + '/' + Object.keys(my.arrive || {}).length + KMDelivery.routeOf(my).join();
     if (!BASE || BASE.leg !== leg) BASE = { leg:leg, lat:me.lat, lng:me.lng };
-    var nr = !a && c.accuracy <= 100 ? KMDelivery.autoRoute(my, BASE, me, CARS, now, !(c.speed > 7)) : null;
+    var fix = KMDelivery.isDriver(), fx = fix && !a && c.accuracy <= 100 && now - STEP > 15000 ? KMDelivery.fixedStep(my, me, now, !(c.speed > 7), meName()) : null;
+    if (fx) { STEP = now; Object.assign(u, fx); u.late = null; LAST = null; }
+    var nr = !fix && !a && c.accuracy <= 100 ? KMDelivery.autoRoute(my, BASE, me, CARS, now, !(c.speed > 7)) : null;
     if (nr) { u.route = nr; u.late = null; LAST = null; BASE = null; }
     if (!a && LAST && now - LAST.at < 60000 && (now - LAST.at < 15000 || KMDelivery.km(LAST, me) < .08)) return;
     u.pos = a && a.stop === 'BACK' ? null : { lat:me.lat, lng:me.lng, at:now, by:meName() }; LAST = { lat:me.lat, lng:me.lng, at:now, car:my.id };
@@ -46,11 +48,16 @@
   // 이미 다른 차가 배송 중일 때: 위치만 켜면 내 차가 새로 생긴다
   window.truckJoin = function(){ if (!FB || Date.now() - (truckJoin.at || 0) < 5000) return; truckJoin.at = Date.now(); var id = 'c' + Date.now(); CARS.push({ id:id, name:meName(), route:KMDelivery.freeRoute(CARS, Date.now()) }); truckGps(true, id); };
   window.truckGpsOn = function(){ try { localStorage.setItem(KEY, '1'); } catch(e){} };
+  // 🚚 전담 기사가 위치를 켜 둔 동안의 현재 위치와 지나온 길 (km-driver.js 가 저장). 출발 전·복귀 뒤에도 보인다
+  function live(){ var d = KMDelivery.dayKey(Date.now()); if (!FB || DVD === d) return; if (DVO) DVO(); DVD = d; DV = {};
+    DVO = FB.onValue(FB.ref(FB.db, 'dispatch/lasolas/driver/' + d), function(s){ DV = s.val() || {}; if (DV.pos && !live.shown) { live.shown = 1; $('secTrip').open = true; } draw(); }, function(e){ DVD = ''; DVO = null; console.warn('[driver live]', e && e.message); }); }
+  function his(c){ return !!(DV.pos && c.driver && KMDelivery.norm(c.driver.name || '') === KMDelivery.norm(DV.pos.by)); }
+  function trail(){ return Object.keys(DV.track || {}).sort().map(function(k){ var p = String(DV.track[k]).split(','); return { at:+k, lat:+p[0], lng:+p[1] }; }).filter(function(p){ return p.lat && p.lng; }); }
   function px(p, z){ var n = 256 * Math.pow(2, z), s = Math.sin(p.lat * Math.PI / 180); return { x:(p.lng + 180) / 360 * n, y:(.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }; }
   // 지도 위에는 도착 예정 시간만 (2026-12-27 사장님 "시간이 이상해. 예상 도착 시간만 필요해": 남은 시간 21:29 가 시각처럼 보였다)
   function when(k, V, now){
-    var best = null, ar = 0; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
-    if (!best) return ar ? '<small>✅</small>' : '';
+    var best = null, ar = 0, sk = false; V.forEach(function(v){ if (!v.p.started) return; v.p.stops.forEach(function(s){ if (s.id !== k) return; if (s.skip) sk = true; else if (s.arrived) ar = Math.max(ar, s.arrived); else if (s.eta && (!best || s.eta < best.s.eta)) best = { s:s, v:v }; }); });
+    if (!best) return ar ? '<small>✅</small>' : sk ? '<small>' + L3('기록 없음','no record','sin registro') + '</small>' : '';
     if (best.s.lost) return '<small>' + L3('위치 꺼짐','location off','sin ubicación') + '</small>';
     return '<em>' + clock(best.s.eta) + '</em>';
   }
@@ -58,15 +65,19 @@
     var el = $('truckMap'); if (!el || !$('secTrip').open) return;
     var drv = isDrv(), S = KMDelivery.PLACES, mine = active(), now = Date.now(), many = CARS.length > 1;
     // 차마다: 위치·다음 매장. 지도에는 배송 중인 차가 모두 함께 나온다
-    var V = CARS.map(function(c){ var p = KMDelivery.plan(c, now), n = p.stops.filter(function(s){ return !s.arrived; })[0]; return { c:c, p:p, col:carCol(c), nx:n, pos:c.pos && p.started && !p.done ? c.pos : null, to:p.started && n ? S[n.id] : null }; });
-    var w = Math.max(240, el.clientWidth), h = 340, all = [S.HOLLYWOOD, S.PEMBROKE_PINES, S.CORAL_SPRINGS, S.BACK], live = [], fit, z, a, b, tz, ts;
-    V.forEach(function(v){ if (v.pos) { live.push(v.pos); if (v.to) live.push(v.to); } });
-    fit = live.length && !ALLV ? live : all.concat(live);
+    var V = CARS.map(function(c){ var p = KMDelivery.plan(c, now), n = p.stops.filter(function(s){ return !s.arrived; })[0]; return { c:c, p:p, col:carCol(c), nx:n, pos:p.started && !p.done ? (his(c) && (!c.pos || DV.pos.at > c.pos.at) ? DV.pos : c.pos || null) : null, to:p.started && n ? S[n.id] : null }; });
+    var w = Math.max(240, el.clientWidth), h = 340, all = [S.HOLLYWOOD, S.PEMBROKE_PINES, S.CORAL_SPRINGS, S.BACK], near = [], fit, z, a, b, tz, ts;
+    V.forEach(function(v){ if (v.pos) { near.push(v.pos); if (v.to) near.push(v.to); } });
+    var solo = DV.pos && !V.some(function(v){ return v.pos === DV.pos; }) && !V.some(function(v){ return v.pos && his(v.c); }) ? DV.pos : null, T = trail(); if (solo) near.push(solo);
+    fit = near.length && !ALLV ? near : all.concat(near);
     for (z = 15; z > 8; z -= .1) { var q = fit.map(function(f){ return px(f, z); }), X = q.map(function(f){ return f.x; }), Y = q.map(function(f){ return f.y; }); a = { x:Math.min.apply(0, X), y:Math.min.apply(0, Y) }; b = { x:Math.max.apply(0, X), y:Math.max.apply(0, Y) }; if (b.x - a.x < w - 120 && b.y - a.y < h - 90) break; }
     tz = Math.round(z); ts = 256 * Math.pow(2, z - tz);   // 매장이 모두 꽉 차게: 지도 조각을 조금 늘이거나 줄여 쓴다
     var ox = (a.x + b.x) / 2 - w / 2, oy = (a.y + b.y) / 2 - h / 2, t = '', x, y;
     for (x = Math.floor(ox / ts); x * ts < ox + w; x++) for (y = Math.floor(oy / ts); y * ts < oy + h; y++) t += '<img alt="" src="https://tile.openstreetmap.org/' + tz + '/' + x + '/' + y + '.png" style="left:' + Math.floor(x * ts - ox) + 'px;top:' + Math.floor(y * ts - oy) + 'px;width:' + Math.ceil(ts + 1) + 'px;height:' + Math.ceil(ts + 1) + 'px">';
     var at = function(f){ var r = px(f, z); return { x:Math.round(r.x - ox), y:Math.round(r.y - oy) }; }, ln = '', car = '', put = [];
+    // 지나온 길: 이어서 받은 곳은 실선, 화면이 꺼져 있던 사이는 점선
+    T.forEach(function(p, i){ if (!i) return; var q = T[i - 1], A = at(q), B = at(p), gap = p.at - q.at > 180000 && KMDelivery.km(q, p) > .5; ln += '<line x1="' + A.x + '" y1="' + A.y + '" x2="' + B.x + '" y2="' + B.y + '" stroke="#1565c0" stroke-opacity="' + (gap ? '.45' : '.85') + '" stroke-width="5" stroke-linecap="round"' + (gap ? ' stroke-dasharray="1 9"' : '') + '/>'; });
+    if (solo) { var so = at(solo); put.push(so); car += '<span class="car" style="left:' + so.x + 'px;top:' + so.y + 'px;border-color:#1565c0">🚚</span>'; }
     V.forEach(function(v){ if (!v.pos) return; var A = at(v.pos), B = v.to && at(v.to);
       put.forEach(function(o){ if (Math.abs(o.x - A.x) < 50 && Math.abs(o.y - A.y) < 60) A.x = o.x + (o.x + 110 > w ? -54 : 54); }); put.push(A);   // 두 대가 가까이 있으면 옆으로 비켜 둘 다 보이게
       if (B) ln += '<line x1="' + A.x + '" y1="' + A.y + '" x2="' + B.x + '" y2="' + B.y + '" stroke="' + v.col + '" stroke-width="5" stroke-dasharray="3 10" stroke-linecap="round"/>';
@@ -82,11 +93,12 @@
       var share = drv && !p.done && !me && !mine && !(c.driver && !isMine(c));
       return '<div class="tm-bar"><span>' + (many ? '<b style="color:' + v.col + '">' + esc(carNm(c)) + '</b> ' : '') + msg + '</span>' +
         (me ? '<button onclick="truckGps(false)">' + L3('위치 끄기','Turn off','Apagar') + '</button>' : share ? '<button class="onb" onclick="truckGps(true,\'' + esc(c.id) + '\')">📍 ' + (run ? L3('내 위치 켜기','Share my location','Compartir ubicación') : L3('내가 운전 · 위치 켜기','I drive · location on','Yo manejo · ubicación')) + '</button>' : '') +
-        (drv && v.to && (!many || me || !mine) ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + v.to.lat + ',' + v.to.lng + '">🧭 ' + L3('길 안내','Directions','Ruta') + '</a>' : '') + '</div>'; }).join('');
+        (drv && v.to && (!many || me || !mine) ? '<a ' + KMDelivery.nav(v.to) + '>🧭 ' + L3('길 안내','Directions','Ruta') + '</a>' : '') + '</div>'; }).join('');
+    if (solo) { var sa = Math.floor((now - solo.at) / 60000); bars = '<div class="tm-bar"><span><b>' + esc(solo.by) + '</b> ' + (sa < 2 ? '🟢 ' + L3('실시간','live','en vivo') : '🟠 ' + L3(sa + '분 전 위치', sa + ' min ago', 'hace ' + sa + ' min')) + '</span></div>' + bars; }
     if (KMDelivery.canDrive() && !mine && CARS.length && V.every(function(v){ return v.p.done || (v.c.driver && !isMine(v.c)); }) && V.some(function(v){ return !v.p.done; })) bars += '<div class="tm-bar"><button class="onb" style="flex:1" onclick="truckJoin()">➕🚚 ' + L3('나도 다른 차로 배송 중 · 내 위치 켜기','I am driving another truck · location on','Manejo otro camión · ubicación') + '</button></div>';
     el.innerHTML = '<div class="tm-map" data-mapall="1" style="height:' + h + 'px">' + t + ln + pin + car + '<i>© OpenStreetMap</i></div>' + bars;
   }
   document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('[data-mapall]')) { ALLV = !ALLV; draw(); } });
   $('secTrip').addEventListener('toggle', draw); window.addEventListener('resize', draw);
-  window.drawTruckMap = function(){ sync(); draw(); }; drawTruckMap();
+  window.drawTruckMap = function(){ live(); sync(); draw(); }; drawTruckMap();
 })();

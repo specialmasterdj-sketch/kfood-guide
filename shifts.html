@@ -9,7 +9,8 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'shifts_2026_11_23_merge_save';   // 🛠 임시(draft) 클라우드 유출 차단 + 삭제·[취소] 가 되살아나지 않게
+    var BUST = 'shifts_2026_12_28_del_record';   // 🔴 지운 시프트가 다시 나타나지 않게 — 삭제 기록 (이전: shifts_2026_11_23_merge_save)
+    //   // 🛠 임시(draft) 클라우드 유출 차단 + 삭제·[취소] 가 되살아나지 않게
     var KEY = 'kmtools_bust_shifts';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -882,6 +883,7 @@ function loadBranchData(){
 let __suppressFbWrite = false;
 function saveBranchData(d, opts){
   d.lastChangedAt = (opts && opts.skipDirty) ? d.lastChangedAt : Date.now();
+  _reconcileDel(d);   // 다시 넣은 칸의 삭제 기록 정리 (2026-12-28)
   // ⚠️ 2026-06-24 회귀 수정 — 본 저장(로컬+클라우드)을 먼저, 백업/용량 때문에 절대 막히지 않게.
   //   백업 링이 localStorage 를 채워 본 저장이 QuotaExceeded 로 던지면 그 뒤 syncPushBranch(클라우드)
   //   가 실행 안 돼 "인원 추가/시프트가 저장 안 됨"(마이애미 큰 지점). 본 저장 try/catch + 실패 시
@@ -909,6 +911,53 @@ function stripDrafts(d){
   return c;
 }
 let __pendingDeletes = new Set();    // 아직 클라우드에 반영 안 된 삭제 키
+
+// ===== 🔴 2026-12-28 사장님 신고 — "안 나온 날 스케줄을 지우면 좀 있다가 지운 게 다시 나타난다. 급여 보고를 이 시간으로 하니 중요하다" =====
+// 지운 시프트가 되살아나는 길이 세 군데 있었다.
+//   ① 다른 기기(또는 같은 매니저의 폰/PC)가 옛 사본을 들고 있다가 최신본을 받으면 "방금 입력 N개가 사라졌을 수 있어요
+//      [사라진 시프트 복구]" 빨간 경고가 떴다. 남이 일부러 지운 것인데도 "사라진 것"으로 세어서, 복구를 누르면 지운 시프트가 전부 돌아왔다.
+//   ② 지운 직후 저장이 클라우드에 닿기 전에 화면을 닫거나 새로고침하면(전화기에서 흔함), 다시 열 때 "이 기기 사본 = 클라우드"로 보고
+//      삭제를 다시는 보내지 않았다. 클라우드에는 그대로 남아 있다가 다음 동기화 때 되돌아왔다.
+//   ③ 일괄 편집 중에 지우고 확정 전에 화면이 닫히면 ②와 같은 일이 생겼다.
+// 대책: 시프트를 지우면 "삭제 기록"을 남긴다.
+//   · DATA.delShifts[칸] = { t: 지운 시각, by: 지운 사람 } — 클라우드에 같이 저장되어 모든 기기가 "이 칸은 일부러 지운 것"임을 안다.
+//   · shifts.pdel.<지점> (이 기기 저장소) — 아직 클라우드에 닿지 않은 삭제. 화면을 닫았다 열어도 남아서 다음 저장 때 반드시 보낸다.
+//   · 같은 칸에 시프트를 다시 넣으면 그 칸의 삭제 기록은 지워진다 (다시 넣은 것이 이긴다).
+//   · 급여 기간을 넉넉히 덮도록 100일 보관.
+const DEL_TTL = 100 * 24 * 60 * 60 * 1000;
+function _delMap(d){ if (!d.delShifts || typeof d.delShifts !== 'object' || Array.isArray(d.delShifts)) d.delShifts = {}; return d.delShifts; }
+function _pdelLoad(){ try { const m = JSON.parse(localStorage.getItem('shifts.pdel.' + BRANCH) || '{}'); return (m && typeof m === 'object') ? m : {}; } catch(_){ return {}; } }
+function _pdelSave(m){ try { if (Object.keys(m).length) localStorage.setItem('shifts.pdel.' + BRANCH, JSON.stringify(m)); else localStorage.removeItem('shifts.pdel.' + BRANCH); } catch(_){} }
+// 실제(임시 아닌) 시프트를 지울 때 부른다
+function markShiftDeleted(k){
+  try {
+    if (!k || /[.#$\[\]\/]/.test(k)) return;
+    let by = ''; try { const me = (typeof _meIdentity === 'function') ? _meIdentity() : null; by = (me && me.name) || ''; } catch(_){}
+    const rec = { t: Date.now(), by: String(by).slice(0, 40) };
+    _delMap(DATA)[k] = rec;
+    const p = _pdelLoad(); p[k] = rec.t; _pdelSave(p);
+  } catch(_){}
+}
+// 저장 직전에 부른다 — 같은 칸에 시프트가 다시 들어 있으면(다시 넣은 것) 삭제 기록을 지우고, 오래된 기록도 정리한다
+function _reconcileDel(d){
+  try {
+    const m = _delMap(d), p = _pdelLoad(), now = Date.now(); let ch = false;
+    Object.keys(m).forEach(k => { const t = (m[k] && m[k].t) || 0;
+      if ((d.shifts && d.shifts[k]) || !t || now - t > DEL_TTL) { delete m[k]; if (k in p) { delete p[k]; ch = true; } } });
+    Object.keys(p).forEach(k => { if (d.shifts && d.shifts[k]) { delete p[k]; ch = true; } });
+    if (ch) _pdelSave(p);
+  } catch(_){}
+}
+// 다른 데서 받아온 사본(클라우드·백업)에 지운 시프트가 실려 있으면 다시 지운다 — 지운 개수 반환
+function applyShiftDels(target){
+  let n = 0;
+  try {
+    const m = _delMap(target), p = _pdelLoad();
+    Object.keys(p).forEach(k => { if (!m[k]) m[k] = { t: p[k], by: '' }; });      // 아직 클라우드에 닿지 않은 이 기기의 삭제
+    if (target.shifts) Object.keys(m).forEach(k => { if (target.shifts[k] && !target.shifts[k]._draft) { delete target.shifts[k]; n++; } });
+  } catch(_){}
+  return n;
+}
 
 // ===== 삭제한 직원이 되살아나는 문제 (2026-09-13) =====
 // 스케줄은 지점 전체를 통째로 저장(last-write-wins)이라, 옛 화면이 열려 있던 다른 PC·폰이
@@ -947,6 +996,7 @@ function applyTombs(target, extraTombs){
   return removed;
 }
 function saveLocalOnly(d){           // 이 기기에만 저장 — 클라우드 푸시·재발표 dirty 없음
+  _reconcileDel(d);
   try { localStorage.setItem('shifts.' + BRANCH, JSON.stringify(d)); }
   catch(e){ try { localStorage.removeItem('shifts.bak.' + BRANCH); localStorage.setItem('shifts.' + BRANCH, JSON.stringify(d)); } catch(_){} }
 }
@@ -997,13 +1047,19 @@ function buildSyncPatch(base, cur, allowDelete){
     patch[path] = gone ? null : cv;
   };
   new Set(Object.keys(b).concat(Object.keys(c))).forEach(k => {
-    if (k === 'shifts') return;
+    if (k === 'shifts' || k === 'delShifts') return;
     if (diff(b[k], c[k])) put(k, c[k]);
   });
   const bs = b.shifts || {}, cs = c.shifts || {};
   new Set(Object.keys(bs).concat(Object.keys(cs))).forEach(k => {
     if (/[.#$\[\]\/]/.test(k)) return;   // 클라우드 경로에 쓸 수 없는 키는 건너뜀
     if (diff(bs[k], cs[k])) put('shifts/' + k, cs[k]);
+  });
+  // 삭제 기록도 칸 단위로 — 두 매니저가 동시에 지워도 서로의 기록을 덮어쓰지 않는다 (2026-12-28)
+  const bd = b.delShifts || {}, cd = c.delShifts || {};
+  new Set(Object.keys(bd).concat(Object.keys(cd))).forEach(k => {
+    if (/[.#$\[\]\/]/.test(k)) return;
+    if (diff(bd[k], cd[k])) put('delShifts/' + k, cd[k]);
   });
   return patch;
 }
@@ -1535,7 +1591,7 @@ function clearCurrentWeek(){
   // Determine if any of the cleared shifts are committed (not draft) — that decides whether we persist now
   let hadCommitted = false;
   weekKeys.forEach(k => {
-    if (DATA.shifts[k] && !DATA.shifts[k]._draft) hadCommitted = true;
+    if (DATA.shifts[k] && !DATA.shifts[k]._draft) { hadCommitted = true; markShiftDeleted(k); }
     delete DATA.shifts[k];
   });
   // In batch-edit mode we keep changes pending until commit; otherwise persist immediately if any committed shift was removed
@@ -1697,6 +1753,7 @@ function onCellDrop(ev, empId, dKey){
     } else {
       DATA.shifts[toK] = moving;
       delete DATA.shifts[fromK];
+      if (moving && !moving._draft) markShiftDeleted(fromK);   // 옮기고 비운 칸도 삭제로 기록
     }
     // In batch-edit mode, mark both sides as drafts so they show as pending
     if (isBatchEdit()) {
@@ -2226,7 +2283,9 @@ function deleteShift(){
   if (!editingShift) return;
   const k = shiftKey(editingShift.empId, editingShift.dateKey);
   const wasDraft = !!(DATA.shifts[k] && DATA.shifts[k]._draft);
+  const hadShift = !!DATA.shifts[k];
   delete DATA.shifts[k];
+  if (hadShift && !wasDraft) markShiftDeleted(k);   // 🔴 삭제 기록 — 다른 기기·옛 사본이 되살리지 못하게
   // If we just removed a draft, OR we're in batch-edit mode, don't push yet — wait for commit.
   // 단, 로컬에는 반드시 저장하고 삭제를 기억해 둬야 원격 스냅샷이 되살리지 않는다 (2026-09-13).
   if (!wasDraft && !isBatchEdit()) saveBranchData(DATA);
@@ -2964,6 +3023,7 @@ function applyRemote(remote){
         var _ls = (DATA && DATA.shifts) || {};
         var _lost = Object.keys(_ls).filter(function(k){
           if (_ls[k] && _ls[k]._draft) return false;               // 임시 시프트는 원래 원격에 없음 — 손실 아님
+          if (remote.delShifts && remote.delShifts[k]) return false; // 🔴 누가 일부러 지운 칸 — 손실 아님 (복구 대상에서 뺀다)
           return !(remote.shifts && remote.shifts[k]);
         });
         if (_lost.length) { _schedBackupRing(DATA, 'preremote'); _showConcurrentWarn(_lost.length); }
@@ -2979,6 +3039,11 @@ function applyRemote(remote){
     } catch(_){}
     // 아직 푸시되지 않은 로컬 삭제는 원격본이 되살리지 못하게 다시 제거 (2026-09-13)
     try { __pendingDeletes.forEach(function(k){ delete DATA.shifts[k]; }); } catch(_){}
+    // 🔴 2026-12-28 삭제 기록이 있는 칸이 (옛 사본·옛 화면 때문에) 다시 실려 왔으면 지우고 클라우드도 바로잡는다.
+    //   이 기기에서 지웠는데 아직 클라우드에 닿지 않은 삭제(shifts.pdel)도 여기서 다시 적용된다.
+    var _reDel = 0;
+    try { _reDel = applyShiftDels(DATA); } catch(_){}
+    try { if ((_reDel || Object.keys(_pdelLoad()).length) && typeof canEdit === 'function' && canEdit()) setTimeout(syncPushBranch, 1200); } catch(_){}
     // 삭제한 직원이 옛 사본에 실려 되살아나면 묘비로 다시 제거하고, 클라우드도 바로잡는다.
     var _revived = 0;
     try { _revived = applyTombs(DATA, _localTombs); } catch(_){}
@@ -3029,7 +3094,9 @@ function _schedRecoverLatest(){
   var bakShifts = (bak && bak.shifts) || {};
   // 현재 DATA 에 없는(사라진) 시프트만 백업에서 되살림 — 다른 사람 작업은 안 건드림(병합)
   var restored = 0;
-  Object.keys(bakShifts).forEach(function(k){ if (!DATA.shifts[k]) { DATA.shifts[k] = bakShifts[k]; restored++; } });
+  var _dels = (DATA && DATA.delShifts) || {}, _pd = _pdelLoad();
+  Object.keys(bakShifts).forEach(function(k){ if (_dels[k] || (k in _pd)) return;   // 🔴 일부러 지운 칸은 복구하지 않는다 (2026-12-28)
+    if (!DATA.shifts[k]) { DATA.shifts[k] = bakShifts[k]; restored++; } });
   if (Array.isArray(bak.employees)) {
     bak.employees.forEach(function(e){ if (e && e.id && !(DATA.employees||[]).some(function(x){return x.id===e.id;})) DATA.employees.push(e); });
   }
@@ -3114,6 +3181,7 @@ async function syncFetchRest(){
         cleanRemoteDrafts(remote);        // 클라우드에 섞인 임시 시프트는 받아오지 않음
         __suppressFbWrite = true;
         DATA = Object.assign(emptyData(), remote);
+        try { if (applyShiftDels(DATA) && typeof canEdit === 'function' && canEdit()) setTimeout(syncPushBranch, 1200); } catch(_){}
         localStorage.setItem('shifts.' + BRANCH, JSON.stringify(DATA));
         __suppressFbWrite = false;
         __lastFbSnapshot = JSON.stringify(remote);
@@ -3134,11 +3202,16 @@ function _makeSyncPush(){
   const payload = stripDrafts(DATA);   // 임시 시프트는 클라우드로 보내지 않음
   const hasBase = !!(__syncBase && __syncBase.branch === branch);
   const patch = buildSyncPatch(hasBase ? __syncBase.data : null, payload, hasBase);
+  // 🔴 2026-12-28 아직 클라우드에 닿지 않은 삭제는 기준점과 상관없이 반드시 보낸다 (화면을 닫았다 열어도)
+  const _pd = _pdelLoad(), _sent = [];
+  Object.keys(_pd).forEach(k => { if (/[.#$\[\]\/]/.test(k) || (payload.shifts && payload.shifts[k])) return;
+    patch['shifts/' + k] = null; patch['delShifts/' + k] = (payload.delShifts && payload.delShifts[k]) || { t: _pd[k], by: '' }; _sent.push(k); });
   __lastFbSnapshot = JSON.stringify(payload);
   const baseAtPush = __syncBase;
   // 저장이 끝나기 전에 클라우드에서 더 새 상태(남이 고친 칸 포함)를 이미 받았으면 그 기준점을 그대로 둔다.
   return { branch, patch, empty: !Object.keys(patch).length,
-           done(){ if (BRANCH === branch && __syncBase === baseAtPush) _setSyncBase(payload); } };
+           done(){ if (BRANCH === branch && __syncBase === baseAtPush) _setSyncBase(payload);
+                   if (BRANCH === branch && _sent.length) { const p = _pdelLoad(); _sent.forEach(k => { if (p[k] === _pd[k]) delete p[k]; }); _pdelSave(p); } } };
 }
 async function syncPushRest(push){
   push = push || _makeSyncPush();
