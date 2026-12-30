@@ -79,6 +79,7 @@
 </style>
 <!-- ← 뒤로 · 🏠 홈 줄 (2026-09-19, 모든 앱 뒤로가기) -->
 <script src="./km-back-button.js?v=7" defer></script>
+<script src="./km-scan.js?v=3"></script>
 </head>
 <body>
 <div id="busy">처리 중…</div>
@@ -703,35 +704,13 @@ function exportBackup(){ const blob=new Blob([JSON.stringify(DATA)],{type:'appli
 function importBackup(ev){ const f=ev.target.files[0]; if(!f)return; const r=new FileReader(); r.onload=e=>{ try{ const d=JSON.parse(e.target.result); if(d.vendors&&d.master!==undefined&&d.ref){ DATA=d; saveMaster(); save(); renderAll(); alert('복원 완료'); } else alert('올바른 백업 파일이 아닙니다.'); }catch(err){ alert('복원 실패: '+err.message);} }; r.readAsText(f); ev.target.value=''; }
 
 /* ===== 카메라 바코드 스캔 — 안드로이드(BarcodeDetector) + 아이폰(ZXing 폴백) ===== */
-let _scanStream=null,_scanTimer=null,_zxReader=null,_zxLoading=null;
+let _scanStream=null,_scanTimer=null,_zxReader=null;
 function onScanResult(val){
   val=String(val||'').trim(); if(!val) return;
   stopScan();
   document.getElementById('findManual').value=val;
   document.getElementById('findSearch').value=val;
   renderCandidates(); /* POS에 있는 제품이면 후보로 떠서 이름 확인 가능 */
-}
-// ZXing 라이브러리 지연 로드 (아이폰 사파리·BarcodeDetector 없는 기기용)
-function loadZXing(){
-  if(window.ZXing) return Promise.resolve();
-  if(_zxLoading) return _zxLoading;
-  const urls=[
-    'https://cdnjs.cloudflare.com/ajax/libs/zxing-js-library/0.21.3/index.min.js',
-    'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js',
-    'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'
-  ];
-  _zxLoading=new Promise((resolve,reject)=>{
-    let i=0;
-    const tryNext=()=>{
-      if(i>=urls.length){ reject(new Error('ZXing load failed')); return; }
-      const s=document.createElement('script'); s.src=urls[i++];
-      s.onload=()=>window.ZXing?resolve():tryNext();
-      s.onerror=tryNext;
-      document.head.appendChild(s);
-    };
-    tryNext();
-  });
-  return _zxLoading;
 }
 async function scanBarcode(){
   const v=document.getElementById('scanVideo');
@@ -750,23 +729,10 @@ async function scanBarcode(){
     return;
   }
   // 2) 아이폰 사파리 등 — ZXing 폴백
+  // 📱 2026-12-27 공통 읽기(km-scan.js)
   try{
-    await loadZXing();
-  }catch(e){
-    alert(scanT('noLib')); stopScan(); return;
-  }
-  try{
-    _zxReader=new ZXing.BrowserMultiFormatReader();
-    // 후면 카메라 우선 선택
-    let deviceId=null;
-    try{
-      const devs=await ZXing.BrowserCodeReader.listVideoInputDevices();
-      const back=devs.find(d=>/back|rear|environment|후면/i.test(d.label));
-      deviceId=(back||devs[devs.length-1]||{}).deviceId||null;
-    }catch(e){}
-    _zxReader.decodeFromVideoDevice(deviceId, v, (result,err)=>{
-      if(result) onScanResult(result.getText());
-    });
+    const ctl=await KMScan.start(v,onScanResult);
+    if(document.getElementById('scanModal').classList.contains('show')) _zxReader=ctl; else ctl.stop();
   }catch(e){
     alert(scanT('camDeny')); stopScan();
   }
@@ -774,7 +740,7 @@ async function scanBarcode(){
 function stopScan(){
   if(_scanTimer){ clearInterval(_scanTimer); _scanTimer=null; }
   if(_scanStream){ _scanStream.getTracks().forEach(t=>t.stop()); _scanStream=null; }
-  if(_zxReader){ try{ _zxReader.reset(); }catch(e){} _zxReader=null; }
+  if(_zxReader){ try{ _zxReader.stop(); }catch(e){} _zxReader=null; }
   const v=document.getElementById('scanVideo'); if(v){ try{ v.srcObject=null; }catch(e){} }
   document.getElementById('scanModal').classList.remove('show');
 }

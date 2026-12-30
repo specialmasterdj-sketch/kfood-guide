@@ -242,6 +242,7 @@ body{font-family:'Segoe UI','Malgun Gothic',Arial,sans-serif;background:#f4f6f9;
 </style>
 <!-- ← 뒤로 · 🏠 홈 줄 (2026-09-19, 모든 앱 뒤로가기) -->
 <script src="./km-back-button.js?v=7" defer></script>
+<script src="./km-scan.js?v=3"></script>
 </head>
 <body class="kmd">
 
@@ -2533,7 +2534,7 @@ window.confirmDeletePhoto = confirmDeletePhoto;
 let scanVideoStream = null;
 let scanInterval = null;
 let zxingReader = null;
-let zxingLiveActive = false;
+let scanCtl = null;
 let scanOpen = false;
 
 async function startScan(){
@@ -2568,34 +2569,17 @@ async function startScan(){
     } catch(e){ console.warn('BarcodeDetector failed:', e); }
   }
 
-  // iOS Safari: ZXing live stream.
-  // Stability guard: 같은 값 2번 디코드되면 commit, 또는 800ms 후 single-hit 도 허용.
-  if (typeof ZXing !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
-    try {
-      if (!zxingReader) zxingReader = new ZXing.BrowserMultiFormatReader();
-      zxingLiveActive = true;
-      const hits = new Map();
-      const scanStart = Date.now();
-      let committed = false;
-      await zxingReader.decodeFromConstraints(
-        { video: { facingMode: { ideal: 'environment' } } },
-        video,
-        (result) => {
-          if (!zxingLiveActive || committed || !result) return;
-          const text = result.getText();
-          if (!text || text.replace(/\D/g,'').length < 8) return;
-          const n = (hits.get(text) || 0) + 1;
-          hits.set(text, n);
-          if (n >= 2){ committed = true; handleScannedCode(text); return; }
-          if (Date.now() - scanStart >= 800){ committed = true; handleScannedCode(text); }
-        }
-      );
-      return;
-    } catch(e){
-      zxingLiveActive = false;
-      console.warn('ZXing scan unavailable:', e);
-    }
-  }
+  // 📱 2026-12-27 아이폰: 공통 읽기(km-scan.js). 같은 값이 두 번 읽히면 확정
+  try {
+    const hits = new Map();
+    const ctl = await KMScan.start(video, text => {
+      if (!scanOpen || text.replace(/\D/g,'').length < 8) return;
+      const n = (hits.get(text) || 0) + 1; hits.set(text, n);
+      if (n >= 2) handleScannedCode(text);
+    });
+    if (scanOpen) scanCtl = ctl; else ctl.stop();
+    return;
+  } catch(e){ console.warn('scan unavailable:', e); if (!scanOpen) return; }
 
   // 최후 폴백: 파일 업로드 모드로 전환
   showToast(T().scanNoCam);
@@ -2605,7 +2589,7 @@ async function startScan(){
 function closeScan(){
   scanOpen = false;
   if (scanInterval){ clearInterval(scanInterval); scanInterval = null; }
-  zxingLiveActive = false;
+  if (scanCtl){ scanCtl.stop(); scanCtl = null; }
   if (scanVideoStream){
     try { scanVideoStream.getTracks().forEach(t => t.stop()); } catch(_){}
     scanVideoStream = null;
