@@ -48,18 +48,28 @@
       if (s === 'wpb' && !has) return;                                        // 아직 보고를 시작하지 않은 지점
       const act = o.row(s, br, has), n = (o.notes || {})[s];
       h += '<tr' + (act ? ' data-has="1" onclick="' + esc(act) + '"' : '') + (o.open(s, br) ? ' class="on"' : '') + '><td class="st">' + (L ? en : ko) + (n ? ' 💬' + n : '') + '</td>';
+      // 낸 칸을 누르면 그 부문 세부로 (cell 이 없으면 지점 줄과 같다)
+      const on = k => { const a = o.cell && o.cell(s, br, k); return a ? ' style="cursor:pointer" onclick="event.stopPropagation();' + esc(a) + '"' : ''; };
       ZONES.forEach(z => {
         const c = o.fresh[s + '|' + z[0]];
-        h += !c ? blank('10:00') : c.low || c.no ? '<td class="chk">' + (c.no ? '<i class="no">✗' + (+c.no) + '</i>' : '') + (c.low ? '<i class="low">▼' + (+c.low) + '</i>' : '') + '</td>' : '<td>✓</td>';
+        h += !c ? blank('10:00') : c.low || c.no ? '<td class="chk"' + on(z[0]) + '>' + (c.no ? '<i class="no">✗' + (+c.no) + '</i>' : '') + (c.low ? '<i class="low">▼' + (+c.low) + '</i>' : '') + '</td>' : '<td' + on(z[0]) + '>✓</td>';
       });
       if (o.must) {
         const r = o.must[br], p = r && r.total ? Math.round(r.chk / r.total * 100) : 0;
         h += !r || !r.chk ? blank('17:00') : '<td' + (r.chk / r.total >= .9 ? '' : ' class="chk"') + '>' + p + '%</td>';
       }
-      if (o.daily) h += o.daily[br] ? '<td>✓</td>' : blank('21:30');
+      if (o.daily) h += o.daily[br] ? '<td' + on('daily') + '>✓</td>' : blank('21:30');
       h += '</tr>';
     });
-    return h + '</table><div class="fb-f">' + T(['✓ 이상 없음 · ✗ 없음 · ▼ 부족 · – 안 냄 · 지점을 누르면 자세히','✓ all good · ✗ none · ▼ low · – not sent · tap a store for details','✓ bien · ✗ no hay · ▼ poco · – no enviado · toque una tienda']) + '</div>';
+    const tap = T([' · 누르면 자세히',' · tap for details',' · toque para ver']);
+    return h + '</table><div class="fb-f">' + T(['✓ 이상 없음 · ✗ 없음 · ▼ 부족 · – 안 냄','✓ all good · ✗ none · ▼ low · – not sent','✓ bien · ✗ no hay · ▼ poco · – no enviado']) + tap + '</div>';
+  }
+
+  // 지점 하나가 오늘 낸 보고 수 (신선 7부문 + Must-Stock 90% + 매장 상황 보고). 못 읽은 항목은 전체 수에서 뺀다
+  function count(d, br){
+    const s = (STORES.find(x => x[1] === br) || [])[0], m = d.must && d.must[br];
+    return { n: ZONES.filter(z => d.fresh[s + '|' + z[0]]).length + (m && m.total && m.chk / m.total >= .9 ? 1 : 0) + (d.daily && d.daily[br] ? 1 : 0),
+             of: ZONES.length + (d.must ? 1 : 0) + (d.daily ? 1 : 0) };
   }
 
   async function get(p){
@@ -88,5 +98,5 @@
       if ((d ? d[1] : nyDay(m.ts)) === date) daily[m.senderBranch] = 1; }); }
     return { date, fresh, must, daily };
   }
-  window.kmStoreBoard = { STORES, ZONES, table, loadToday, nyDay };
+  window.kmStoreBoard = { STORES, ZONES, table, count, loadToday, nyDay };
 })();

@@ -26,12 +26,12 @@ ok(['Miami','Pembroke','Hollywood','Coral','Las Olas'].every(row), '다섯 지�
 ok(/\.fresh-board\{flex-shrink:0;/.test(B), '방이 길어도 표가 눌려 지점 줄이 잘리지 않음');
 // 첫 화면 (tasks.html)
 const tk = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');
-ok(tk.includes('empBranchBar(br) + empStoreBoardHtml()'), '첫 화면에 전 지점 표'); ok(/emp-goal\.mini:not\(\.open\) \.txt\{[^}]*line-clamp:2/.test(tk), '이번 주 목표는 두 줄로');
+ok(tk.includes('if (empSeesBoard()) return empBoardBar(cur, fix);') && !tk.includes('empStoreBoardHtml'), '지점 버튼과 표는 한 자리 (이름 중복 없음)'); ok(/emp-goal\.mini:not\(\.open\) \.txt\{[^}]*line-clamp:2/.test(tk), '이번 주 목표는 두 줄로');
 (async () => {
 const today = K.kmStoreBoard.nyDay(Date.now()), res = v => ({ ok:true, json: async () => v });
 K.fetch = async u => u.includes('fresh/sent') ? res({ a:{ store:'miami', zone:'beef', low:1, no:2 } }) : u.includes('must/sent') ? res({ MIAMI:{ total:2559, chk:3 } }) : res({ x:{ _dailyReport:true, ts:Date.now(), text:'📅 ' + today, senderBranch:'MIAMI' } });
 const d = await K.kmStoreBoard.loadToday(); ok(d.fresh['miami|beef'].no === 2 && d.daily.MIAMI && d.must.MIAMI, '오늘 제출 기록 읽기');
-const t2 = K.kmStoreBoard.table(Object.assign({ lang:'ko', row:(s, b) => "f('" + b + "')", open:() => false }, d)); ok(t2.includes('✗2') && t2.includes('0%'), '숫자 표시');
+const t2 = K.kmStoreBoard.table(Object.assign({ lang:'ko', row:(s, b) => "f('" + b + "')", open:() => false }, d)); const c2 = K.kmStoreBoard.count(d, 'MIAMI'); ok(c2.n === 2 && c2.of === 9, '지점 보고 수'); ok(t2.includes('✗2') && t2.includes('0%'), '숫자 표시');
 K.fetch = async () => ({ ok:false, status:403 }); let threw = false; try { await K.kmStoreBoard.loadToday(); } catch(_){ threw = true; } ok(threw, '못 읽으면 안 냄으로 표시하지 않고 오류');
 console.log(fail ? 'fresh-board FAILED ' + fail : 'fresh-board OK'); process.exit(fail ? 1 : 0);
 })();
