@@ -7,23 +7,37 @@ const B = fs.readFileSync(path.join(__dirname, '..', 'km-store-board.js'), 'utf8
 new Function('window', 'document', 'fetch', B)(K, {}, (...a) => K.fetch(...a));
 const src = [grab(/const _isFreshReport = [\s\S]*?\nfunction _computeReportGroups/).replace(/function _computeReportGroups$/, ''),
   grab(/function _isTaskNotifyMsg\(m\)\{[\s\S]*?\n\}/), grab(/function _isAutoReportMsg\(m\)\{[\s\S]*?\n\}/), grab(/function _computeReportGroups\(list\)\{[\s\S]*?\n\}/)].join('\n');
-const mk = (MSGS, MUST_SENT) => new Function('MSGS', 'MUST_SENT', 'kmStoreBoard', `const LANG='en',ACTIVE_ROOM='managing',__rptOpen={},escapeHtml=x=>String(x),window={kmStoreBoard};${src};return {open:__rptOpen,inner:_freshBoardInner,groups:_computeReportGroups}`)(MSGS, MUST_SENT || {}, K.kmStoreBoard);
+const mk = (MSGS, MUST_SENT) => new Function('MSGS', 'MUST_SENT', 'kmStoreBoard', `const LANG='en',ACTIVE_ROOM='managing',__rptOpen={},escapeHtml=x=>String(x),fmtMsgTime=()=>'',window={kmStoreBoard};${src};return {open:__rptOpen,inner:_freshBoardInner,groups:_computeReportGroups}`)(MSGS, MUST_SENT || {}, K.kmStoreBoard);
 const T = Date.parse('2026-12-01T15:00:00Z'), D = '2026-12-01';
 let n = 0; const rep = (store, zone, l3, min) => ({ id:'m' + (++n), sender:'A', ts:T + min * 60000, text:'🥬 신선 데일리 — x · y\n📅 ' + D + '\n' + l3, _keyReport:{ kind:'fresh', zone, store, date:D } });
 const list = [rep('pembroke','produce','✓ 127/127 확인 · 🟡 부족 2 · ✗ 없음·안됨 49', 1), rep('pembroke','beef','✓ 32/32 확인 · ✗ 없음·안됨 9', 2),
   { id:'talk', sender:'B', ts:T + 3 * 60000, text:'hello everyone in the room' }, rep('miami','pork','✓ 31/31 확인 · ✗ 없음 0', 4), rep('pembroke','beef','✓ 32/32 확인 · ✗ 없음·안됨 3', 5),
   { id:'d', sender:'C', senderBranch:'HOLLYWOOD', ts:T, text:'📅 ' + D, _dailyReport:true }];
 const A = mk(list), g = A.groups(list), shut = A.inner(D); A.open['freshday|' + D] = true; const h = A.inner(D);
-ok(shut.includes('4 reports') === false && /3 reports/.test(shut) && !shut.includes('<table'), '방에서는 하루 한 줄로 접힘');
+ok(/Pembroke <u>▾<\/u><\/b><span class="part">2\/7 <i class="no">✗52/.test(shut) && /Hollywood <u>▾<\/u><\/b><span class="zero">0\/7<\/span>.*?<span class="full">✓/.test(shut) && !shut.includes('<table'), '최근 날: 지점별 핵심 한 줄');
+ok(/Pembroke<b>2\/8</.test(mk(list.concat([Object.assign(rep('miami','beef','✓ 1/1 확인', 9), { id:'nx', _keyReport:{ kind:'fresh', zone:'beef', store:'miami', date:'2026-12-02' } })])).inner(D)), '지난 날: 지점별 보고 수만');
+ok(mk([{ id:'i', sender:'C', senderBranch:'MIAMI', ts:T, _dailyReport:true, text:'📅 ' + D + '\n\n🚨 이슈: cooler down' }]).inner(D).includes('cooler down'), '이슈는 접혀 있어도 보임');
 const row = b => h.split('<tr').find(x => x.includes('>' + b + '<')) || '';
-ok(g.m1 && g.m1.head && g.m1.fresh && g.m1.count === 4, '여러 지점의 보고가 한 묶음'); ok(!g.talk && !g.d, '대화·매장 보고는 그대로');
+ok(g.d && g.d.head && g.d.fresh && g.d.count === 5 && g.m1, '신선 데일리와 매장 보고가 한 묶음'); ok(!g.talk, '대화는 그대로');
 ok(A.groups([list[0]]).m1, '한 건이어도 표로');
 ok(/✗49/.test(row('Pembroke')) && /▼2/.test(row('Pembroke')), '없음·부족 수');
 ok(/✗3</.test(row('Pembroke')) && !/✗9</.test(row('Pembroke')), '다시 낸 부문은 마지막 것');
 ok(row('Miami').includes('<td>✓</td>') && (row('Miami').match(/miss/g) || []).length === 7, '이상 없음 ✓ · 지난 날 안 낸 칸 빨강');
-ok(row('Hollywood').includes('<td>✓</td>') && !row('Hollywood').includes('data-has'), '매장 보고 ✓');
+ok(row('Hollywood').includes('<td>✓</td>') && row('Hollywood').includes('toggleStoreDetail'), '매장 보고 ✓ · 누르면 세부');
 ok(['Miami','Pembroke','Hollywood','Coral','Las Olas'].every(row), '다섯 지점 모두'); ok(!h.includes('🏆'), 'Must-Stock 자료가 없는 날은 칸을 만들지 않음');
 ok(/\.fresh-board\{flex-shrink:0;/.test(B), '방이 길어도 표가 눌려 지점 줄이 잘리지 않음');
+ok(['업무 현황 빠른 공지','긴급 오더 요청','Quick work updates','Avisos de trabajo'].every(x => s.includes(x)), '매니징 룸 성격 메모 (한·영·스페인어)');
+// 매장 상황 보고 접기
+const info = new Function(grab(/function _storeReportInfo\(text\)\{[\s\S]*?\n\}/) + ';return _storeReportInfo')();
+const L1 = info('📋 일일 매니저 보고 — 펨브로크\n📅 2026-12-30 · A · 8:59 PM\n\n👥 근무: X, Y (7 to 9)\n\n📋 오늘 직원 활동:\n⏳ Incomplete: 13\n   · [Aisle 1]\n\n🧊 냉동·냉장 (3/27 측정):\n   🚨 F1 = 40°\n   ⏳ 24개 장비 미측정\n\n🚨 이슈: 냉장고 고장\n수리 요청\n\n📝 메모: m');
+ok(L1.duty === 'X, Y (7 to 9)' && L1.left === '13' && L1.temp === '3/27' && L1.hot === 1 && L1.issue === '냉장고 고장 수리 요청', '매장 보고 요약 ' + JSON.stringify(L1));
+const L2 = info('👥 근무: X\n\n🧊 냉동·냉장: ✅ 이상무'); ok(!L2.issue && !L2.left && !L2.temp, '이슈 없으면 비움');
+const sd = mk([Object.assign(rep('miami','beef','✓ 1/1 확인 · ✗ 없음·안됨 4', 1), { replies:{ a:{ text:'x' } } }), { id:'mr', sender:'Zed', senderBranch:'MIAMI', ts:T, _dailyReport:true, text:'📅 ' + D + '\n\n👥 근무: X\n\n📦 배달 받음: Rhee\n\n📝 메모: hi <b>' }]); sd.open['detail|' + D + '|miami'] = true;
+const dh = sd.inner(D);
+ok(/scrollToMsg\('mr'\)/.test(dh) && dh.includes('On duty: X') && dh.includes('Received: Rhee') && dh.includes('Note: hi'), '지점을 누르면 매니저 리포트 핵심과 전체 글 링크');
+ok(s.includes("top500.html?top=1000&branch=' + br"), '키 아이템은 누른 지점으로 열림');
+ok(/Beef <b>✗4/.test(dh) && /replies 1/.test(dh), '지점을 누르면 부문별 결과와 답글');
+ok(s.includes('if (!_o) continue;'), '매장 보고는 접혀서 나옴');
 // 첫 화면 (tasks.html)
 const tk = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');
 ok(tk.includes('if (empSeesBoard()) return empBoardBar(cur, fix);') && !tk.includes('empStoreBoardHtml'), '지점 버튼과 표는 한 자리 (이름 중복 없음)'); ok(/emp-goal\.mini:not\(\.open\) \.txt\{[^}]*line-clamp:2/.test(tk), '이번 주 목표는 두 줄로');
