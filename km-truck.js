@@ -17,12 +17,13 @@
   function count(all, b, now){ var cur = KMDelivery.dayKey(now), n = 0, w = 0; showDays(all, now).forEach(function(d){ pickDay(all, d, b, cur).forEach(function(x){ n++; if (!x.st) w++; }); }); return { n:n, wait:w }; }
   function toOrder(all){ var o = []; Object.keys(all || {}).sort().forEach(function(d){ live(all[d]).forEach(function(x){ if (x.st === 'order' && !x.ord) o.push(Object.assign({ day:d }, x)); }); }); return o; }
   // 채팅으로 온 요청도 그 지점 칸에: 사진마다 한 줄, 글만 있으면 한 줄 (사장님·본사 글은 제외)
+  function arr(v){ return Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).map(function(k){ return v[k]; }) : []; }
   function withTalk(raw, talk, now){
     var all = {}; Object.keys(raw || {}).forEach(function(d){ all[d] = Object.assign({}, raw[d]); });
-    (talk || []).forEach(function(m){ var ph = (m.photos || []).map(function(p){ return typeof p === 'string' ? p : (p && p.url) || ''; }).filter(Boolean), tx = String(m.text || '').replace(/^🙋\s*/, '').trim(), b = brN(m.senderBranch);
+    (talk || []).forEach(function(m){ try { var ph = arr(m.photos).map(function(p){ return typeof p === 'string' ? p : (p && p.url) || ''; }).filter(Boolean), tx = String(m.text || '').replace(/^🙋\s*/, '').trim(), b = brN(m.senderBranch);
       if (now - m.ts > 36 * 3600000 || SHOPS.indexOf(b) < 0 || /^(OWNER|EXECUTIVE)$/i.test(m.senderRole || '') || /^(DJ|HQ)\b/i.test(m.sender || '')) return;
       var d = nextTruck(m.ts); (ph.length ? ph : ['']).forEach(function(u, i){ var id = 'c' + m.ts + (i ? '_' + i : ''); if ((all[d] || {})[id]) return;
-        var x = { item:(tx || 'See photo') + (ph.length > 1 ? ' (' + (i + 1) + '/' + ph.length + ')' : ''), qty:0, unit:'EA', branch:b, by:m.sender, at:m.ts, chat:1 }; if (u) x.u = u; if (m.rm) x.rm = m.rm; (all[d] = all[d] || {})[id] = x; }); });
+        var x = { item:(tx || 'See photo') + (ph.length > 1 ? ' (' + (i + 1) + '/' + ph.length + ')' : ''), qty:0, unit:'EA', branch:b, by:m.sender, at:m.ts, chat:1 }; if (u) x.u = u; if (m.rm) x.rm = m.rm; (all[d] = all[d] || {})[id] = x; }); } catch(e){ console.warn('[truck talk]', e && e.message); } });   // 이상한 글 하나 때문에 지점 칸이 전부 … 로 멈추지 않게 (2026-12-31)
     return all;
   }
   // 🧺 Supply Request · 📦 Need and over stock 채팅방에 사람이 쓴 글도 여기로 (2026-12-22 사장님 "반드시 이쪽으로 모이도록"). 앱이 자동으로 올린 글(meta.kind: Route·재고 스캔)은 제외
@@ -55,7 +56,7 @@
   window.KMTruck = { soKey:soKey, soRec:soRec, ordRec:ordRec, soList:soList, LEADS:LEADS, isLead:isLead, orderMsgs:orderMsgs, same:same, editPatch:editPatch, count:count, withTalk:withTalk, nextTruck:nextTruck, showDays:showDays, live:live, toOrder:toOrder, roomPosts:roomPosts, ROOMS:ROOMS, SHOPS:SHOPS };
   if (typeof document === 'undefined' || !document.getElementById('truckBoxes')) return;
 
-  var RAW = {}, ALL = {}, OK = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
+  var RAW = {}, ALL = {}, OK = false, PART = false, LATE = false, ERR = false, CATS = null, FULL = null, CAT = '', CART = [], BIG = {}, BUSY = false, BR = '', SEL = '';
   try { CART = JSON.parse(localStorage.getItem('truck.cart') || '[]') || []; } catch(e){}
   var $ = function(i){ return document.getElementById(i); };
   function keep(){ try { localStorage.setItem('truck.cart', JSON.stringify(CART)); } catch(e){} }
@@ -84,14 +85,15 @@
   function qs(x){ return +x.qty > 0 ? ' x' + x.qty + ' ' + (x.unit || 'EA') : ''; }
   function parse(s){ var m = /^(.+?)\s*(?:[x×]\s*(\d+(?:\.\d+)?)|\s(\d+(?:\.\d+)?)\s*(ea|box|boxes|lb|lbs))$/i.exec(s); return m ? { item:m[1].trim(), qty:+(m[2] || m[3]), unit:/^b/i.test(m[4] || '') ? 'BOX' : /^l/i.test(m[4] || '') ? 'LB' : m[4] ? 'EA' : '' } : { item:s, qty:'', unit:'' }; }
 
-  function mix(){ ALL = withTalk(RAW, ROOMS_NOW.supply_req.concat(ROOMS_NOW.need_overstock, TALK), Date.now()); }
+  function mix(){ ALL = withTalk(RAW, ROOMS_NOW.supply_req.concat(ROOMS_NOW.need_overstock, TALK), Date.now());
+    if (!OK) { var t = KMDelivery.dayKey(Date.now()); Object.keys(ALL).forEach(function(d){ if (d < t) delete ALL[d]; }); } }   // 지난 날 답을 아직 못 받았으면 '답 안 함'으로 보이지 않게
   var ROOMS_NOW = { supply_req:[], need_overstock:[] };
   // 채팅에서 온 줄은 처음 누를 때 요청으로 저장된다
   function base(d, id){ return (RAW[d] || {})[id] ? {} : Object.assign({}, (ALL[d] || {})[id]); }
   // 큰 숫자는 남은(답할) 것만. 답한 것까지 세면 다 확인해도 숫자가 안 줄어 보인다 (2026-12-28 사장님 "118이 그대로야")
   function boxes(){
     $('truckBoxes').innerHTML = SHOPS.map(function(b){ var c = count(ALL, b, Date.now());
-      return '<button class="tkb' + (c.wait ? ' w' : c.n ? ' d' : '') + '" data-go="' + b + '"><span>' + b + '</span><b>' + (OK ? c.wait : ERR ? '!' : '…') + '</b><i>' + (ERR && !OK ? L3('다시 열어 주세요','reopen page','abra de nuevo') : !OK ? '&nbsp;' : !c.n ? L3('요청 없음','no request','sin pedidos') : c.wait ? L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : L3('✓ 모두 답함','✓ all done','✓ listo')) + '</i></button>'; }).join('');
+      return '<button class="tkb' + (c.wait ? ' w' : c.n ? ' d' : '') + '"' + (!OK && !PART && (LATE || ERR) ? ' onclick="location.reload()"' : ' data-go="' + b + '"') + '><span>' + b + '</span><b>' + (OK || PART ? c.wait : ERR || LATE ? '↻' : '…') + '</b><i>' + (PART && !OK ? L3('더 불러오는 중…','loading more…','cargando más…') : LATE && !OK ? L3('눌러서 다시 열기','tap to reload','toque para recargar') : ERR && !OK ? L3('다시 열어 주세요','reopen page','abra de nuevo') : !OK ? '&nbsp;' : !c.n ? L3('요청 없음','no request','sin pedidos') : c.wait ? L3('답할 것 ' + c.wait, c.wait + ' to answer', c.wait + ' sin resp.') : L3('✓ 모두 답함','✓ all done','✓ listo')) + '</i></button>'; }).join('');
   }
   // 🖼 한눈에 보이는 요청 카드 (2026-12-26 사장님 "눈에 확 띄는 요청 리스트, 사진이 너무 작아"): 사진 크게 + 수량은 사진 위에 크게
   //    직접 찍은 사진은 200px 작은 것(t)만 목록에 있어 흐리다 → 화면에 보이는 카드만 큰 사진(dispatchPhotos)을 받아 바꾼다
@@ -302,10 +304,18 @@
   var OFF = null;
   window.KMTruck.ui = { pic:pic, ok:function(){ return OK; }, all:function(){ return ALL; }, cats:function(){ return CATS; }, full:function(){ return FULL; }, load:loadAll };
   window.addEventListener('popstate', function(){ edClose(); if (SEL) { SEL = ''; list(); } });   // 폰의 뒤로 버튼으로도 닫힌다
-  window.truckTalk = function(){ mix(); if (OK) list(); };
+  window.truckTalk = function(){ mix(); if (OK || PART) list(); };
   window.truckRender = function(){ form(); list(); };
+  // 📶 2026-12-31 사장님 "앱이 먹통이야": 지난 8일치(사진 포함)를 다 받을 때까지 칸이 … 로 멈춰 있었다.
+  //   오늘 것만 따로 먼저 받아 보여 주고, 15초가 지나도 아무것도 없으면 [눌러서 다시 열기]
+  function quick(n){ if (OK || PART) return;
+    fetch(String(FB.ref(FB.db, 'dispatch/lasolas/daily')) + '.json?orderBy=' + encodeURIComponent('"$key"') + '&startAt=' + encodeURIComponent(JSON.stringify(KMDelivery.dayKey(Date.now()))), { cache:'no-store' })
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(v){ if (OK || PART) return; RAW = v || {}; mix(); PART = true; list(); })
+      .catch(function(e){ console.warn('[truck quick]', e && e.message); if (n < 4) setTimeout(function(){ quick(n + 1); }, 2500); }); }
   window.subscribeTruck = function(){ if (!FB || OFF) return;
-    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; mix(); OK = true; ERR = false; list(); soTidy(); askWho(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
+    setTimeout(function(){ quick(1); }, 700); setTimeout(function(){ if (!OK && !PART) { LATE = true; boxes(); } }, 15000);
+    OFF = FB.onValue(FB.query(FB.ref(FB.db, 'dispatch/lasolas/daily'), FB.orderByKey(), FB.limitToLast(8)), function(s){ RAW = s.val() || {}; OK = true; ERR = false; mix(); list(); soTidy(); askWho(); }, function(e){ console.warn('[truck]', e && e.message); OFF = null; ERR = true; list(); });
     FB.onValue(FB.ref(FB.db, 'dispatch/lasolas/selfOrder'), function(s){ SO = s.val() || {}; SOK = true; soDraw(); soTidy(); }, function(e){ console.warn('[self order]', e && e.message); });
     Object.keys(ROOMS).forEach(function(r){ FB.onValue(FB.query(FB.ref(FB.db, 'chat/messages/' + r), FB.orderByKey(), FB.limitToLast(40)), function(s){ ROOMS_NOW[r] = roomPosts(r, s.val()); truckTalk(); }, function(e){ console.warn('[truck room]', r, e && e.message); }); }); };
   fetch('./km-truck-items.json?v=2').then(function(r){ return r.json(); }).then(function(j){ CATS = j; form(); }).catch(function(){ CATS = []; });
