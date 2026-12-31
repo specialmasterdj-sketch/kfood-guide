@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_31_one_bundle';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
+    var BUST = 'chat_2026_12_31_core';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -3500,14 +3500,15 @@ function openStoreDay(date, store){   // 접힌 묶음에서 지점을 누르면
 }
 function _freshBoardInner(date){
   if (!window.kmStoreBoard) return '';
-  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {}, posted = {}, issues = {};
+  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {}, posted = {}, issues = {}, info = {}; let newer = false;
   (MSGS || []).forEach(m => {
-    const k = _rptRef(m); if (!k || k.date !== date) return;
+    const k = _rptRef(m); if (!k) return;
+    if (k.date !== date) { if (k.date > date) newer = true; return; }
     posted[k.store] = 1;
     notes[k.store] = (notes[k.store] || 0) + Object.values(m.replies || {}).filter(r => r && !r.deleted).length;
     if (m._dailyReport) {
       daily[k.br] = 1;
-      const x = _storeReportInfo(m.text).issue; if (x) issues[m.id] = [k.store, x];
+      const inf = info[k.store] = _storeReportInfo(m.text); if (inf.issue) issues[m.id] = [k.store, inf.issue];
     } else if (m._keyReport) {
       const id = k.store + '|' + m._keyReport.zone;
       if (!fresh[id] || (m.ts || 0) >= at[id]) { fresh[id] = _freshCounts(m.text); at[id] = m.ts || 0; }   // 다시 낸 부문은 마지막 것
@@ -3523,7 +3524,18 @@ function _freshBoardInner(date){
   if (open) h += kmStoreBoard.table(Object.assign({ lang: LANG, date, notes, posted,
     row: s => posted[s] ? "toggleFreshStore('" + _freshOpenKey({ date, store:s }) + "')" : '',
     open: s => !!__rptOpen[_freshOpenKey({ date, store:s })] }, d));
-  else h += '<div class="fb-sum" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')">' + kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(x => {
+  else if (!newer) {   // 가장 최근 날: 지점마다 한 줄 — 신선 식품 · 키 아이템(Must-Stock) · 매니저 리포트의 핵심 (2026-12-31 사장님). 지난 날은 보고 수만
+    const cls = (ok, any, due) => ok ? 'full' : any ? 'part' : kmStoreBoard.late(date, due) ? 'zero' : 'wait';
+    h += '<div class="fb-core"><div class="hd"><span></span><span>🥬 ' + T('신선 식품', 'Fresh', 'Frescos') + '</span>' + (d.must ? '<span>🏆 ' + T('키 아이템', 'Key items', 'Clave') + '</span>' : '<span></span>') + '<span>📝 ' + T('매니저 리포트', 'Manager', 'Gerente') + '</span></div>' +
+      kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(([s, br]) => {
+        const z = kmStoreBoard.ZONES.map(y => fresh[s + '|' + y[0]]).filter(Boolean), no = z.reduce((a, c) => a + c.no, 0), low = z.reduce((a, c) => a + c.low, 0);
+        const mr = d.must && d.must[br], p = mr && mr.total ? Math.round(mr.chk / mr.total * 100) : 0, i = info[s];
+        return '<div class="rw"' + (posted[s] ? ' onclick="openStoreDay(\'' + escapeHtml(date) + '\',\'' + s + '\')"' : '') + '><b>' + nm(s) + '</b>' +
+          '<span class="' + cls(z.length === 7, z.length, '10:00') + '">' + z.length + '/7' + (no ? ' <i class="no">✗' + no + '</i>' : '') + (low ? ' <i class="low">▼' + low + '</i>' : '') + '</span>' +
+          (d.must ? '<span class="' + cls(p >= 90, mr && mr.chk, '17:00') + '">' + p + '%</span>' : '<span class="wait">·</span>') +
+          '<span class="' + cls(!!daily[br], 0, '21:30') + '">' + (daily[br] ? '✓' + (i && i.left ? ' <i class="low">⏳' + i.left + '</i>' : '') + (i && i.hot ? ' <i class="no">🌡' + i.hot + '</i>' : '') : '–') + '</span></div>'; }).join('') +
+      '<div class="ft">' + T('✗ 없음 · ▼ 부족 · ⏳ 미완료 업무', '✗ out · ▼ low · ⏳ tasks not done', '✗ no hay · ▼ poco · ⏳ sin terminar') + '</div></div>';
+  } else h += '<div class="fb-sum" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')">' + kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(x => {
     const c = kmStoreBoard.count(d, x[1]);
     return '<span' + (posted[x[0]] ? ' onclick="event.stopPropagation();openStoreDay(\'' + escapeHtml(date) + '\',\'' + x[0] + '\')"' : '') + ' class="' + (c.n >= c.of ? 'full' : c.n ? 'part' : 'zero') + '">' + nm(x[0]) + '<b>' + c.n + '/' + c.of + '</b></span>'; }).join('') + '</div>';
   Object.keys(issues).forEach(id => { h += '<div class="fb-iss" onclick="scrollToMsg(\'' + id + '\')">🚨 <b>' + nm(issues[id][0]) + '</b> ' + escapeHtml(issues[id][1]) + '</div>'; });   // 이슈는 접혀 있어도 보인다

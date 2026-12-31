@@ -14,7 +14,8 @@ const list = [rep('pembroke','produce','✓ 127/127 확인 · 🟡 부족 2 · �
   { id:'talk', sender:'B', ts:T + 3 * 60000, text:'hello everyone in the room' }, rep('miami','pork','✓ 31/31 확인 · ✗ 없음 0', 4), rep('pembroke','beef','✓ 32/32 확인 · ✗ 없음·안됨 3', 5),
   { id:'d', sender:'C', senderBranch:'HOLLYWOOD', ts:T, text:'📅 ' + D, _dailyReport:true }];
 const A = mk(list), g = A.groups(list), shut = A.inner(D); A.open['freshday|' + D] = true; const h = A.inner(D);
-ok(/Pembroke<b>2\/8</.test(shut) && /Hollywood<b>1\/8</.test(shut) && !shut.includes('<table'), '접힌 묶음에 지점별 보고 수');
+ok(/Pembroke<\/b><span class="part">2\/7 <i class="no">✗52/.test(shut) && /Hollywood<\/b><span class="zero">0\/7<\/span>.*?<span class="full">✓/.test(shut) && !shut.includes('<table'), '최근 날: 지점별 핵심 한 줄');
+ok(/Pembroke<b>2\/8</.test(mk(list.concat([Object.assign(rep('miami','beef','✓ 1/1 확인', 9), { id:'nx', _keyReport:{ kind:'fresh', zone:'beef', store:'miami', date:'2026-12-02' } })])).inner(D)), '지난 날: 지점별 보고 수만');
 ok(mk([{ id:'i', sender:'C', senderBranch:'MIAMI', ts:T, _dailyReport:true, text:'📅 ' + D + '\n\n🚨 이슈: cooler down' }]).inner(D).includes('cooler down'), '이슈는 접혀 있어도 보임');
 const row = b => h.split('<tr').find(x => x.includes('>' + b + '<')) || '';
 ok(g.d && g.d.head && g.d.fresh && g.d.count === 5 && g.m1, '신선 데일리와 매장 보고가 한 묶음'); ok(!g.talk, '대화는 그대로');
