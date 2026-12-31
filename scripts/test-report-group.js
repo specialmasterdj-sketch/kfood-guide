@@ -21,6 +21,7 @@ const _isAutoReportMsg = eval('(' + extractFn('_isAutoReportMsg') + ')');
 // 2026-12-31: 지점별 보고 묶음 판정(_rptRef)도 실제 소스로 (자세한 확인은 test-fresh-board.js)
 const window = {};
 const _isFreshReport = eval(src.match(/const _isFreshReport = (.+);/)[1]);
+const ACTIVE_ROOM_ = ''; const _rptKind = eval('(' + extractFn('_rptKind').replace('ACTIVE_ROOM', 'ACTIVE_ROOM_') + ')');
 const _isStoreReport = eval(src.match(/const _isStoreReport = (.+);/)[1]);
 const _rptRef = eval('(' + extractFn('_rptRef') + ')');
 const _computeReportGroups = eval('(' + extractFn('_computeReportGroups') + ')');

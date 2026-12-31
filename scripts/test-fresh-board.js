@@ -37,6 +37,13 @@ const dh = sd.inner(D);
 ok(/scrollToMsg\('mr'\)/.test(dh) && dh.includes('On duty: X') && dh.includes('Received: Rhee') && dh.includes('Note: hi'), '지점을 누르면 매니저 리포트 핵심과 전체 글 링크');
 ok(s.includes("top500.html?top=1000&branch=' + br"), '키 아이템은 누른 지점으로 열림');
 ok(/Beef <b>✗4/.test(dh) && /replies 1/.test(dh), '지점을 누르면 부문별 결과와 답글');
+// 🌡 온도 · 영업준비 보고도 묶음으로 (오더 요청은 방에 그대로)
+const tm = { id:'tm', sender:'Ana', senderBranch:'MIAMI', ts:T, _tempDailyReport:true, text:'🌡 일일 온도 보고 — MIAMI\n📅 ' + D + ' · 오전\n📊 총 45회 측정 · ✅ 32 · ⚠️ 5 · 🚨 8\n\n⚠️ 이상 3건:\n   🚨 [오전] Open cooler = 43° (목표 32~40°)\n   ⚠️ [오전] Drink = 41° (목표 32~40°)\n   🚨 [오후] Open cooler = 45° (목표 32~40°)', meta:{ kind:'temp_daily_complete', branch:'MIAMI', date:D, normal:32, warn:5, danger:8 } };
+const tl = [tm, { id:'ts', sender:'Bo', senderBranch:'LASOLAS', ts:T, text:'🌡 일일 온도 보고\n📅 ' + D + '\n   🚨 F1 = 45°F', meta:{ kind:'temp_daily_summary', branch:'LASOLAS' } }, { id:'dc', sender:'C', senderBranch:'MIAMI', ts:T, text:'🕙 x', meta:{ kind:'dept_check', branch:'MIAMI', date:D, ok:1, warn:2, bad:3 } },
+  { id:'od', sender:'C', senderBranch:'MIAMI', ts:T, text:'🚚 [Miami] 오더 요청', meta:{ kind:'dept_check_orders', branch:'MIAMI', date:D } }, { id:'hv', sender:'x', senderBranch:'MIAMI', ts:T, text:'🚨 경유 품목', meta:{ kind:'hub_violation', branch:'MIAMI' } }];
+const tb = mk(tl), tg = tb.groups(tl); ok(tg.tm && tg.ts && tg.dc && !tg.od && !tg.hv, '온도·영업준비는 묶음, 오더 요청·경고는 방에');
+ok(/Miami.*?– <i class="no">🌡8</.test(tb.inner(D)) && /Las Olas.*?🌡1/.test(tb.inner(D)), '지점 줄에 온도 위험 수'); tb.open['detail|' + D + '|miami'] = true;
+ok(/Open cooler <b>43° · 45°</.test(tb.inner(D)) && tb.inner(D).includes("scrollToMsg('tm')") && tb.inner(D).includes('❌ 3'), '세부에 이상 장비와 전체 글');
 ok(s.includes('if (!_o) continue;'), '매장 보고는 접혀서 나옴');
 // 첫 화면 (tasks.html)
 const tk = fs.readFileSync(path.join(__dirname, '..', 'tasks.html'), 'utf8');

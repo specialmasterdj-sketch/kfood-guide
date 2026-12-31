@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_31_detail';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
+    var BUST = 'chat_2026_12_31_temp';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -3470,15 +3470,40 @@ function _isAutoReportMsg(m){
 //   신선 데일리는 지점마다 부문(7개)별로 한 건씩 올라와 방을 덮었다 → 하루 한 장의 표(지점 × 부문)로.
 //   지점 줄을 누르면 그 지점의 원래 글(답글·리액션 포함)이 표 밑에 펼쳐진다. 저장된 글은 그대로 둔다.
 const _isFreshReport = m => !!(m && m._keyReport && m._keyReport.kind === 'fresh' && !m.deleted);
+// 🌡 2026-12-31 사장님 "왜 애나 보고가 보이지?" — 온도 보고가 묶음에서 빠져 한 화면을 덮었다.
+//   매니징 룸에 자동으로 올라오는 보고는 전부 지점 묶음으로. 오더 요청(dept_check_orders)·경고·호출은 방에 그대로 둔다. 온도 방·부서 방은 건드리지 않는다.
+function _rptKind(m){
+  if (!m || m.deleted) return '';
+  if (m._dailyReport) return 'daily';
+  if (m._dailyReportAmendment) return 'amend';
+  if (ACTIVE_ROOM !== 'managing') return '';
+  const k = String((m.meta && m.meta.kind) || '');
+  if (m._tempDailyReport || m._tempReport || /^temp_(daily|manual)/.test(k)) return 'temp';
+  if (k === 'dept_check') return 'dept';
+  return m._keyReport && m._keyReport.kind === 'grocery' ? 'grocery' : '';
+}
+function _rptTitle(m, T){
+  return { amend: '📦 ' + T('발주 보강', 'Order update', 'Pedido extra'), temp: '🌡 ' + T('온도 보고', 'Temperature report', 'Temperaturas'), dept: '🕙 ' + T('영업준비 보고', 'Opening check', 'Apertura'),
+    grocery: '🥫 ' + T('그로서리 점검', 'Grocery check', 'Abarrotes') }[_rptKind(m)] || '📝 ' + T('매니저 리포트', 'Manager report', 'Reporte gerente');
+}
+function _tempInfo(m){   // 온도 글에서 이상 장비만 — 같은 장비의 여러 측정은 한 줄로
+  const by = {}, x = m.meta || {}; let red = 0;
+  String(m.text || '').split('\n').forEach(l => {
+    const r = /^\s*(🚨|⚠️)(?:\s*🕐\S*)?\s*(?:\[[^\]]*\]\s*)?(.+?) = (-?[\d.]+)°/.exec(l); if (!r) return;
+    const o = by[r[2]] = by[r[2]] || { name: r[2], v: [], red: 0 }; o.v.push(r[3] + '°'); if (r[1] === '🚨') { o.red++; red++; }
+  });
+  return { red: x.danger != null ? +x.danger : red, warn: x.warn, normal: x.normal, list: Object.values(by).sort((a, b) => b.red - a.red) };
+}
 // 📊 2026-12-31 사장님: "각 지점별 취합한 하나의 보고 모음이면 좋아" — 신선 데일리 + 매장 상황 보고(발주 보강 포함)를 날짜별 한 묶음으로.
 //   ref = 이 글이 어느 날짜·지점의 보고인지. 보고가 아니거나 지점을 모르면 null (보통 글처럼 나온다)
 function _rptRef(m){
   if (!m || m.deleted) return null;
   if (_isFreshReport(m)) return m._keyReport.date ? { date: m._keyReport.date, store: m._keyReport.store } : null;
-  if (!m._dailyReport && !m._dailyReportAmendment) return null;
-  const st = window.kmStoreBoard && kmStoreBoard.STORES.find(x => x[1] === (m.senderBranch === 'LAS_OLAS' ? 'LASOLAS' : m.senderBranch));
+  if (!_rptKind(m)) return null;
+  const br0 = (m.meta && m.meta.branch) || m.senderBranch;
+  const st = window.kmStoreBoard && kmStoreBoard.STORES.find(x => m._keyReport ? x[0] === m._keyReport.store : x[1] === ({ LAS_OLAS:'LASOLAS', WEST_PALM:'WEST_PALM_BEACH' }[br0] || br0));
   if (!st) return null;
-  const d = /📅\s*(\d{4}-\d{2}-\d{2})/.exec(m.text || '');
+  const d = /📅\s*(\d{4}-\d{2}-\d{2})/.exec(m.text || '') || /^(\d{4}-\d{2}-\d{2})$/.exec((m.meta && m.meta.date) || '');
   return { date: d ? d[1] : kmStoreBoard.nyDay(m.ts || 0), store: st[0], br: st[1] };
 }
 function _freshCounts(text){   // km-key-report.js 가 쓴 셋째 줄에서 숫자를 읽는다
@@ -3513,29 +3538,33 @@ function _storeDetailHTML(date, s, br, fresh, mids, reports, talk, mr, T){
     return '<div class="dl" onclick="' + go(id) + '"><em style="margin:0">💬 ' + escapeHtml(T(y[2], y[3], y[4])) + ' — ' + T('답글', 'replies', 'respuestas') + ' ' + n + ' ›</em></div>'; }).join('');
   if (mr && mr.total) h += '<a class="dl" href="./top500.html?top=1000&branch=' + br + '">' + sec('🏆 ' + T('키 아이템', 'Key items', 'Clave'), (mr.chk || 0) + '/' + mr.total + ' (' + Math.round((mr.chk || 0) / mr.total * 100) + '%) ›') +
     '<p>✅ ' + T('있음', 'Have', 'Hay') + ' ' + (mr.have || 0) + ' · 🔸 ' + T('조금 남음', 'Low', 'Poco') + ' ' + (mr.low || 0) + ' · ❌ ' + T('없음', 'Out', 'No hay') + ' ' + (mr.none || 0) + ' · 🛒 ' + T('주문 중', 'Ordering', 'Pedido') + ' ' + (mr.ord || 0) + '</p></a>';
-  if (!reports.length) h += sec('📝 ' + T('매니저 리포트', 'Manager report', 'Reporte gerente'), T('아직 없음', 'Not sent', 'No enviado'));
-  reports.forEach(m => {
+  if (!reports.some(m => m._dailyReport)) h += sec('📝 ' + T('매니저 리포트', 'Manager report', 'Reporte gerente'), T('아직 없음', 'Not sent', 'No enviado'));
+  reports.slice().sort((a, b) => (b._dailyReport ? 1 : 0) - (a._dailyReport ? 1 : 0)).forEach(m => {
+    const t = _rptKind(m) === 'temp' ? _tempInfo(m) : null, bad = _rptKind(m) === 'dept' && m.meta ? m.meta : null;
     const i = _storeReportInfo(m.text), ln = (ic, l, v) => v ? '<p>' + ic + ' ' + l + ': ' + escapeHtml(v) + '</p>' : '';
     const rp = Object.values(m.replies || {}).filter(x => x && !x.deleted).length, ph = (m.photos || []).length;
-    h += '<div class="dl" onclick="' + go(m.id) + '">' + sec((m._dailyReportAmendment ? '📦 ' + T('발주 보강', 'Order update', 'Pedido extra') : '📝 ' + T('매니저 리포트', 'Manager report', 'Reporte gerente')), escapeHtml(String(m.sender || '?').split(' ')[0]) + ' · ' + fmtMsgTime(new Date(m.ts || 0))) +
+    h += '<div class="dl" onclick="' + go(m.id) + '">' + sec(_rptTitle(m, T), escapeHtml(String(m.sender || '?').split(' ')[0]) + ' · ' + fmtMsgTime(new Date(m.ts || 0))) +
+      (t ? '<p>' + (t.normal != null ? '✅ ' + t.normal + ' · ⚠️ ' + (t.warn || 0) + ' · ' : '') + '🚨 ' + t.red + '</p>' + t.list.map(o => '<p>' + (o.red ? '🚨 ' : '⚠️ ') + escapeHtml(o.name) + ' <b>' + escapeHtml(o.v.join(' · ')) + '</b></p>').join('') :
+       bad ? '<p>✅ ' + (bad.ok || 0) + ' · ⚠️ ' + (bad.warn || 0) + ' · ❌ ' + (bad.bad || 0) + '</p>' :
       ln('👥', T('근무', 'On duty', 'Turno'), i.duty) + ln('⏳', T('미완료 업무', 'Tasks not done', 'Sin terminar'), i.left) + ln('🧊', T('온도 측정', 'Temp checks', 'Temperatura'), i.temp) + ln('🌡', T('온도 이상', 'Temp alerts', 'Alertas'), i.hot ? String(i.hot) : '') +
-      ln('📦', T('배달 받음', 'Received', 'Recibido'), i.got) + ln('🛒', T('오늘 발주', 'Ordered', 'Pedido hoy'), i.ord) + ln('👤', T('결근', 'Absent', 'Ausente'), i.abs) + ln('🚨', T('이슈', 'Issue', 'Problema'), i.issue) + ln('🗒', T('메모', 'Note', 'Nota'), i.memo) +
+      ln('📦', T('배달 받음', 'Received', 'Recibido'), i.got) + ln('🛒', T('오늘 발주', 'Ordered', 'Pedido hoy'), i.ord) + ln('👤', T('결근', 'Absent', 'Ausente'), i.abs) + ln('🚨', T('이슈', 'Issue', 'Problema'), i.issue) + ln('🗒', T('메모', 'Note', 'Nota'), i.memo)) +
       '<em>' + T('전체 글', 'Full report', 'Reporte completo') + (ph ? ' · 📷' + ph : '') + (rp ? ' · 💬' + rp : '') + ' · ' + T('답글 쓰기', 'reply', 'responder') + ' ›</em></div>'; });
   return '<div class="fb-det">' + h + '</div>';
 }
 function _freshBoardInner(date){
   if (!window.kmStoreBoard) return '';
-  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {}, posted = {}, issues = {}, info = {}, mids = {}, reports = {}, talk = {}; let newer = false;
+  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {}, posted = {}, issues = {}, info = {}, mids = {}, reports = {}, talk = {}, temps = {}; let newer = false;
   (MSGS || []).forEach(m => {
     const k = _rptRef(m); if (!k) return;
     if (k.date !== date) { if (k.date > date) newer = true; return; }
     posted[k.store] = 1;
     notes[k.store] = (notes[k.store] || 0) + Object.values(m.replies || {}).filter(r => r && !r.deleted).length;
     if (_isStoreReport(m)) (reports[k.store] = reports[k.store] || []).push(m);
+    if (_rptKind(m) === 'temp') { if (!temps[k.store] || (m.ts || 0) >= temps[k.store].ts) temps[k.store] = { ts: m.ts || 0, red: _tempInfo(m).red }; }
     if (m._dailyReport) {
       daily[k.br] = 1;
       const inf = info[k.store] = _storeReportInfo(m.text); if (inf.issue) issues[m.id] = [k.store, inf.issue];
-    } else if (m._keyReport) {
+    } else if (_isFreshReport(m)) {
       const id = k.store + '|' + m._keyReport.zone, n = Object.values(m.replies || {}).filter(x => x && !x.deleted).length;
       if (n) (talk[k.store] = talk[k.store] || []).push([m.id, m._keyReport.zone, n]);
       if (!fresh[id] || (m.ts || 0) >= at[id]) { fresh[id] = _freshCounts(m.text); at[id] = m.ts || 0; mids[id] = m.id; }   // 다시 낸 부문은 마지막 것
@@ -3558,12 +3587,12 @@ function _freshBoardInner(date){
     h += '<div class="fb-core"><div class="hd"><span></span><span>🥬 ' + T('신선 식품', 'Fresh', 'Frescos') + '</span>' + (d.must ? '<span>🏆 ' + T('키 아이템', 'Key items', 'Clave') + '</span>' : '<span></span>') + '<span>📝 ' + T('매니저 리포트', 'Manager', 'Gerente') + '</span></div>' +
       kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(([s, br]) => {
         const z = kmStoreBoard.ZONES.map(y => fresh[s + '|' + y[0]]).filter(Boolean), no = z.reduce((a, c) => a + c.no, 0), low = z.reduce((a, c) => a + c.low, 0);
-        const mr = d.must && d.must[br], p = mr && mr.total ? Math.round(mr.chk / mr.total * 100) : 0, i = info[s];
+        const mr = d.must && d.must[br], p = mr && mr.total ? Math.round(mr.chk / mr.total * 100) : 0, i = info[s], hot = temps[s] ? temps[s].red : i ? i.hot : 0;   // 온도 보고가 있으면 그 숫자
         return '<div class="rw' + (isDet(s) ? ' on' : '') + '" onclick="' + tap(s) + '"><b>' + nm(s) + ' <u>' + (isDet(s) ? '▴' : '▾') + '</u></b>' +
           '<span class="' + cls(z.length === 7, z.length, '10:00') + '">' + z.length + '/7' + (no ? ' <i class="no">✗' + no + '</i>' : '') + (low ? ' <i class="low">▼' + low + '</i>' : '') + '</span>' +
           (d.must ? '<span class="' + cls(p >= 90, mr && mr.chk, '17:00') + '">' + p + '%</span>' : '<span class="wait">·</span>') +
-          '<span class="' + cls(!!daily[br], 0, '21:30') + '">' + (daily[br] ? '✓' + (i && i.left ? ' <i class="low">⏳' + i.left + '</i>' : '') + (i && i.hot ? ' <i class="no">🌡' + i.hot + '</i>' : '') : '–') + '</span></div>' + det(s); }).join('') +
-      '<div class="ft">' + T('✗ 없음 · ▼ 부족 · ⏳ 미완료 업무', '✗ out · ▼ low · ⏳ tasks not done', '✗ no hay · ▼ poco · ⏳ sin terminar') + '</div></div>';
+          '<span class="' + cls(!!daily[br], 0, '21:30') + '">' + (daily[br] ? '✓' + (i && i.left ? ' <i class="low">⏳' + i.left + '</i>' : '') : '–') + (hot ? ' <i class="no">🌡' + hot + '</i>' : '') + '</span></div>' + det(s); }).join('') +
+      '<div class="ft">' + T('✗ 없음 · ▼ 부족 · ⏳ 미완료 업무 · 🌡 온도 위험', '✗ out · ▼ low · ⏳ tasks not done · 🌡 temp alerts', '✗ no hay · ▼ poco · ⏳ sin terminar · 🌡 alerta temp.') + '</div></div>';
   } else h += '<div class="fb-sum" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')">' + kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(x => {
     const c = kmStoreBoard.count(d, x[1]);
     return '<span onclick="event.stopPropagation();' + tap(x[0]) + '" class="' + (c.n >= c.of ? 'full' : c.n ? 'part' : 'zero') + '">' + nm(x[0]) + '<b>' + c.n + '/' + c.of + '</b></span>'; }).join('') + '</div>' + allDet();
@@ -3572,7 +3601,7 @@ function _freshBoardInner(date){
 }
 // 📝 2026-12-31 사장님 "너무 자리를 많이 차지해" — 매장 상황 보고(일일 매니저 보고) 글이 한 건에 한 화면을 덮었다.
 //   지점 묶음에 들어가고, 지점을 모르는 보고만 두 줄 카드로 남는다. 누르면 원래 글이 그대로 펼쳐진다.
-const _isStoreReport = m => !!(m && (m._dailyReport || m._dailyReportAmendment));
+const _isStoreReport = m => !!_rptKind(m);
 function _storeReportInfo(text){   // daily-report.html 이 쓰는 글에서 핵심만
   const t = String(text || ''), one = re => { const x = re.exec(t); return x ? x[1].trim() : ''; };
   return { duty: one(/^👥[^:\n]*:\s*(.+)$/m), left: one(/^\s*⏳[^\d\n]*:\s*(\d+)/m), temp: one(/^🧊[^(\n]*\((\d+\/\d+)/m), hot: (t.match(/^ {3}🚨/gm) || []).length,
@@ -3591,7 +3620,7 @@ function _storeReportCard(m, branchTxt, time, open){
   const sum = [i.duty && '👥 ' + i.duty, i.left && '⏳ ' + T('미완료 ','Incomplete ','Pendiente ') + i.left, i.temp && '🧊 ' + i.temp, i.hot && '🌡 ' + T('온도 이상 ','Temp alert ','Alerta temp. ') + i.hot,
     m.photos && m.photos.length && '📷 ' + m.photos.length, rp && '💬 ' + rp, rx && '👍 ' + rx].filter(Boolean).join(' · ');
   return '<div class="day-rpt' + (open ? ' open' : '') + '" data-rid="' + m.id + '"' + (open ? '' : ' data-msg-id="' + m.id + '"') + ' onclick="toggleStoreReport(\'' + m.id + '\')">' +
-    '<div class="dr-h"><b>' + (m._dailyReportAmendment ? '📦 ' + T('발주 보강','Order update','Pedido extra') : '📝 ' + T('매장 상황 보고','Store report','Reporte')) + escapeHtml(branchTxt) + '</b><small>' + escapeHtml(String(m.sender || '?').split(' ')[0]) + ' · ' + time + ' ' + (open ? '▴' : '▾') + '</small></div>' +
+    '<div class="dr-h"><b>' + _rptTitle(m, T) + escapeHtml(branchTxt) + '</b><small>' + escapeHtml(String(m.sender || '?').split(' ')[0]) + ' · ' + time + ' ' + (open ? '▴' : '▾') + '</small></div>' +
     (open ? '' : (sum ? '<div class="dr-s">' + escapeHtml(sum) + '</div>' : '') + (i.issue ? '<div class="dr-i">🚨 ' + escapeHtml(i.issue) + '</div>' : '')) + '</div>';
 }
 function _computeReportGroups(list){
