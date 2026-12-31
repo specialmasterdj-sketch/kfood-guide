@@ -13,7 +13,7 @@
 <script>
   // 🔄 BUST 마커 + 실시간 폴링 — 매장 직원 폰까지 자동 업데이트.
   (function(){
-    var BUST = 'chat_2026_12_30_room_memo';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
+    var BUST = 'chat_2026_12_31_one_bundle';   // 🔔 방마다 빨간 숫자만 (맨 위 이름 목록 제거) + 방 기록이 지워지던 것 수정
     var KEY = 'kmtools_bust_chat';
     try {
       if (localStorage.getItem(KEY) !== BUST) {
@@ -93,7 +93,7 @@
 <script src="./km-push.js?v=1" defer></script>
 <script src="./lang-sync.js?v=1"></script>
 <script src="./km-must-stock.js?v=5"></script>
-<script src="./km-store-board.js?v=1"></script>
+<script src="./km-store-board.js?v=2"></script>
 <script src="./nav-sidebar.js?v=54-vip" defer></script>
 <script src="./km-account-card.js?v=3" defer></script>
 <!-- chat.html 자체 popstate 가 라이트박스/룸 목록 처리 → back-nav.js 자동 push 비활성 -->
@@ -332,6 +332,13 @@ a{color:inherit;text-decoration:none}
 .msg .fwd-badge{font-size:.72em;color:#6b7280;background:#f3f4f6;border-radius:8px;padding:2px 8px;display:inline-block;margin:2px 0 4px;cursor:pointer}
 .msg.rpt-group .body{background:#f8fafc;border:1px dashed #cbd5e1}
 .rpt-line{font-size:.8em;color:#374151;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day-rpt{flex-shrink:0;margin:0 0 8px;padding:8px 10px;background:#fff;border:1px solid #cfe3d7;border-left:4px solid #1a5c3a;border-radius:10px;cursor:pointer;font-size:12.5px;line-height:1.4;color:#475569}
+.day-rpt .dr-h{display:flex;gap:8px;align-items:baseline}
+.day-rpt .dr-h b{flex:1;min-width:0;font-size:13.5px;color:#1a5c3a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day-rpt .dr-h small{flex:none;color:#6b7280;font-size:11.5px}
+.day-rpt .dr-s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day-rpt .dr-i{color:#b91c1c;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.day-rpt.open{margin-bottom:4px;background:#f0fdf4}
 .mng-memo{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin:-2px 10px 10px;padding:8px 10px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;font-size:12px;line-height:1.35;color:#475569;font-weight:600}
 .mng-memo b{grid-column:1/-1;font-size:13px;font-weight:800;color:#92400e}
 .rpt-toggle{color:#15803d;font-weight:700;font-size:.8em;cursor:pointer;margin-top:5px}
@@ -3464,6 +3471,17 @@ function _isAutoReportMsg(m){
 //   지점 줄을 누르면 그 지점의 원래 글(답글·리액션 포함)이 표 밑에 펼쳐진다. 저장된 글은 그대로 둔다.
 const _isFreshReport = m => !!(m && m._keyReport && m._keyReport.kind === 'fresh' && !m.deleted);
 const _freshOpenKey = k => 'fresh|' + k.date + '|' + k.store;
+// 📊 2026-12-31 사장님: "각 지점별 취합한 하나의 보고 모음이면 좋아" — 신선 데일리 + 매장 상황 보고(발주 보강 포함)를 날짜별 한 묶음으로.
+//   ref = 이 글이 어느 날짜·지점의 보고인지. 보고가 아니거나 지점을 모르면 null (보통 글처럼 나온다)
+function _rptRef(m){
+  if (!m || m.deleted) return null;
+  if (_isFreshReport(m)) return m._keyReport.date ? { date: m._keyReport.date, store: m._keyReport.store } : null;
+  if (!m._dailyReport && !m._dailyReportAmendment) return null;
+  const st = window.kmStoreBoard && kmStoreBoard.STORES.find(x => x[1] === (m.senderBranch === 'LAS_OLAS' ? 'LASOLAS' : m.senderBranch));
+  if (!st) return null;
+  const d = /📅\s*(\d{4}-\d{2}-\d{2})/.exec(m.text || '');
+  return { date: d ? d[1] : kmStoreBoard.nyDay(m.ts || 0), store: st[0], br: st[1] };
+}
 function _freshCounts(text){   // km-key-report.js 가 쓴 셋째 줄에서 숫자를 읽는다
   const n = re => { const x = re.exec(String(text || '')); return x ? +x[1] : 0; };
   return { low: n(/부족 (\d+)/), no: n(/✗ 없음(?:·안됨)? (\d+)/) };
@@ -3476,29 +3494,63 @@ function toggleFreshStore(key){   // 누른 표가 화면 위에 그대로 있�
   const box = document.getElementById('msgs');
   if (el && box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
 }
+function openStoreDay(date, store){   // 접힌 묶음에서 지점을 누르면 그 지점 보고까지 한 번에
+  __rptOpen['freshday|' + date] = true;
+  if (!__rptOpen[_freshOpenKey({ date, store })]) toggleFreshStore(_freshOpenKey({ date, store })); else renderMessages();
+}
 function _freshBoardInner(date){
   if (!window.kmStoreBoard) return '';
-  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {};
+  const nyDay = kmStoreBoard.nyDay, at = {}, fresh = {}, notes = {}, daily = {}, posted = {}, issues = {};
   (MSGS || []).forEach(m => {
-    if (!m || m.deleted) return;
-    if (_isFreshReport(m) && m._keyReport.date === date) {
-      const k = m._keyReport, id = k.store + '|' + k.zone;
+    const k = _rptRef(m); if (!k || k.date !== date) return;
+    posted[k.store] = 1;
+    notes[k.store] = (notes[k.store] || 0) + Object.values(m.replies || {}).filter(r => r && !r.deleted).length;
+    if (m._dailyReport) {
+      daily[k.br] = 1;
+      const x = _storeReportInfo(m.text).issue; if (x) issues[m.id] = [k.store, x];
+    } else if (m._keyReport) {
+      const id = k.store + '|' + m._keyReport.zone;
       if (!fresh[id] || (m.ts || 0) >= at[id]) { fresh[id] = _freshCounts(m.text); at[id] = m.ts || 0; }   // 다시 낸 부문은 마지막 것
-      notes[k.store] = (notes[k.store] || 0) + Object.values(m.replies || {}).filter(r => r && !r.deleted).length;
-    } else if (m._dailyReport) {
-      const mm = /📅\s*(\d{4}-\d{2}-\d{2})/.exec(m.text || '');
-      if ((mm ? mm[1] : nyDay(m.ts)) === date) daily[m.senderBranch] = 1;
     }
   });
-  // 💬 2026-12-30 사장님: "매니징 룸은 긴급한 오더 요청과 중요 오더·크레딧 이야기를 할 수 있지" — 보고는 하루 한 줄로 접어 둔다 (누르면 표)
-  const open = !!__rptOpen['freshday|' + date], n = Object.keys(fresh).length, rp = Object.values(notes).reduce((a, b) => a + b, 0);
-  const bar = '<div class="fb-bar" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')"><b>🥬 ' + (LANG === 'en' ? 'Fresh Daily' : LANG === 'es' ? 'Frescos' : '신선 데일리') + ' ' + escapeHtml(date.slice(5).replace('-', '/')) + '</b><span>' +
-    (LANG === 'en' ? n + ' reports' : LANG === 'es' ? n + ' reportes' : '보고 ' + n + '건') + (rp ? ' · 💬' + rp : '') + ' ' + (open ? '▴' : '▾') + '</span></div>';
-  if (!open) return bar;
-  return bar + kmStoreBoard.table({ lang: LANG, date, fresh, daily, notes,
-    must: date >= nyDay(Date.now() - 86400000) ? (MUST_SENT[date] || null) : null,                          // Must-Stock 요약은 어제·오늘만 받아 온다
-    row: (s, br, has) => has ? "toggleFreshStore('" + _freshOpenKey({ date, store:s }) + "')" : '',
-    open: s => !!__rptOpen[_freshOpenKey({ date, store:s })] });
+  const T = (ko, en, es) => LANG === 'en' ? en : LANG === 'es' ? es : ko;
+  const d = { fresh, daily, must: date >= nyDay(Date.now() - 86400000) ? (MUST_SENT[date] || null) : null };   // Must-Stock 요약은 어제·오늘만 받아 온다
+  const nm = s => { const x = kmStoreBoard.STORES.find(y => y[0] === s); return x ? (LANG === 'ko' ? x[2] : x[3]) : s; };
+  // 💬 2026-12-30 사장님: "매니징 룸은 긴급한 오더 요청과 중요 오더·크레딧 이야기를 할 수 있지" — 보고는 접어 둔다 (누르면 표)
+  const open = !!__rptOpen['freshday|' + date], rp = Object.values(notes).reduce((a, b) => a + b, 0);
+  let h = '<div class="fb-bar" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')"><b>📊 ' + T('지점별 보고', 'Store reports', 'Reportes por tienda') + ' ' + escapeHtml(date.slice(5).replace('-', '/')) + '</b><span>' +
+    (rp ? '💬' + rp + ' · ' : '') + (open ? T('접기', 'Close', 'Cerrar') + ' ▴' : T('자세히', 'Details', 'Ver') + ' ▾') + '</span></div>';
+  if (open) h += kmStoreBoard.table(Object.assign({ lang: LANG, date, notes, posted,
+    row: s => posted[s] ? "toggleFreshStore('" + _freshOpenKey({ date, store:s }) + "')" : '',
+    open: s => !!__rptOpen[_freshOpenKey({ date, store:s })] }, d));
+  else h += '<div class="fb-sum" onclick="toggleFreshStore(\'freshday|' + escapeHtml(date) + '\')">' + kmStoreBoard.STORES.filter(x => x[0] !== 'wpb' || posted.wpb).map(x => {
+    const c = kmStoreBoard.count(d, x[1]);
+    return '<span' + (posted[x[0]] ? ' onclick="event.stopPropagation();openStoreDay(\'' + escapeHtml(date) + '\',\'' + x[0] + '\')"' : '') + ' class="' + (c.n >= c.of ? 'full' : c.n ? 'part' : 'zero') + '">' + nm(x[0]) + '<b>' + c.n + '/' + c.of + '</b></span>'; }).join('') + '</div>';
+  Object.keys(issues).forEach(id => { h += '<div class="fb-iss" onclick="scrollToMsg(\'' + id + '\')">🚨 <b>' + nm(issues[id][0]) + '</b> ' + escapeHtml(issues[id][1]) + '</div>'; });   // 이슈는 접혀 있어도 보인다
+  return h;
+}
+// 📝 2026-12-31 사장님 "너무 자리를 많이 차지해" — 매장 상황 보고(일일 매니저 보고) 글이 한 건에 한 화면을 덮었다.
+//   묶음 안에서 지점을 누르면 두 줄 카드로 나오고, 카드를 누르면 원래 글이 그대로 펼쳐진다.
+const _isStoreReport = m => !!(m && (m._dailyReport || m._dailyReportAmendment));
+function _storeReportInfo(text){   // daily-report.html 이 쓰는 글에서 핵심만
+  const t = String(text || ''), one = re => { const x = re.exec(t); return x ? x[1].trim() : ''; };
+  return { duty: one(/^👥[^:\n]*:\s*(.+)$/m), left: one(/^\s*⏳[^\d\n]*:\s*(\d+)/m), temp: one(/^🧊[^(\n]*\((\d+\/\d+)/m), hot: (t.match(/^ {3}🚨/gm) || []).length,
+           issue: one(/^🚨[^:\n]*:\s*(.+(?:\n(?!\s*$).+)*)/m).replace(/\s*\n\s*/g, ' ') };
+}
+function toggleStoreReport(id){   // 누른 카드가 화면 그 자리에 그대로 있게
+  const box = document.getElementById('msgs'), q = () => box.querySelector('.day-rpt[data-rid="' + id + '"]');
+  const y = q() ? q().getBoundingClientRect().top : 0;
+  window.__kmPinBottom = false; toggleRptGroup('day|' + id); window.__kmPinBottom = false;
+  if (q()) box.scrollTop += q().getBoundingClientRect().top - y;
+}
+function _storeReportCard(m, branchTxt, time, open){
+  const T = (ko, en, es) => LANG === 'en' ? en : LANG === 'es' ? es : ko, i = _storeReportInfo(m.text);
+  const rp = Object.values(m.replies || {}).filter(r => r && !r.deleted).length, rx = Object.values(m.reactions || {}).reduce((a, u) => a + Object.keys(u || {}).length, 0);
+  const sum = [i.duty && '👥 ' + i.duty, i.left && '⏳ ' + T('미완료 ','Incomplete ','Pendiente ') + i.left, i.temp && '🧊 ' + i.temp, i.hot && '🌡 ' + T('온도 이상 ','Temp alert ','Alerta temp. ') + i.hot,
+    m.photos && m.photos.length && '📷 ' + m.photos.length, rp && '💬 ' + rp, rx && '👍 ' + rx].filter(Boolean).join(' · ');
+  return '<div class="day-rpt' + (open ? ' open' : '') + '" data-rid="' + m.id + '"' + (open ? '' : ' data-msg-id="' + m.id + '"') + ' onclick="toggleStoreReport(\'' + m.id + '\')">' +
+    '<div class="dr-h"><b>' + (m._dailyReportAmendment ? '📦 ' + T('발주 보강','Order update','Pedido extra') : '📝 ' + T('매장 상황 보고','Store report','Reporte')) + escapeHtml(branchTxt) + '</b><small>' + escapeHtml(String(m.sender || '?').split(' ')[0]) + ' · ' + time + ' ' + (open ? '▴' : '▾') + '</small></div>' +
+    (open ? '' : (sum ? '<div class="dr-s">' + escapeHtml(sum) + '</div>' : '') + (i.issue ? '<div class="dr-i">🚨 ' + escapeHtml(i.issue) + '</div>' : '')) + '</div>';
 }
 function _computeReportGroups(list){
   // 📦 2026-08-29 사장님 지시로 재활성 + 강화 (8/8 "전부 펼쳐라" 결정을 뒤집는 새 지시):
@@ -3509,8 +3561,7 @@ function _computeReportGroups(list){
   const map = {};
   const byKey = {};
   for (const m of list) {
-    const kr = m._keyReport;
-    const fresh = !!(kr && kr.kind === 'fresh' && kr.date);
+    const kr = _rptRef(m), fresh = !!kr;
     if (!fresh && !_isAutoReportMsg(m)) continue;
     const day = new Date(m.ts || 0).toLocaleDateString();
     if (fresh) {
@@ -3530,6 +3581,7 @@ function _computeReportGroups(list){
     const isFresh = k.indexOf('fresh|') === 0;
     const minN = (isFresh || (isDmRoom && allNotify)) ? 1 : 2;
     if (arr.length < minN) continue;
+    if (isFresh) arr.sort((a, b) => (_isStoreReport(b) ? 1 : 0) - (_isStoreReport(a) ? 1 : 0));   // 매장 상황 보고 먼저, 그다음 부문별
     const ids = arr.map(x => x.id);
     const headId = ids[0];
     map[headId] = { head: true, key: headId, ids: ids, count: ids.length, notify: allNotify, fresh: isFresh };
@@ -3665,8 +3717,14 @@ function renderMessages(){
     const time = fmtMsgDateTime(d);   // 📅 날짜 항상 병기 (2026-08-29 사장님 지시)
     const _g = _rptGroups[m.id];
     if (_g && _g.fresh) {
-      if (_g.head) html += `<div class="fresh-board" data-date="${escapeHtml(m._keyReport.date)}">${_freshBoardInner(m._keyReport.date)}</div>`;
-      if (!__rptOpen['freshday|' + m._keyReport.date] || !__rptOpen[_freshOpenKey(m._keyReport)]) continue;          // 누른 지점의 글만 표 밑에
+      const _k = _rptRef(m);
+      if (_g.head) html += `<div class="fresh-board" data-date="${escapeHtml(_k.date)}">${_freshBoardInner(_k.date)}</div>`;
+      if (!__rptOpen['freshday|' + _k.date] || !__rptOpen[_freshOpenKey(_k)]) continue;          // 누른 지점의 글만 표 밑에
+    }
+    if (_isStoreReport(m) && (!_g || _g.fresh)) {
+      const _o = !!__rptOpen['day|' + m.id];
+      html += _storeReportCard(m, branchTxt, time, _o);
+      if (!_o) continue;
     }
     if (_g && !_g.fresh && !_g.head && !__rptOpen[_g.key]) continue;   // 접힌 묶음의 멤버 — 생략
     // 💬 2026-08-30 — 1:1 방의 업무 알림 묶음: 카드 대신 얇은 한 줄 (대화만 깨끗하게)
@@ -5152,7 +5210,8 @@ function scrollToMsg(msgId){
   window.__kmPinBottom = false;   // 원본 메시지로 이동 중엔 맨 아래 고정 해제
   try {   // 지점별 보고 표에 접혀 있는 글이면 그 지점을 먼저 펼친다
     const fm = MSGS.find(x => x.id === msgId);
-    if (_isFreshReport(fm)) { const a = 'freshday|' + fm._keyReport.date, b = _freshOpenKey(fm._keyReport); if (!__rptOpen[a] || !__rptOpen[b]) { __rptOpen[a] = __rptOpen[b] = true; renderMessages(); } }
+    const k = _rptRef(fm), need = (k ? ['freshday|' + k.date, _freshOpenKey(k)] : []).concat(_isStoreReport(fm) ? ['day|' + msgId] : []);
+    if (need.some(x => !__rptOpen[x])) { need.forEach(x => { __rptOpen[x] = true; }); renderMessages(); }
   } catch(_){}
   const el = document.querySelector('[data-msg-id="'+msgId+'"]');
   if (el) {

@@ -18,6 +18,11 @@ function extractFn(name){
 let ACTIVE_ROOM = '';   // 추출 함수가 참조 — 시나리오별로 설정
 const _isTaskNotifyMsg = eval('(' + extractFn('_isTaskNotifyMsg') + ')');
 const _isAutoReportMsg = eval('(' + extractFn('_isAutoReportMsg') + ')');
+// 2026-12-31: 지점별 보고 묶음 판정(_rptRef)도 실제 소스로 (자세한 확인은 test-fresh-board.js)
+const window = {};
+const _isFreshReport = eval(src.match(/const _isFreshReport = (.+);/)[1]);
+const _isStoreReport = eval(src.match(/const _isStoreReport = (.+);/)[1]);
+const _rptRef = eval('(' + extractFn('_rptRef') + ')');
 const _computeReportGroups = eval('(' + extractFn('_computeReportGroups') + ')');
 
 // renderMessages 의 재배치와 동일 알고리즘 (변경 시 이 테스트도 함께 갱신)

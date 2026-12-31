@@ -11,6 +11,11 @@
   const CSS = `.fresh-board{flex-shrink:0;margin:0 0 10px;background:#fff;border:1.5px solid #1a5c3a;border-radius:12px;padding:8px;overflow:hidden}
 .fresh-board .fb-bar{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#1a5c3a;cursor:pointer;padding:0 2px}
 .fresh-board .fb-bar span{color:#6b7280;white-space:nowrap}
+.fresh-board .fb-sum{display:flex;justify-content:space-between;gap:4px;margin-top:5px;cursor:pointer}
+.fresh-board .fb-sum span{flex:1 1 auto;text-align:center;font-size:11px;font-weight:700;color:#475569;background:#f1f5f9;border-radius:7px;padding:3px 2px;line-height:1.25;white-space:nowrap}
+.fresh-board .fb-sum b{display:block;font-size:14px;font-weight:900}
+.fresh-board .fb-sum .full b{color:#16a34a}.fresh-board .fb-sum .part b{color:#b45309}.fresh-board .fb-sum .zero b{color:#dc2626}
+.fresh-board .fb-iss{margin-top:6px;font-size:12.5px;line-height:1.35;color:#b91c1c;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .fresh-board .fb-bar + .fb-h{display:none}
 .fresh-board .fb-bar ~ table{margin-top:6px}
 .fresh-board .fb-h{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;font-weight:800;color:#1a5c3a;margin:0 2px 6px}
@@ -44,7 +49,7 @@
       ZONES.map(z => '<th>' + z[1] + '<small>' + z[2 + L] + '</small></th>').join('') +
       (o.must ? '<th>🏆<small>Must</small></th>' : '') + (o.daily ? '<th>📝<small>' + T(['매장','Store','Tienda']) + '</small></th>' : '') + '</tr>';
     STORES.forEach(([s, br, ko, en]) => {
-      const has = ZONES.some(z => o.fresh[s + '|' + z[0]]);
+      const has = ZONES.some(z => o.fresh[s + '|' + z[0]]) || !!(o.posted || {})[s];
       if (s === 'wpb' && !has) return;                                        // 아직 보고를 시작하지 않은 지점
       const act = o.row(s, br, has), n = (o.notes || {})[s];
       h += '<tr' + (act ? ' data-has="1" onclick="' + esc(act) + '"' : '') + (o.open(s, br) ? ' class="on"' : '') + '><td class="st">' + (L ? en : ko) + (n ? ' 💬' + n : '') + '</td>';
